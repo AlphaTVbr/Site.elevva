@@ -290,7 +290,7 @@ export function createDemoApi(): Api {
       const subtotal = order_items.reduce((s, i) => s + i.qtd * i.preco_unit, 0)
       const saved = p.frete_cotacao_id ? db.quotes?.[p.frete_cotacao_id] : undefined
       const cartKey = [...items].sort((a, b) => a.product_id.localeCompare(b.product_id)).map((i) => `${i.product_id}:${i.qtd}`).join(',')
-      let q: any = saved && saved.cep === digits(cust.cep) && saved.key === cartKey ? saved.r : null
+      let q: any = saved && saved.cep === digits(cust.cep) && (saved.key === cartKey || (saved.r as any)?.pacote_fixo) ? saved.r : null
       // cotação de opções (painel): vale a opção escolhida, com valor/centro da cotação guardada
       if (q?.modalidade === 'opcoes') {
         const op = (q.opcoes as ShippingOption[]).find((x) => x.key === p.frete_opcao)
@@ -367,7 +367,35 @@ export function createDemoApi(): Api {
       if (acao === 'pagar') { o.etiqueta_status = 'released'; save(); return wait({ ok: true, status: 'released' }) }
       return wait({ ok: true, status: o.etiqueta_status, tracking: o.rastreio })
     },
-    async quoteShippingOptions(cep, items) {
+    async getOrder(id) {
+      const o = db.orders.find((x) => x.id === id); if (!o) throw new Error('Pedido não encontrado')
+      return wait(o)
+    },
+    async registrarPedidoPainel(input, valor, forma, freteCombinado, freteMeio) {
+      // Demonstração: mesma sequência do banco (criar → desconto → pagamento → motoboy aguardando combinar)
+      if (!isAdmin()) throw new Error('Apenas ADM')
+      const a = createDemoApi()
+      const r = await a.createOrder({ ...input, canal: 'vendedor' })
+      const o = db.orders.find((x) => x.id === r.id)!
+      if (valor < o.total && o.subtotal > 0) await a.applyDiscount(o.id, Math.min(100, Math.round((o.total - valor) / o.subtotal * 100 * 10000) / 10000))
+      await a.confirmPayment(o.id, valor, forma)
+      if (o.entrega === 'motoboy') {
+        history(o, 'pago', 'aguardando_entrega', 'Motoboy: combinar a entrega'); o.status = 'aguardando_entrega'
+        if (freteCombinado != null || (freteMeio ?? '').trim()) Object.assign(o, { frete_combinado_valor: freteCombinado ?? null, frete_combinado_meio: (freteMeio ?? '').trim() || null })
+      }
+      log('pedido_registrado_painel', 'pedido', o.codigo, null, { valor, forma, entrega: o.entrega })
+      save()
+      return wait({ ...r, total: o.total, status: o.status })
+    },
+    async registrarMensagemRastreio(id) {
+      const o = db.orders.find((x) => x.id === id)!
+      if (!canManage(o)) deny()
+      if (!o.rastreio) throw new Error('O pedido ainda não tem código de rastreio')
+      history(o, o.status, o.status, 'Mensagem de rastreio aberta no WhatsApp')
+      log('mensagem_rastreio_aberta', 'pedido', o.codigo, null, { rastreio: o.rastreio })
+      save()
+    },
+    async quoteShippingOptions(cep, items, opts) {
       // Demonstração: preços simulados pela distância (Jadlog ~15% mais barato e 2 dias mais lento)
       const d = digits(cep)
       if (d.length !== 8) return { quote_id: null, opcoes: [], motoboy: null, erros: [], invalido: 'CEP inválido. Confira os 8 números.' }
@@ -386,8 +414,10 @@ export function createDemoApi(): Api {
       }).sort((a, b) => a.valor - b.valor || a.prazo_dias - b.prazo_dias)
       const out: ShippingOptions = { quote_id: uid(), opcoes, motoboy: perto ? { centro: ref(perto.c), distancia_km: perto.km } : null,
         erros: pos ? [] : [{ centro: 'todos', erro: 'Não foi possível localizar o CEP' }] }
-      const key = [...items].sort((a, b) => a.product_id.localeCompare(b.product_id)).map((i) => `${i.product_id}:${i.qtd}`).join(',')
-      db.quotes = { ...(db.quotes ?? {}), [out.quote_id!]: { cep: d, key, r: { modalidade: 'opcoes', ...out } as any } }
+      const fixo = opts?.pacote === 'padrao'
+      if (opts?.salvar === false) return wait({ ...out, quote_id: null })   // só consulta: nada gravado
+      const key = fixo ? 'pacote-fixo' : [...items].sort((a, b) => a.product_id.localeCompare(b.product_id)).map((i) => `${i.product_id}:${i.qtd}`).join(',')
+      db.quotes = { ...(db.quotes ?? {}), [out.quote_id!]: { cep: d, key, r: { modalidade: 'opcoes', ...out, ...(fixo ? { pacote_fixo: true } : {}) } as any } }
       save()
       return wait(out)
     },
@@ -554,7 +584,8 @@ export function createDemoApi(): Api {
       if (!isAdmin()) throw new Error('Apenas o ADM pode liberar desconto')
       const o = db.orders.find((x) => x.id === id)!
       if (!['recebido', 'aguardando_pagamento'].includes(o.status)) throw new Error('Desconto só antes do pagamento')
-      const total = Math.round(o.subtotal * (1 - pct / 100) * 100) / 100
+      // desconto só sobre os produtos; o frete do Sedex/Jadlog continua no total (igual ao banco)
+      const total = Math.round((o.subtotal * (1 - pct / 100) + (o.entrega === 'sedex' ? o.frete_sedex_valor ?? 0 : 0)) * 100) / 100
       log('liberar_desconto', 'pedido', o.codigo, { desconto_pct: o.desconto_pct, total: o.total }, { desconto_pct: pct, total })
       Object.assign(o, { desconto_pct: pct, total, desconto_por: me()!.id, desconto_em: now() })
       save()

@@ -34,6 +34,25 @@ export function contactMessage(template: string | undefined, o: Order, atendente
   return (template || DEFAULT_CONTACT_TEMPLATE).replace(/\{[a-z_]+\}/g, (k) => vars[k] ?? k)
 }
 
+/** Novo pedido do ADM: confirmação do pedido pago com o código de rastreio (a ADM revisa e envia). */
+export function mensagemRastreio(o: Order) {
+  const L: string[] = []
+  L.push(`Olá, ${o.cliente_nome.split(' ')[0]}! Aqui é da Elevva Pharma Shop. 💜`)
+  L.push(`Seu pedido *#${o.codigo}* está confirmado e o pagamento foi recebido.`)
+  L.push('')
+  for (const i of o.order_items) L.push(`• ${i.qtd}x ${i.nome}`)
+  L.push('')
+  if (o.pago_valor != null) L.push(`*Total pago:* ${brl(o.pago_valor)}`)
+  L.push(`*Envio:* ${o.frete_sedex_servico ?? 'Sedex'}${o.envio_centro_nome ? ` (saindo de ${o.envio_centro_nome})` : ''}${o.frete_sedex_prazo_dias ? ` · prazo de até ${o.frete_sedex_prazo_dias} ${o.frete_sedex_prazo_dias === 1 ? 'dia útil' : 'dias úteis'} após a postagem` : ''}`)
+  L.push(`*Código de rastreio:* ${o.rastreio}`)
+  L.push(o.frete_sedex_servico === 'Jadlog'
+    ? 'Acompanhe pelo site da Jadlog (www.jadlog.com.br) informando o código acima.'
+    : 'Acompanhe pelo site dos Correios (rastreamento.correios.com.br) informando o código acima.')
+  L.push('')
+  L.push('Qualquer dúvida, é só chamar por aqui. Obrigado pela confiança!')
+  return L.join('\n')
+}
+
 export function waLink(phone: string, text: string) {
   let d = digits(phone)
   if (d && !d.startsWith('55')) d = '55' + d

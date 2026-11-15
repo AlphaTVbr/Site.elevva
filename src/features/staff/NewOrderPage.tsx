@@ -10,23 +10,29 @@ import { Button, Card, Input, Sheet } from '../../components/ui'
 import { CheckoutForm, type CheckoutResult } from '../checkout/CheckoutForm'
 import { useMe } from './StaffLayout'
 import { ProductPicker } from './ProductPicker'
+import { NovoPedidoAdm } from './NovoPedidoAdm'
 import type { CartLine, Profile } from '../../lib/types'
 
-/** Caixa: o vendedor lança um pedido que chegou pelo WhatsApp. Primeiro o CEP (para já saber a entrega), depois os produtos. */
+/** ADM: fluxo novo (cotação → registrar → dados → pagamento recebido → etiqueta e mensagem). Vendedor: fluxo de sempre. */
 export function NewOrderPage() {
   const me = useMe()
+  const [staff, setStaff] = useState<Profile[]>([])
+  useEffect(() => { if (me.role === 'admin') api.listStaff().then(setStaff) }, [me.role])
+  return me.role === 'admin' ? <NovoPedidoAdm me={me} staff={staff} /> : <NovoPedidoVendedor me={me} />
+}
+
+/** Caixa: o vendedor lança um pedido que chegou pelo WhatsApp. Primeiro o CEP (para já saber a entrega), depois os produtos. */
+function NovoPedidoVendedor({ me }: { me: Profile }) {
   const nav = useNavigate()
   const { load } = useCatalog()
   const [lines, setLines] = useState<CartLine[]>([])
-  const [staff, setStaff] = useState<Profile[]>([])
+  const staff: Profile[] = []
   const [done, setDone] = useState<CheckoutResult | null>(null)
   const [k, setK] = useState(0)
   const [cep, setCep] = useState('')
   const [local, setLocal] = useState<{ texto: string } | { erro: string } | null>(null)
   const [buscando, setBuscando] = useState(false)
   const [semCep, setSemCep] = useState(false)
-
-  useEffect(() => { if (me.role === 'admin') api.listStaff().then(setStaff) }, [me.role])
 
   // mostra a cidade do CEP logo ao digitar (confirmação rápida para quem lança)
   useEffect(() => {

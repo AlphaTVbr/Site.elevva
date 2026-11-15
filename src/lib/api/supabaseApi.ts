@@ -142,10 +142,10 @@ export function createSupabaseApi(url: string, key: string): Api {
       }
       return data as any
     },
-    async quoteShippingOptions(cep, items) {
+    async quoteShippingOptions(cep, items, opts) {
       const vazio = (erro: string) => ({ quote_id: null, opcoes: [], motoboy: null, erros: [{ centro: 'todos', erro }] })
       try {
-        const { data, error } = await sb.functions.invoke('shipping-quote', { body: { action: 'options', cep, items } })
+        const { data, error } = await sb.functions.invoke('shipping-quote', { body: { action: 'options', cep, items, ...(opts ?? {}) } })
         if (error) {
           let body: any = null
           try { body = await (error as any).context.json() } catch { /* noop */ }
@@ -186,6 +186,17 @@ export function createSupabaseApi(url: string, key: string): Api {
         .order('created_at', { ascending: false }).limit(500)) as any[]
       return rows.map(normOrder)
     },
+    async getOrder(id) {
+      const row = must(await sb.from('orders').select('*, order_items(*), order_status_history(*)').eq('id', id).single()) as any
+      return normOrder(row)
+    },
+    async registrarPedidoPainel(input, valor, forma, freteCombinado, freteMeio) {
+      const r = must(await sb.rpc('registrar_pedido_painel', {
+        p: input, p_valor: valor, p_forma: forma, p_frete_combinado: freteCombinado ?? null, p_frete_meio: freteMeio ?? null,
+      })) as any
+      return { ...r, total: Number(r.total), subtotal: Number(r.subtotal) }
+    },
+    async registrarMensagemRastreio(id) { must(await sb.rpc('registrar_mensagem_rastreio', { p_order: id })) },
     async setOrderStatus(id, status, nota) { must(await sb.rpc('set_order_status', { p_order: id, p_status: status, p_nota: nota ?? null })) },
     async confirmPayment(id, valor, forma) { must(await sb.rpc('confirm_payment', { p_order: id, p_valor: valor, p_forma: forma })) },
     async extendReservation(id, horas) { must(await sb.rpc('extend_reservation', { p_order: id, p_horas: horas })) },

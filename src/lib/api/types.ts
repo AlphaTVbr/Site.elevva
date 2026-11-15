@@ -23,7 +23,12 @@ export interface Api {
   /** Cotação no servidor: motoboy, Sedex (melhor centro) ou "a combinar". Nunca lança erro. */
   quoteShipping(cep: string, items: CartLine[]): Promise<ShippingResult>
   /** Painel (equipe): Sedex e Jadlog de todos os centros + motoboy, para escolher no Novo pedido */
-  quoteShippingOptions(cep: string, items: CartLine[]): Promise<ShippingOptions>
+  quoteShippingOptions(cep: string, items: CartLine[], opts?: { pacote?: 'padrao'; salvar?: boolean }): Promise<ShippingOptions>
+  /** Novo pedido do ADM: cria já pago (motoboy: aguardando combinar entrega), baixa o estoque, sem reserva */
+  registrarPedidoPainel(input: OrderInput, valor: number, forma: PayMethod, freteCombinado?: number | null, freteMeio?: string | null): Promise<CreatedOrder & { status: OrderStatus }>
+  /** Registra (audit_log + histórico) que a mensagem de rastreio foi aberta no WhatsApp */
+  registrarMensagemRastreio(orderId: string): Promise<void>
+  getOrder(id: string): Promise<Order>
   /** Etiqueta SuperFrete (só ADM): prévia, gerar e pagar, pagar, atualizar, imprimir, cancelar */
   etiqueta(acao: 'previa', orderId: string, extra?: { documento?: string }): Promise<EtiquetaPrevia>
   etiqueta(acao: Exclude<EtiquetaAcao, 'previa'>, orderId: string, extra?: { documento?: string; motivo?: string }): Promise<EtiquetaResultado>

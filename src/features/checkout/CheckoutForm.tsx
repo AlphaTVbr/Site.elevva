@@ -50,9 +50,26 @@ interface Props {
   onCepChange?: (cep: string) => void
   /** Painel: a escolha de produtos aparece dentro do fluxo, depois da entrega e do endereço */
   produtos?: ReactNode
+  /**
+   * Novo pedido do ADM: o formulário só coleta dados do cliente e produtos (o frete já foi escolhido na cotação
+   * e o pagamento vem na etapa seguinte). Não cota frete nem cria pedido. Site, link e vendedora não usam.
+   */
+  adm?: { cepCotado: string; onContinuar: (d: AdmDados) => void }
 }
 
-export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cepFora, onCepChange, produtos }: Props) {
+/** Dados coletados pelo formulário no Novo pedido do ADM */
+export interface AdmDados {
+  cliente: CustomerData
+  usar_endereco_salvo: boolean
+  items: CartLine[]
+  seller_id: string | null
+  observacao: string | null
+  nome: string
+  telefone: string
+  totalProdutos: number
+}
+
+export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cepFora, onCepChange, produtos, adm }: Props) {
   const { products, settings } = useCatalog()
   const [c, setC] = useState<CustomerData>({ ...EMPTY, cep: digits(cepFora ?? '') })
   // CEP alterado no topo da página → atualiza o formulário
@@ -248,6 +265,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
   const escolherOpcao = (k: string) => { escolhaManual.current = true; setOpcao(k) }
   useEffect(() => {
     setShip(null); setOpts(null)
+    if (adm) return   // Novo pedido do ADM: o frete já foi cotado e escolhido antes
     if (destCep.length !== 8 || cepErro || (!usarSalvo && !destCity)) return
     const itensCotacao = lines.length ? lines : produtoReferencia ? [{ product_id: produtoReferencia.id, qtd: 1 }] : []
     if (!itensCotacao.length) return
@@ -291,6 +309,10 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
       if (!c.logradouro.trim()) return { msg: 'Informe o nome da rua.', key: 'logradouro' }
       if (!c.numero.trim()) return { msg: 'Informe o número da casa (ou "s/n").', key: 'numero' }
       if (!c.bairro.trim()) return { msg: 'Informe o bairro.', key: 'bairro' }
+    }
+    if (adm) {
+      if (digits(destCep) !== digits(adm.cepCotado)) return { msg: `O CEP do endereço (${maskCep(destCep)}) é diferente do CEP cotado (${maskCep(adm.cepCotado)}). Volte à cotação ou corrija o CEP.`, key: usarSalvo ? undefined : 'cep' }
+      return null
     }
     if (shipLoading) return { msg: 'Aguarde um instante: calculando o frete.' }
     if (ship?.modalidade === 'invalido') return { msg: ship.mensagem ?? 'CEP inválido. Confira os números.', key: usarSalvo ? undefined : 'cep' }
@@ -441,6 +463,47 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
         )}
       </Section>
   )
+
+  // ---------- Novo pedido do ADM: só dados do cliente e produtos ----------
+  if (adm) {
+    const continuar = () => {
+      const err = validate()
+      if (err) { setSubmitErr(err.msg); if (err.key) focusKey(err.key); return }
+      setSubmitErr(null)
+      adm.onContinuar({
+        cliente: { ...c, telefone: brPhone(c.telefone), cep: digits(c.cep) },
+        usar_endereco_salvo: usarSalvo,
+        items: rows.map((r) => ({ product_id: r.product_id, qtd: r.qtd })),
+        seller_id: sellerId || null,
+        observacao: obs || null,
+        nome: usarSalvo ? lookup?.nome ?? c.nome : c.nome,
+        telefone: brPhone(c.telefone),
+        totalProdutos,
+      })
+    }
+    return (
+      <div ref={formRef} className="flex flex-col gap-4">
+        {secaoDados}
+        {produtos}
+        {staff && staff.length > 0 && (
+          <Section n={3} icon={<UserCheck className="size-4" />} title="Venda de qual vendedor?">
+            <Select value={sellerId} onChange={(e) => setSellerId(e.target.value)}>
+              {staff.filter((s) => s.ativo && !s.removido_em).map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
+            </Select>
+          </Section>
+        )}
+        <Field label="Observação (opcional)"><Input value={obs} onChange={(e) => setObs(e.target.value)} /></Field>
+        {submitErr && (
+          <p role="alert" className="flex items-start gap-2 rounded-xl bg-rose-500/10 p-3 text-sm text-rose-100 ring-1 ring-rose-400/40">
+            <AlertCircle className="mt-0.5 size-4 shrink-0" /> {submitErr}
+          </p>
+        )}
+        <Button size="lg" className="w-full" onClick={continuar}>
+          Continuar para o pagamento <ChevronRight className="size-4" />
+        </Button>
+      </div>
+    )
+  }
 
   return (
     <div ref={formRef} className="flex flex-col gap-4">
@@ -648,10 +711,10 @@ function Section({ n, id, icon, title, right, children }: { n: number; id?: stri
   )
 }
 
-const Recomendado = () => <span className="ml-1.5 rounded bg-emerald-400/15 px-1.5 py-0.5 align-middle text-[10px] font-semibold text-emerald-200">recomendado</span>
+export const Recomendado = () => <span className="ml-1.5 rounded bg-emerald-400/15 px-1.5 py-0.5 align-middle text-[10px] font-semibold text-emerald-200">recomendado</span>
 
 /** Painel: uma linha de opção de entrega (toque para escolher) */
-function OpcaoFrete({ ativa, onClick, icon, titulo, sub, valor, rotulo }: { ativa: boolean; onClick: () => void; icon: ReactNode; titulo: ReactNode; sub: string; valor: string; rotulo: string }) {
+export function OpcaoFrete({ ativa, onClick, icon, titulo, sub, valor, rotulo }: { ativa: boolean; onClick: () => void; icon: ReactNode; titulo: ReactNode; sub: string; valor: string; rotulo: string }) {
   return (
     <button type="button" role="radio" aria-checked={ativa} aria-label={`${rotulo} · ${sub} · ${valor}`} onClick={onClick}
       className={cx('flex w-full items-center gap-3 rounded-xl p-3 text-left ring-1 transition', ativa ? 'bg-cyan-400/10 ring-cyan-300' : 'bg-white/[.03] ring-white/10 hover:ring-white/25')}>

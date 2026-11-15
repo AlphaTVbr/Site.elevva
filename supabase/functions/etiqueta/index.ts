@@ -6,7 +6,9 @@
 //  • "atualizar" → busca status e rastreio (GET /api/v0/order/info/{id})
 //  • "imprimir"  → link do PDF (POST /api/v0/tag/print)
 //  • "cancelar"  → cancela antes da postagem (POST /api/v0/order/cancel); o valor volta para a carteira
-// Secrets: SUPERFRETE_TOKEN (com permissão de etiquetas), SUPERFRETE_USER_AGENT (opcional), SUPERFRETE_SANDBOX=true (opcional)
+// Secrets: SUPERFRETE_TOKEN (com permissão de etiquetas), SUPERFRETE_USER_AGENT (opcional).
+// Sandbox SÓ desta função (não afeta o frete do site): SUPERFRETE_ETIQUETA_SANDBOX=true + SUPERFRETE_SANDBOX_TOKEN (token da conta sandbox).
+// Pedido do "Novo pedido" do ADM (cotação com pacote_fixo): usa o peso e as medidas fixos de Configurações, como na cotação.
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 
 const cors = {
@@ -19,7 +21,8 @@ const falha = (mensagem: string, status = 400) => json({ erro: true, mensagem },
 
 const URL_ = Deno.env.get('SUPABASE_URL')!
 const db = createClient(URL_, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
-const BASE = Deno.env.get('SUPERFRETE_SANDBOX') === 'true' ? 'https://sandbox.superfrete.com' : 'https://api.superfrete.com'
+const SANDBOX = Deno.env.get('SUPERFRETE_ETIQUETA_SANDBOX') === 'true' || Deno.env.get('SUPERFRETE_SANDBOX') === 'true'
+const BASE = SANDBOX ? 'https://sandbox.superfrete.com' : 'https://api.superfrete.com'
 const digits = (s: unknown) => String(s ?? '').replace(/\D/g, '')
 const cut = (s: unknown, n: number) => String(s ?? '').trim().slice(0, n)
 
@@ -38,8 +41,8 @@ const documentoOk = (d: string) => cpfOk(d) || cnpjOk(d)
 
 // ---------- SuperFrete ----------
 async function sf(path: string, init: { method?: string; body?: unknown } = {}) {
-  const token = Deno.env.get('SUPERFRETE_TOKEN')
-  if (!token) throw new Error('Token do SuperFrete não configurado')
+  const token = SANDBOX ? Deno.env.get('SUPERFRETE_SANDBOX_TOKEN') : Deno.env.get('SUPERFRETE_TOKEN')
+  if (!token) throw new Error(SANDBOX ? 'Token do sandbox do SuperFrete (SUPERFRETE_SANDBOX_TOKEN) não configurado' : 'Token do SuperFrete não configurado')
   const ctrl = new AbortController()
   const t = setTimeout(() => ctrl.abort(), 20000)
   try {
@@ -73,7 +76,7 @@ async function montar(orderId: string, documentoInformado?: string) {
   const [{ data: c }, { data: cust }, { data: st }] = await Promise.all([
     db.from('shipping_centers').select('*').eq('id', o.envio_centro_id).maybeSingle(),
     o.customer_id ? db.from('customers').select('id, documento').eq('id', o.customer_id).maybeSingle() : Promise.resolve({ data: null }),
-    db.from('settings').select('nome_loja').eq('id', 1).single(),
+    db.from('settings').select('nome_loja,pacote_peso_g,pacote_altura_cm,pacote_largura_cm,pacote_comprimento_cm').eq('id', 1).single(),
   ])
   if (!c) return { erro: 'Centro de envio não encontrado.' }
   if (servico === 'Jadlog' && !c.jadlog_painel) return { erro: `O centro ${c.nome} não envia Jadlog.` }
@@ -86,13 +89,20 @@ async function montar(orderId: string, documentoInformado?: string) {
 
   const documento = digits(documentoInformado ?? '') || digits(o.cliente_documento) || digits(cust?.documento)
   const itens = (o.order_items ?? []) as { nome: string; qtd: number; preco_unit: number; product_id: string }[]
-  const { data: prods } = await db.from('products').select('id, nome, peso_g, altura_cm, largura_cm, comprimento_cm').in('id', itens.map((i) => i.product_id))
-  const semMedida = (prods ?? []).filter((p) => !(Number(p.peso_g) > 0 && Number(p.altura_cm) > 0 && Number(p.largura_cm) > 0 && Number(p.comprimento_cm) > 0))
-  if (semMedida.length || (prods ?? []).length !== new Set(itens.map((i) => i.product_id)).size) return { erro: `Produto sem peso ou medidas: ${semMedida.map((p) => p.nome).join(', ') || 'confira os produtos'}.` }
-  const produtos = itens.map((i) => {
-    const p = prods!.find((x) => x.id === i.product_id)!
-    return { quantity: i.qtd, height: Number(p.altura_cm), width: Number(p.largura_cm), length: Number(p.comprimento_cm), weight: Number(p.peso_g) / 1000 }
-  })
+  // pedido do "Novo pedido" do ADM: mesmo pacote fixo usado na cotação (o valor da etiqueta bate com o que foi cotado)
+  const pacoteFixo = o.frete_cotacao?.pacote_fixo === true
+  let produtos: { quantity: number; height: number; width: number; length: number; weight: number }[]
+  if (pacoteFixo) {
+    produtos = [{ quantity: 1, height: Number(st?.pacote_altura_cm ?? 9), width: Number(st?.pacote_largura_cm ?? 8), length: Number(st?.pacote_comprimento_cm ?? 13), weight: Number(st?.pacote_peso_g ?? 300) / 1000 }]
+  } else {
+    const { data: prods } = await db.from('products').select('id, nome, peso_g, altura_cm, largura_cm, comprimento_cm').in('id', itens.map((i) => i.product_id))
+    const semMedida = (prods ?? []).filter((p) => !(Number(p.peso_g) > 0 && Number(p.altura_cm) > 0 && Number(p.largura_cm) > 0 && Number(p.comprimento_cm) > 0))
+    if (semMedida.length || (prods ?? []).length !== new Set(itens.map((i) => i.product_id)).size) return { erro: `Produto sem peso ou medidas: ${semMedida.map((p) => p.nome).join(', ') || 'confira os produtos'}.` }
+    produtos = itens.map((i) => {
+      const p = prods!.find((x) => x.id === i.product_id)!
+      return { quantity: i.qtd, height: Number(p.altura_cm), width: Number(p.largura_cm), length: Number(p.comprimento_cm), weight: Number(p.peso_g) / 1000 }
+    })
+  }
   const lojaNome = String(st?.nome_loja ?? 'Elevva Pharma Shop').trim()
   return { o, c, e, cust, servico, documento, itens, produtos, remetente: lojaNome.split(/\s+/).length > 1 ? lojaNome : `Loja ${lojaNome}` }
 }
@@ -154,6 +164,7 @@ Deno.serve(async (req) => {
         destinatario: `${m.o.cliente_nome} · ${m.e.logradouro}${m.e.numero ? `, ${m.e.numero}` : ''} · ${m.e.cidade}/${m.e.uf}`,
         documento_salvo: m.documento ? `${m.documento.slice(0, 3)}…${m.documento.slice(-2)}` : null,
         aviso_numero_centro: m.c.numero ? null : `O centro ${m.c.nome} está sem número no endereço (a etiqueta sai sem número).`,
+        sandbox: SANDBOX,
       }
       if (action === 'previa') return json(resumo)
 

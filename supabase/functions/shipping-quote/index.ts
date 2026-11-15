@@ -57,7 +57,7 @@ async function viaCep(cep: string) {
   return j?.erro ? null : j as { logradouro: string; bairro: string; localidade: string; uf: string; estado?: string }
 }
 
-async function geocodeCep(cep: string): Promise<{ lat: number; lng: number; fonte: string } | null> {
+async function geocodeCep(cep: string, gravarCache = true): Promise<{ lat: number; lng: number; fonte: string } | null> {
   const { data: hit } = await db.from('cep_geocache').select('lat,lng,fonte').eq('cep', cep).maybeSingle()
   if (hit) return { lat: hit.lat, lng: hit.lng, fonte: hit.fonte }
   let found: { lat: number; lng: number; fonte: string } | null = null
@@ -108,7 +108,7 @@ async function geocodeCep(cep: string): Promise<{ lat: number; lng: number; font
     try { const g = await photon(`${v.localidade}, ${v.uf}`); if (g) found = { ...g, fonte: 'osm-cidade' } } catch { /* segue */ }
   }
   // só guarda resultado preciso (coordenada só da cidade é usada, mas não fica em cache)
-  if (found && found.fonte !== 'osm-cidade') await db.from('cep_geocache').upsert({ cep, lat: found.lat, lng: found.lng, fonte: found.fonte })
+  if (gravarCache && found && found.fonte !== 'osm-cidade') await db.from('cep_geocache').upsert({ cep, lat: found.lat, lng: found.lng, fonte: found.fonte })
   return found
 }
 
@@ -285,20 +285,24 @@ async function handleQuote(body: { cep?: string; items?: Item[] }) {
 // ---------- Opções de frete para o painel (equipe) ----------
 // Cota Sedex e Jadlog em TODOS os centros e devolve a lista para quem lança o pedido escolher.
 // Também diz se o cliente está no raio de motoboy. Guarda a cotação: o pedido só aceita opções desta lista.
-async function handleOptions(req: Request, body: { cep?: string; items?: Item[] }) {
+// body.pacote === 'padrao' (Novo pedido do ADM): peso e medidas fixos de Configurações, sem depender dos produtos.
+// body.salvar === false: só consulta — não grava nada no banco (nem a cotação).
+async function handleOptions(req: Request, body: { cep?: string; items?: Item[]; pacote?: string; salvar?: boolean }) {
   const auth = req.headers.get('Authorization') ?? ''
   const userDb = createClient(URL_, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } })
   const { data: isStaff } = await userDb.rpc('is_staff')
   if (isStaff !== true) return json({ erro: 'sem_permissao', mensagem: 'Apenas a equipe.' }, 403)
 
+  const pacoteFixo = body.pacote === 'padrao'
+  const salvar = body.salvar !== false
   const cep = digits(body.cep)
   if (cep.length !== 8) return json({ erro: 'cep_invalido', mensagem: 'CEP inválido. Confira os 8 números.' }, 400)
   const items = (body.items ?? []).filter((i) => i?.product_id && Number(i.qtd) > 0).map((i) => ({ product_id: String(i.product_id), qtd: Math.floor(Number(i.qtd)) }))
-  if (!items.length) return json({ erro: 'carrinho_vazio', mensagem: 'Carrinho vazio.' }, 400)
-  const itensChave = [...items].sort((a, b) => a.product_id.localeCompare(b.product_id)).map((i) => `${i.product_id}:${i.qtd}`).join(',')
+  if (!items.length && !pacoteFixo) return json({ erro: 'carrinho_vazio', mensagem: 'Carrinho vazio.' }, 400)
+  const itensChave = pacoteFixo ? 'pacote-fixo' : [...items].sort((a, b) => a.product_id.localeCompare(b.product_id)).map((i) => `${i.product_id}:${i.qtd}`).join(',')
 
   const [{ data: st }, { data: centersRaw }, { data: prods }] = await Promise.all([
-    db.from('settings').select('fator_rota,frete_provedor,frete_preco_teste').eq('id', 1).single(),
+    db.from('settings').select('fator_rota,frete_provedor,frete_preco_teste,pacote_peso_g,pacote_altura_cm,pacote_largura_cm,pacote_comprimento_cm').eq('id', 1).single(),
     db.from('shipping_centers').select('id,nome,cep,cidade,uf,lat,lng,ordem,raio_motoboy_km,jadlog_painel').eq('ativo', true).order('ordem').order('nome'),
     db.from('products').select('id,nome,peso_g,altura_cm,largura_cm,comprimento_cm').in('id', items.map((i) => i.product_id)),
   ])
@@ -311,7 +315,7 @@ async function handleOptions(req: Request, body: { cep?: string; items?: Item[] 
 
   // motoboy: distância até cada centro
   let dest: { lat: number; lng: number } | null = null
-  try { dest = await geocodeCep(cep) } catch { /* sem motoboy */ }
+  try { dest = await geocodeCep(cep, salvar) } catch { /* sem motoboy */ }
   const dist = dest ? centers.filter((c) => c.lat != null && c.lng != null)
     .map((c) => ({ c, km: Math.round(haversineKm(dest!, { lat: c.lat!, lng: c.lng! }) * fator * 10) / 10 }))
     .sort((a, b) => a.km - b.km) : []
@@ -320,14 +324,16 @@ async function handleOptions(req: Request, body: { cep?: string; items?: Item[] 
 
   const opcoes: Record<string, unknown>[] = []
   const erros: { centro: string; erro: string }[] = []
-  const semMedida = (prods ?? []).filter((p) => !(Number(p.peso_g) > 0 && Number(p.altura_cm) > 0 && Number(p.largura_cm) > 0 && Number(p.comprimento_cm) > 0))
-  if (semMedida.length || (prods ?? []).length !== items.length) {
+  const semMedida = pacoteFixo ? [] : (prods ?? []).filter((p) => !(Number(p.peso_g) > 0 && Number(p.altura_cm) > 0 && Number(p.largura_cm) > 0 && Number(p.comprimento_cm) > 0))
+  if (!pacoteFixo && (semMedida.length || (prods ?? []).length !== items.length)) {
     erros.push({ centro: 'todos', erro: `Sem peso/medidas: ${semMedida.map((p) => p.nome).join(', ') || 'produto não encontrado'}` })
   } else {
-    const pacote = items.map((i) => {
-      const p = prods!.find((x) => x.id === i.product_id)!
-      return { quantity: i.qtd, height: Number(p.altura_cm), width: Number(p.largura_cm), length: Number(p.comprimento_cm), weight: Number(p.peso_g) / 1000 }
-    })
+    const pacote = pacoteFixo
+      ? [{ quantity: 1, height: Number(st?.pacote_altura_cm ?? 9), width: Number(st?.pacote_largura_cm ?? 8), length: Number(st?.pacote_comprimento_cm ?? 13), weight: Number(st?.pacote_peso_g ?? 300) / 1000 }]
+      : items.map((i) => {
+        const p = prods!.find((x) => x.id === i.product_id)!
+        return { quantity: i.qtd, height: Number(p.altura_cm), width: Number(p.largura_cm), length: Number(p.comprimento_cm), weight: Number(p.peso_g) / 1000 }
+      })
     const results = await Promise.allSettled(centers.map(async (c) => {
       if (precoTeste) {
         const km = dist.find((d) => d.c.id === c.id)?.km ?? 500
@@ -344,7 +350,7 @@ async function handleOptions(req: Request, body: { cep?: string; items?: Item[] 
       if (r.status === 'rejected') {
         const msg = String(r.reason?.message ?? r.reason)
         erros.push({ centro: c.nome, erro: msg })
-        logError('cotacao', `[painel] ${msg}`, { cep, centro_id: c.id })
+        if (salvar) logError('cotacao', `[painel] ${msg}`, { cep, centro_id: c.id })
         return
       }
       for (const q of r.value.list) {
@@ -357,7 +363,9 @@ async function handleOptions(req: Request, body: { cep?: string; items?: Item[] 
     opcoes.sort((a: any, b: any) => a.valor - b.valor || a.prazo_dias - b.prazo_dias)
   }
 
-  const resultado = { modalidade: 'opcoes', opcoes, motoboy, erros, cotacoes: opcoes.map((o: any) => ({ centro: o.centro.nome, centro_id: o.centro.id, servico: o.servico, valor: o.valor, prazo_dias: o.prazo_dias, distancia_km: o.distancia_km })) }
+  const resultado = { modalidade: 'opcoes', opcoes, motoboy, erros, ...(pacoteFixo ? { pacote_fixo: true } : {}),
+    cotacoes: opcoes.map((o: any) => ({ centro: o.centro.nome, centro_id: o.centro.id, servico: o.servico, valor: o.valor, prazo_dias: o.prazo_dias, distancia_km: o.distancia_km })) }
+  if (!salvar) return json({ quote_id: null, ...resultado })   // só consulta: nada gravado
   const now = Date.now()
   const { data, error } = await db.from('shipping_quotes').insert({
     chave: `painel|${cep}|${itensChave}|${now}`, cep_destino: cep, itens_chave: itensChave, resultado,
