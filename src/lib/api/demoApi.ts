@@ -354,7 +354,7 @@ export function createDemoApi(): Api {
         if (o.etiqueta_id && o.etiqueta_status !== 'canceled') throw new Error('Este pedido já tem etiqueta.')
         const doc = digits(extra?.documento ?? '') || digits(o.cliente_documento ?? '')
         if (acao === 'previa') return wait({ servico, valor, prazo_dias: o.frete_sedex_prazo_dias ?? 3, centro: o.envio_centro_nome ?? '—',
-          remetente: `Elevva Pharma Shop · ${o.envio_centro_nome}`, destinatario: `${o.cliente_nome} · ${o.endereco?.cidade ?? ''}/${o.endereco?.uf ?? ''}`,
+          remetente: `${/rj/i.test(o.envio_centro_nome ?? '') ? 'Anna Silva' : /sp/i.test(o.envio_centro_nome ?? '') ? 'Hellen Nunes' : 'Elevva Pharma Shop'} · ${o.envio_centro_nome}`, destinatario: `${o.cliente_nome} · ${o.endereco?.cidade ?? ''}/${o.endereco?.uf ?? ''}`,
           documento_salvo: doc ? `${doc.slice(0, 3)}…${doc.slice(-2)}` : null, aviso_numero_centro: null })
         if (doc.length !== 11 && doc.length !== 14) throw new Error('Informe um CPF ou CNPJ válido do cliente (obrigatório para a etiqueta).')
         Object.assign(o, { cliente_documento: doc, etiqueta_id: 'DEMO' + uid().slice(0, 8), etiqueta_status: 'released', etiqueta_servico: servico, etiqueta_valor: valor,

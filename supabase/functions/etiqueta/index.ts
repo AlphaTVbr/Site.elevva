@@ -63,6 +63,10 @@ async function sf(path: string, init: { method?: string; body?: unknown } = {}) 
 }
 
 const SERVICO_ID: Record<string, number> = { Sedex: 2, Jadlog: 3 }
+// Remetente que aparece na etiqueta, pelo estado do centro de envio (outros estados: nome da loja)
+const REMETENTE_POR_UF: Record<string, string> = { SP: 'Hellen Nunes', RJ: 'Anna Silva' }
+// Declaração de conteúdo: sempre 1 item "Personalizado" de R$ 20,00 (não lista os produtos do pedido)
+const CONTEUDO = { name: 'Personalizado', quantity: '1', unitary_value: '20.00' }
 
 /** Junta o pedido, o cliente e o centro e confere se dá para gerar a etiqueta. */
 async function montar(orderId: string, documentoInformado?: string) {
@@ -104,7 +108,8 @@ async function montar(orderId: string, documentoInformado?: string) {
     })
   }
   const lojaNome = String(st?.nome_loja ?? 'Elevva Pharma Shop').trim()
-  return { o, c, e, cust, servico, documento, itens, produtos, remetente: lojaNome.split(/\s+/).length > 1 ? lojaNome : `Loja ${lojaNome}` }
+  const remetente = REMETENTE_POR_UF[String(c.uf ?? '').toUpperCase()] ?? (lojaNome.split(/\s+/).length > 1 ? lojaNome : `Loja ${lojaNome}`)
+  return { o, c, e, cust, servico, documento, itens, produtos, remetente }
 }
 
 /** Valor e pacote do serviço (o pacote devolvido pelo cálculo é o que a etiqueta precisa usar). */
@@ -164,6 +169,7 @@ Deno.serve(async (req) => {
         destinatario: `${m.o.cliente_nome} · ${m.e.logradouro}${m.e.numero ? `, ${m.e.numero}` : ''} · ${m.e.cidade}/${m.e.uf}`,
         documento_salvo: m.documento ? `${m.documento.slice(0, 3)}…${m.documento.slice(-2)}` : null,
         aviso_numero_centro: m.c.numero ? null : `O centro ${m.c.nome} está sem número no endereço (a etiqueta sai sem número).`,
+        conteudo: '1 item Personalizado · R$ 20,00',
         sandbox: SANDBOX,
       }
       if (action === 'previa') return json(resumo)
@@ -186,7 +192,7 @@ Deno.serve(async (req) => {
             district: cut(m.e.bairro || 'NA', 50), city: cut(m.e.cidade, 50), state_abbr: String(m.e.uf).toUpperCase(), postal_code: digits(m.e.cep),
             document: m.documento, ...(tel.length === 11 ? { phone: tel } : {}) },
           service: SERVICO_ID[m.servico],
-          products: m.itens.map((i) => ({ name: cut(i.nome, 80), quantity: String(i.qtd), unitary_value: Number(i.preco_unit).toFixed(2) })),
+          products: [CONTEUDO],
           volumes: q.volumes,
           options: { insurance_value: null, receipt: false, own_hand: false, non_commercial: true },
           platform: 'Elevva Pharma Shop',

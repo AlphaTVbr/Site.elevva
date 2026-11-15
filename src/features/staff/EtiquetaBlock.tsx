@@ -120,7 +120,7 @@ export function EtiquetaBlock({ o, onChanged }: { o: Order; onChanged: () => voi
                 <span><b className="text-white">{previa.servico}</b> · sai de {previa.centro} · até {previa.prazo_dias} {previa.prazo_dias === 1 ? 'dia útil' : 'dias úteis'}</span>
                 <span>De: {previa.remetente}</span>
                 <span>Para: {previa.destinatario}</span>
-                <span>Conteúdo: declaração de conteúdo com os produtos do pedido</span>
+                <span>Conteúdo declarado: 1 item Personalizado · R$ 20,00</span>
                 {previa.aviso_numero_centro && <span className="text-amber-200">{previa.aviso_numero_centro}</span>}
               </div>
               <Field label={precisaDoc ? 'CPF ou CNPJ do cliente (obrigatório)' : 'CPF ou CNPJ do cliente'}
