@@ -1,0 +1,10 @@
+project_id = "catalogo-importados"
+
+[functions.notify-admins]
+verify_jwt = false   # protegida por x-cron-secret
+
+[functions.shipping-quote]
+verify_jwt = false   # chamada pelo checkout anônimo; não expõe dados sensíveis
+
+[functions.admin-users]
+verify_jwt = false   # a própria função valida que o chamador é ADM

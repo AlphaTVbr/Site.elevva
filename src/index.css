@@ -1,0 +1,211 @@
+@import "tailwindcss";
+
+/* Identidade ELEVVA: ouro + roxo sobre preto-ameixa */
+@theme {
+  --font-display: "Cinzel", ui-serif, Georgia, serif;
+  --font-sans: "Montserrat", ui-sans-serif, system-ui, sans-serif;
+  --color-ink: #0b0410;
+  --color-panel: #160a1f;
+  --color-gold: #e9b949;
+  --color-plasma: #9b30ff;
+  --color-flare: #c026d3;
+  /* o tom de destaque da interface (classes cyan-*) vira o dourado da marca */
+  --color-cyan-100: #fff3d1;
+  --color-cyan-200: #fde5a3;
+  --color-cyan-300: #f5cd6b;
+  --color-cyan-400: #e9b949;
+  --color-cyan-500: #c9962a;
+  /* violeta e fúcsia puxados para o roxo da marca */
+  --color-violet-300: #c99bff;
+  --color-violet-400: #a855f7;
+  --color-violet-500: #9b30ff;
+  /* tokens no padrão shadcn (usados em src/components/ui/*), já nas cores da marca */
+  --color-background: #0b0410;
+  --color-foreground: #e6e8f2;
+  --color-card: #160a1f;
+  --color-card-foreground: #ffffff;
+  --color-muted: #2a1b35;
+  --color-muted-foreground: #a99fb5;
+  --color-primary: #e3b54a;
+  --color-primary-foreground: #1f0f24;
+  --color-secondary: #2e1d3b;
+  --color-secondary-foreground: #f1cf78;
+  --color-border: rgba(255, 255, 255, .08);
+}
+.scrollbar-hide::-webkit-scrollbar { display: none; }
+.scrollbar-hide { scrollbar-width: none; }
+
+html, body, #root { min-height: 100%; }
+/* sem "efeito elástico" do iPhone ao rolar: ele arrastava as barras fixas junto */
+html { overscroll-behavior: none; }
+/* barra de baixo do painel: presa na tela, em camada própria (não treme nem sai do lugar ao rolar) */
+.bottom-bar { position: fixed; left: 0; right: 0; bottom: 0; transform: translate3d(0, 0, 0); will-change: transform;
+  transition: transform .28s cubic-bezier(.2, .8, .2, 1); }
+/* rolando para baixo a barra se esconde; rolando para cima ela volta */
+.bottom-bar[data-hidden="1"] { transform: translate3d(0, 110%, 0); }
+body {
+  background: var(--color-ink);
+  color: #e6e8f2;
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+/* fundo futurista: grade + brilhos */
+.bg-cyber {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(60rem 30rem at 85% -10%, rgba(155, 48, 255, .28), transparent 60%),
+    radial-gradient(50rem 30rem at -10% 25%, rgba(192, 38, 211, .16), transparent 60%),
+    radial-gradient(40rem 26rem at 50% 110%, rgba(233, 185, 73, .10), transparent 60%),
+    var(--color-ink);
+}
+/* véus de fumaça roxa + poeira dourada, como na marca */
+.bg-cyber::before {
+  content: ""; position: absolute; inset: -20%;
+  background:
+    conic-gradient(from 200deg at 30% 40%, transparent 0 60%, rgba(155,48,255,.10) 70%, transparent 80%),
+    conic-gradient(from 20deg at 75% 70%, transparent 0 55%, rgba(192,38,211,.08) 65%, transparent 78%);
+  filter: blur(40px);
+  animation: veil 28s ease-in-out infinite alternate;
+}
+.bg-cyber::after {
+  content: ""; position: absolute; inset: 0;
+  background-image:
+    radial-gradient(1.5px 1.5px at 20% 30%, rgba(245,205,107,.7), transparent),
+    radial-gradient(1px 1px at 70% 20%, rgba(245,205,107,.6), transparent),
+    radial-gradient(1.5px 1.5px at 85% 60%, rgba(245,205,107,.5), transparent),
+    radial-gradient(1px 1px at 40% 80%, rgba(245,205,107,.5), transparent),
+    radial-gradient(1px 1px at 10% 70%, rgba(201,155,255,.6), transparent),
+    radial-gradient(1.5px 1.5px at 60% 50%, rgba(201,155,255,.4), transparent);
+  background-size: 420px 420px;
+  animation: dust 40s linear infinite;
+  opacity: .8;
+}
+@keyframes veil { to { transform: rotate(12deg) scale(1.1); } }
+@keyframes dust { to { background-position: 0 -420px; } }
+
+.glass {
+  background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.02));
+  border: 1px solid rgba(255,255,255,.08);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.text-gradient {
+  background: linear-gradient(90deg, #f7d77e, #e9b949 40%, #b46cff 75%, #9b30ff);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.text-gold {
+  background: linear-gradient(180deg, #fff1c2, #f2c75c 45%, #b8862a);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.btn-neon {
+  background: linear-gradient(100deg, #b8862a, #e9b949 30%, #a23cf0 75%, #7e22ce);
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0,0,0,.35);
+  box-shadow: 0 0 0 1px rgba(255,236,180,.25) inset, 0 8px 30px -8px rgba(155, 48, 255, .7);
+}
+.glow-ring { box-shadow: 0 0 0 1px rgba(233, 185, 73, .45), 0 0 24px -4px rgba(233, 185, 73, .5); }
+.gold-ring { box-shadow: 0 0 0 2px rgba(233,185,73,.7), 0 0 28px -4px rgba(233,185,73,.6), 0 0 50px -10px rgba(155,48,255,.7); }
+
+.shine { position: relative; overflow: hidden; }
+.shine::before {
+  content: ""; position: absolute; inset: -50% auto -50% -60%; width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.18), transparent);
+  transform: skewX(-20deg); animation: shine 4.5s ease-in-out infinite;
+}
+@keyframes shine { 0%, 60% { left: -60%; } 100% { left: 140%; } }
+
+/* ---------- efeitos premium ---------- */
+@property --angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+
+/* borda em gradiente que gira (ouro → roxo) */
+.border-glow { position: relative; }
+.border-glow::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: conic-gradient(from var(--angle), rgba(233,185,73,.0), rgba(233,185,73,.9), rgba(155,48,255,.9), rgba(233,185,73,0) 40%, rgba(233,185,73,0));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+  opacity: .35; transition: opacity .4s;
+  animation: spin-angle 6s linear infinite;
+}
+.border-glow:hover::before { opacity: 1; }
+@keyframes spin-angle { to { --angle: 360deg; } }
+
+/* luz que segue o cursor */
+.spotlight::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .3s;
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(245,205,107,.14), transparent 45%);
+}
+.spotlight:hover::after { opacity: 1; }
+
+/* texto com brilho dourado que passa */
+.shimmer {
+  background: linear-gradient(110deg, #b8862a 20%, #fff1c2 40%, #e9b949 50%, #b46cff 70%, #9b30ff 85%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: shimmer 6s ease-in-out infinite;
+}
+@keyframes shimmer { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0 0; } }
+
+/* anéis orbitais do logo */
+.orbit { position: absolute; inset: 0; border-radius: 9999px; }
+.orbit-1 { border: 1px solid rgba(233,185,73,.35); animation: spin 22s linear infinite; }
+.orbit-2 { inset: -9%; border: 1px dashed rgba(155,48,255,.45); animation: spin 34s linear infinite reverse; }
+.orbit-3 { inset: -20%; border: 1px solid rgba(233,185,73,.12); }
+.orbit-dot { position: absolute; top: -4px; left: 50%; width: 8px; height: 8px; margin-left: -4px; border-radius: 9999px;
+  background: #f5cd6b; box-shadow: 0 0 12px 3px rgba(245,205,107,.8); }
+.orbit-2 .orbit-dot { background: #b46cff; box-shadow: 0 0 12px 3px rgba(155,48,255,.8); }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* faixa infinita */
+.marquee-track { animation: marquee 32s linear infinite; }
+.marquee:hover .marquee-track { animation-play-state: paused; }
+@keyframes marquee { to { transform: translateX(-50%); } }
+
+/* linha de luz sob o header */
+.hairline { background: linear-gradient(90deg, transparent, rgba(233,185,73,.7), rgba(155,48,255,.7), transparent); }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+
+/* Barras de rolagem do computador: finas e escuras (no lugar da barra cinza-clara padrão do navegador) */
+html { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .14) transparent; }
+/* Menu lateral do painel: a barra só aparece com o mouse em cima */
+.scroll-discreto { scrollbar-width: thin; scrollbar-color: transparent transparent; transition: scrollbar-color .2s; }
+.scroll-discreto:hover { scrollbar-color: rgba(255, 255, 255, .16) transparent; }
+.scroll-discreto::-webkit-scrollbar { width: 6px; }
+.scroll-discreto::-webkit-scrollbar-track { background: transparent; }
+.scroll-discreto::-webkit-scrollbar-thumb { background: transparent; border-radius: 9999px; }
+.scroll-discreto:hover::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .16); }
+
+/* barrinha do iPhone (34px): usa só o necessário, sem deixar vão grande embaixo */
+.safe-bottom { padding-bottom: max(0.75rem, calc(env(safe-area-inset-bottom) - 12px)); }
+.safe-top { padding-top: env(safe-area-inset-top); }
+/* topo do painel: no app instalado o iPhone desfoca a faixa logo abaixo do relógio;
+   o topo desce além dessa faixa (faixa sólida em cima) para logo, status e foto ficarem nítidos */
+.panel-top { padding-top: env(safe-area-inset-top); }
+@media (display-mode: standalone) {
+  .panel-top { padding-top: calc(env(safe-area-inset-top) + 26px); }
+  /* altura real da tela medida ao abrir (evita a faixa vazia do iOS no primeiro carregamento) */
+  .min-h-dvh { min-height: var(--app-h, 100dvh); }
+}
+
+input, select, textarea { font-size: 16px; } /* evita zoom no iOS */
+/* iPhone: campo de data tem largura mínima própria e empurra a tela para o lado */
+input[type="date"], input[type="time"], input[type="datetime-local"] {
+  -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; display: block;
+}
+input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-date-and-time-value { text-align: left; }
+/* nada passa da largura da tela (clip não quebra o cabeçalho fixo, ao contrário de overflow:hidden) */
+.app-shell { overflow-x: clip; max-width: 100vw; }
+.safe-x { padding-left: max(1rem, env(safe-area-inset-left)); padding-right: max(1rem, env(safe-area-inset-right)); }
+
+/* checkout no celular: com o teclado aberto, o cabeçalho do site some para os campos ficarem à vista */
+@media (max-width: 639px) {
+  html[data-kb="1"] .site-header { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

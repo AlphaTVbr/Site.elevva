@@ -1,0 +1,144 @@
+import type { OrderStatus, PayMethod } from './types'
+
+export const brl = (v: number | null | undefined) =>
+  (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+
+/** Preço unitário considerando o preço por quantidade (mesma regra do banco: unit_price). */
+export function unitPrice(p: { preco_venda: number; qtd_atacado?: number | null; preco_atacado?: number | null }, qtd: number) {
+  return p.qtd_atacado && p.preco_atacado != null && qtd >= p.qtd_atacado ? p.preco_atacado : p.preco_venda
+}
+
+export const digits =(s: string) => (s ?? '').replace(/\D/g, '')
+
+/** Telefone BR só com DDD + número: tira o +55 e o 0 de operadora que o preenchimento automático do celular coloca. */
+export function brPhone(v: string) {
+  let d = digits(v)
+  if (/^55\d{10,11}$/.test(d)) d = d.slice(2)
+  else if (/^0\d{10,11}$/.test(d)) d = d.slice(1)
+  return d.slice(0, 11)
+}
+/** Celular com 11 dígitos precisa do 9 depois do DDD; fixo tem 10. */
+export const phoneOk = (v: string) => { const d = brPhone(v); return (d.length === 11 && d[2] === '9') || d.length === 10 }
+
+export function maskPhone(v: string) {
+  const d = brPhone(v)
+  if (d.length <= 2) return d.length ? `(${d}` : ''
+  if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`
+  if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`
+  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`
+}
+
+export function maskCep(v: string) {
+  const d = digits(v).slice(0, 8)
+  return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d
+}
+
+export const time = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''
+export const dateTime = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''
+
+export function timeLeft(iso: string | null | undefined) {
+  if (!iso) return ''
+  const ms = Date.parse(iso) - Date.now()
+  if (ms <= 0) return 'vencida'
+  const h = Math.floor(ms / 3600_000)
+  const m = Math.floor((ms % 3600_000) / 60_000)
+  return h ? `${h}h${String(m).padStart(2, '0')}` : `${m} min`
+}
+
+export const STATUS_LABEL: Record<OrderStatus, string> = {
+  recebido: 'Pedido recebido',
+  aguardando_atendimento: 'Aguardando atendimento',
+  em_atendimento: 'Em atendimento',
+  aguardando_pagamento: 'Aguardando pagamento',
+  pago: 'Pago',
+  aguardando_entrega: 'Aguardando combinar entrega',
+  em_entrega: 'Em entrega',
+  enviado: 'Enviado',
+  entregue: 'Entregue',
+  cancelado: 'Cancelado',
+  reserva_expirada: 'Reserva expirada',
+}
+
+export const STATUS_COLOR: Record<OrderStatus, string> = {
+  recebido: 'bg-cyan-400/15 text-cyan-300 ring-cyan-400/30',
+  aguardando_atendimento: 'bg-orange-400/15 text-orange-200 ring-orange-400/40',
+  em_atendimento: 'bg-cyan-400/15 text-cyan-300 ring-cyan-400/30',
+  aguardando_pagamento: 'bg-amber-400/15 text-amber-300 ring-amber-400/30',
+  pago: 'bg-emerald-400/15 text-emerald-300 ring-emerald-400/30',
+  aguardando_entrega: 'bg-violet-400/15 text-violet-300 ring-violet-400/30',
+  em_entrega: 'bg-blue-400/15 text-blue-300 ring-blue-400/30',
+  enviado: 'bg-sky-400/15 text-sky-300 ring-sky-400/30',
+  entregue: 'bg-green-500/20 text-green-300 ring-green-400/30',
+  cancelado: 'bg-rose-500/15 text-rose-300 ring-rose-400/30',
+  reserva_expirada: 'bg-zinc-500/20 text-zinc-300 ring-zinc-400/30',
+}
+
+/** Próximos status manuais. Entrega ("em entrega"/"enviado") só pelo botão "Liberar envio". */
+export const NEXT_STATUS: Partial<Record<OrderStatus, OrderStatus[]>> = {
+  recebido: ['aguardando_pagamento'],
+  em_atendimento: ['aguardando_pagamento'],
+  em_entrega: ['entregue'],
+  enviado: ['entregue'],
+}
+
+export const MOTIVO_LABEL: Record<string, string> = {
+  assumiu: 'Assumiu o pedido',
+  motoboy_mais_proximo: 'Motoboy: centro mais próximo',
+  sedex_mais_barato: 'Sedex: centro mais barato',
+  frete_a_definir: 'Frete a definir: centro mais próximo ou padrão',
+  substituta_ausencia: 'Substituta (responsável off)',
+  sem_responsavel: 'Sem responsável',
+  reatribuicao_manual: 'Reatribuição manual',
+  vendedor_do_pedido: 'Vendedor que lançou o pedido',
+}
+
+export const ENTREGA_LABEL = { motoboy: 'Motoboy', sedex: 'Sedex', a_combinar: 'Frete a definir' } as const
+
+export const PAY_LABEL: Record<PayMethod, string> = { pix: 'Pix', credito: 'Cartão de crédito' }
+
+export const ACTION_LABEL: Record<string, string> = {
+  confirmar_pagamento: 'Confirmou pagamento',
+  alterar_estoque: 'Alterou estoque',
+  alterar_preco: 'Alterou preço',
+  alterar_custo: 'Alterou custo',
+  liberar_desconto: 'Liberou desconto',
+  remover_vendedor: 'Removeu vendedor',
+  adicionar_vendedor: 'Adicionou vendedor',
+  desativar_vendedor: 'Desativou vendedor',
+  reativar_vendedor: 'Reativou vendedor',
+  redefinir_senha: 'Redefiniu senha',
+  cancelar_pedido: 'Cancelou pedido',
+  estender_reserva: 'Estendeu reserva',
+  alterar_conteudo: 'Editou conteúdo do site',
+  alterar_configuracoes: 'Alterou configurações',
+  atribuicao_automatica: 'Atribuição automática',
+  assumir_pedido: 'Assumiu pedido',
+  escolher_centro: 'Escolheu o centro de envio',
+  reatribuir_pedido: 'Reatribuiu pedido',
+  trocar_centro: 'Trocou o centro do pedido',
+  marcar_ausencia: 'Ficou off',
+  desmarcar_ausencia: 'Ficou online',
+  primeiro_contato: 'Primeiro contato (WhatsApp aberto)',
+  liberar_envio: 'Liberou envio',
+  informar_rastreio: 'Informou rastreio',
+  alterar_responsavel_centro: 'Alterou responsável/substituta do centro',
+  alterar_horario_comercial: 'Alterou horário comercial',
+  alterar_papel: 'Alterou papel (vende)',
+}
+
+/** Formata um instante no fuso de São Paulo, ex.: "segunda-feira, 17/11 às 09:00" */
+export function whenSP(iso: string | null | undefined) {
+  if (!iso) return '—'
+  const d = new Date(iso), tz = 'America/Sao_Paulo'
+  const dia = d.toLocaleDateString('pt-BR', { timeZone: tz, weekday: 'long', day: '2-digit', month: '2-digit' })
+  const hora = d.toLocaleTimeString('pt-BR', { timeZone: tz, hour: '2-digit', minute: '2-digit' })
+  return `${dia} às ${hora}`
+}
+
+/** Telefone no formato do WhatsApp (+55…) */
+export const waPhone = (tel: string) => { let d = digits(tel); if (d && !d.startsWith('55')) d = '55' + d; return d }
+
+export const slugify = (s: string) =>
+  s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')

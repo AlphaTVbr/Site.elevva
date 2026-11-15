@@ -1,0 +1,18 @@
+node_modules
+dist
+dev-dist
+.env
+.env.local
+.env.*.local
+secrets.local.txt
+supabase/.temp
+supabase/.branches
+
+.vercel
+.env*
+!.env.example
+
+# ferramentas locais e arquivos gerados
+.claude
+tsconfig.tsbuildinfo
+*.log

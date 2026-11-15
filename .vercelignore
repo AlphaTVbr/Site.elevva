@@ -1,0 +1,12 @@
+# Nunca enviar para a Vercel
+secrets.local.txt
+.env
+.env.*
+node_modules
+dist
+dev-dist
+supabase
+brand
+scripts
+.github
+.claude
