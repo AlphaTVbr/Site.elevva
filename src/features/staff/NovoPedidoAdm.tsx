@@ -206,9 +206,9 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
               </div>
               <div className="mt-4 grid gap-2 sm:grid-cols-2">
                 <Button disabled={!opcao} loading={registrando} onClick={registrar}><CheckCircle2 className="size-4" /> Registrar pedido</Button>
-                <Button variant="ghost" onClick={novaConsulta}><Search className="size-4" /> Só consultar (nova consulta)</Button>
+                <Button variant="ghost" onClick={novaConsulta}><Search className="size-4" /> Fazer nova consulta</Button>
               </div>
-              <p className="mt-2 text-[11px] text-white/40">Só consultar não cria pedido nem grava nada.</p>
+              <p className="mt-2 text-[11px] text-white/40">Consultar não cria pedido nem grava nada.</p>
             </Card>
           )}
           {!cotando && opts?.invalido && <Card className="text-sm text-rose-200">{opts.invalido}</Card>}
