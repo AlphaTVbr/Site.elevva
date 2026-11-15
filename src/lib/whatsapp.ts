@@ -39,7 +39,6 @@ export function contactMessage(template: string | undefined, o: Order, atendente
  * Sedex/Jadlog: inclui o rastreio quando já existe. Motoboy: avisa que o horário da entrega será combinado.
  */
 export function mensagemConfirmacao(o: Order) {
-  const dias = (n: number) => `${n} ${n === 1 ? 'dia útil' : 'dias úteis'}`
   const e = o.endereco ?? {}
   const sedex = o.entrega === 'sedex'
   const frete = sedex ? o.frete_sedex_valor ?? 0 : 0
@@ -61,13 +60,23 @@ export function mensagemConfirmacao(o: Order) {
   L.push(`${e.logradouro ?? ''}, ${e.numero ?? ''}${e.complemento ? ` - ${e.complemento}` : ''}`)
   L.push(`${e.bairro ?? ''} — ${e.cidade ?? ''}/${e.uf ?? ''} · CEP ${maskCep(e.cep ?? '')}`)
   if (sedex) {
-    L.push(`Envio: ${o.frete_sedex_servico ?? 'Sedex'}${o.envio_centro_nome ? ` (saindo de ${o.envio_centro_nome})` : ''}${o.frete_sedex_prazo_dias ? ` · prazo de até ${dias(o.frete_sedex_prazo_dias)} após a postagem` : ''}`)
+    const servico = o.frete_sedex_servico ?? 'Sedex'
+    L.push(`Envio: ${servico}${o.envio_centro_nome ? ` (saindo de ${o.envio_centro_nome})` : ''}`)
+    L.push('')
+    L.push('*Rastreamento*')
     if (o.rastreio) {
       L.push(`*Código de rastreio:* ${o.rastreio}`)
-      L.push(o.frete_sedex_servico === 'Jadlog'
+      L.push(servico === 'Jadlog'
         ? 'Acompanhe pelo site da Jadlog (www.jadlog.com.br) informando o código acima.'
         : 'Acompanhe pelo site dos Correios (rastreamento.correios.com.br) informando o código acima.')
-    } else L.push('Assim que o pedido for postado, enviamos o código de rastreio por aqui.')
+    } else L.push('Assim que a etiqueta for gerada, enviamos o código de rastreio por aqui.')
+    L.push('')
+    L.push('*Prazos*')
+    L.push('Prazo de postagem: de 1 a 3 dias úteis.')
+    L.push(`Seu prazo de envio por ${servico} estimado está de 1 a 3 dias úteis.`)
+    L.push('O prazo de entrega é definido pelos Correios ou pela transportadora e pode sofrer adiantamentos ou atrasos. Acompanhe o rastreamento e aguarde a atualização do pedido.')
+    L.push('')
+    L.push('_Não nos responsabilizamos por extravio ou apreensão._')
   } else if (o.entrega === 'motoboy') {
     L.push('Entrega por motoboy: vamos combinar com você o melhor horário por aqui.')
   } else {
