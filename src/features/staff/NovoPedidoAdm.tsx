@@ -260,7 +260,7 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
                 <div className="grid grid-cols-2 gap-2">
                   <Input inputMode="decimal" placeholder="Valor combinado R$" value={freteComb} onChange={(e) => setFreteComb(e.target.value.replace(/[^\d,.]/g, ''))} aria-label="Valor combinado do motoboy" />
                   <Select value={freteMeio} onChange={(e) => setFreteMeio(e.target.value)} aria-label="App do motoboy">
-                    <option value="">App…</option>{MEIOS.map((m) => <option key={m}>{m}</option>)}
+                    <option value="">Selecione</option>{MEIOS.map((m) => <option key={m}>{m}</option>)}
                   </Select>
                 </div>
                 <p className="mt-1 text-[11px] text-white/40">Pago direto ao entregador. Não entra no caixa. Motoboy não gera etiqueta.</p>
