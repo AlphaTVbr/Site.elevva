@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { api } from '../../lib/api'
 import { useCatalog } from '../../lib/store'
 import { brl, dateTime, ENTREGA_LABEL, maskCep, maskPhone, MOTIVO_LABEL, PAY_LABEL, STATUS_LABEL, timeLeft, waPhone } from '../../lib/format'
-import { contactMessage } from '../../lib/whatsapp'
+import { contactMessage, mensagemConfirmacao } from '../../lib/whatsapp'
 import { EtiquetaBlock } from './EtiquetaBlock'
 import { proximoPasso } from './proximoPasso'
 import { Button, Field, Input, Select, Sheet, StatusBadge, cx, toast } from '../../components/ui'
@@ -70,6 +70,13 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
     const msg = contactMessage(settings?.mensagem_contato, o, me.nome)
     window.open(`https://wa.me/${waPhone(o.cliente_telefone)}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener')
     if (!o.primeiro_contato_em) api.registerFirstContact(o.id).then(onChanged).catch(() => {})
+  }
+  // confirmação do pedido pago, com todos os dados (e o rastreio, se já existir). Registra a abertura quando há rastreio.
+  function enviarConfirmacao() {
+    if (!o) return
+    window.open(`https://wa.me/${waPhone(o.cliente_telefone)}?text=${encodeURIComponent(mensagemConfirmacao(o))}`, '_blank', 'noopener')
+    if (o.rastreio) api.registrarMensagemRastreio(o.id).then(onChanged).catch(() => {})
+    else if (!o.primeiro_contato_em) api.registerFirstContact(o.id).then(onChanged).catch(() => {})
   }
   const irPara = (id: string) => document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
 
@@ -158,7 +165,16 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
         {/* Sedex/Jadlog: 1º a etiqueta (ADM), depois liberar o envio com o rastreio dela */}
         {o.entrega === 'sedex' && isAdmin && <EtiquetaBlock o={o} onChanged={onChanged} />}
         {etiquetaPronta
-          ? liberarEnvio
+          ? (
+            <>
+              <Button className="w-full !bg-none bg-emerald-500/90 hover:bg-emerald-500" onClick={enviarConfirmacao}>
+                <WhatsAppIcon className="size-5" /> Enviar confirmação do pedido
+              </Button>
+              <p className="text-[11px] text-white/45">
+                Abre o WhatsApp do cliente com a mensagem pronta: itens, valores, pagamento, endereço e {o.entrega === 'sedex' ? (o.rastreio ? `rastreio ${o.rastreio}` : 'aviso de que o rastreio vem depois') : 'entrega por motoboy'}. Você revisa e envia. "Liberar envio" fica em Mais ações.
+              </p>
+            </>
+          )
           : <p className="text-[11px] text-white/45">Depois da etiqueta, o botão "Liberar envio" aparece aqui com o rastreio preenchido. Vai enviar sem etiqueta do painel? Use "Liberar sem etiqueta" em Mais ações.</p>}
       </>
     )
@@ -189,9 +205,9 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
           <Timer className="size-4" /> Estender reserva +4 h (horário comercial)
         </Button>
       )}
-      {paid && o.envio_centro_id && !etiquetaPronta && (
+      {paid && o.envio_centro_id && (
         <div className="rounded-xl bg-sky-400/5 p-3 ring-1 ring-sky-400/20">
-          <p className="mb-2 flex items-center gap-1 text-sm font-medium"><PackageCheck className="size-4" /> Liberar sem etiqueta do painel</p>
+          <p className="mb-2 flex items-center gap-1 text-sm font-medium"><PackageCheck className="size-4" /> {etiquetaPronta ? 'Liberar envio' : 'Liberar sem etiqueta do painel'}</p>
           {liberarEnvio}
         </div>
       )}

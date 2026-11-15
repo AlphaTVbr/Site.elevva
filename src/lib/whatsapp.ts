@@ -34,24 +34,51 @@ export function contactMessage(template: string | undefined, o: Order, atendente
   return (template || DEFAULT_CONTACT_TEMPLATE).replace(/\{[a-z_]+\}/g, (k) => vars[k] ?? k)
 }
 
-/** Novo pedido do ADM: confirmação do pedido pago com o código de rastreio (a ADM revisa e envia). */
-export function mensagemRastreio(o: Order) {
+/**
+ * Confirmação do pedido pago, com todos os dados (a equipe revisa e envia pelo WhatsApp).
+ * Sedex/Jadlog: inclui o rastreio quando já existe. Motoboy: avisa que o horário da entrega será combinado.
+ */
+export function mensagemConfirmacao(o: Order) {
+  const dias = (n: number) => `${n} ${n === 1 ? 'dia útil' : 'dias úteis'}`
+  const e = o.endereco ?? {}
+  const sedex = o.entrega === 'sedex'
+  const frete = sedex ? o.frete_sedex_valor ?? 0 : 0
+  const desconto = Math.round(o.subtotal * (o.desconto_pct ?? 0)) / 100
+  const forma = o.pago_forma ?? o.forma_pagamento
   const L: string[] = []
   L.push(`Olá, ${o.cliente_nome.split(' ')[0]}! Aqui é da Elevva Pharma Shop. 💜`)
-  L.push(`Seu pedido *#${o.codigo}* está confirmado e o pagamento foi recebido.`)
+  L.push(`Seu pedido *#${o.codigo}* está confirmado e o pagamento foi recebido. ✅`)
   L.push('')
-  for (const i of o.order_items) L.push(`• ${i.qtd}x ${i.nome}`)
+  L.push('*Itens*')
+  for (const i of o.order_items) L.push(`• ${i.qtd}x ${i.nome} — ${brl(i.preco_unit * i.qtd)}`)
   L.push('')
-  if (o.pago_valor != null) L.push(`*Total pago:* ${brl(o.pago_valor)}`)
-  L.push(`*Envio:* ${o.frete_sedex_servico ?? 'Sedex'}${o.envio_centro_nome ? ` (saindo de ${o.envio_centro_nome})` : ''}${o.frete_sedex_prazo_dias ? ` · prazo de até ${o.frete_sedex_prazo_dias} ${o.frete_sedex_prazo_dias === 1 ? 'dia útil' : 'dias úteis'} após a postagem` : ''}`)
-  L.push(`*Código de rastreio:* ${o.rastreio}`)
-  L.push(o.frete_sedex_servico === 'Jadlog'
-    ? 'Acompanhe pelo site da Jadlog (www.jadlog.com.br) informando o código acima.'
-    : 'Acompanhe pelo site dos Correios (rastreamento.correios.com.br) informando o código acima.')
+  L.push(`Produtos: ${brl(o.subtotal)}`)
+  if (desconto > 0.009) L.push(`Desconto: -${brl(desconto)}`)
+  if (sedex && frete > 0) L.push(`Frete ${o.frete_sedex_servico ?? 'Sedex'}: ${brl(frete)}`)
+  L.push(`*Total pago:* ${brl(o.pago_valor ?? o.total)} (${PAY_LABEL[forma]}${forma === 'credito' && o.parcelas > 1 ? ` em ${o.parcelas}x` : ''})`)
+  L.push('')
+  L.push('*Entrega*')
+  L.push(`${e.logradouro ?? ''}, ${e.numero ?? ''}${e.complemento ? ` - ${e.complemento}` : ''}`)
+  L.push(`${e.bairro ?? ''} — ${e.cidade ?? ''}/${e.uf ?? ''} · CEP ${maskCep(e.cep ?? '')}`)
+  if (sedex) {
+    L.push(`Envio: ${o.frete_sedex_servico ?? 'Sedex'}${o.envio_centro_nome ? ` (saindo de ${o.envio_centro_nome})` : ''}${o.frete_sedex_prazo_dias ? ` · prazo de até ${dias(o.frete_sedex_prazo_dias)} após a postagem` : ''}`)
+    if (o.rastreio) {
+      L.push(`*Código de rastreio:* ${o.rastreio}`)
+      L.push(o.frete_sedex_servico === 'Jadlog'
+        ? 'Acompanhe pelo site da Jadlog (www.jadlog.com.br) informando o código acima.'
+        : 'Acompanhe pelo site dos Correios (rastreamento.correios.com.br) informando o código acima.')
+    } else L.push('Assim que o pedido for postado, enviamos o código de rastreio por aqui.')
+  } else if (o.entrega === 'motoboy') {
+    L.push('Entrega por motoboy: vamos combinar com você o melhor horário por aqui.')
+  } else {
+    L.push('A forma de entrega será combinada com você por aqui.')
+  }
   L.push('')
   L.push('Qualquer dúvida, é só chamar por aqui. Obrigado pela confiança!')
   return L.join('\n')
 }
+/** Mesmo texto da confirmação (nome antigo, usado no Novo pedido do ADM). */
+export const mensagemRastreio = mensagemConfirmacao
 
 export function waLink(phone: string, text: string) {
   let d = digits(phone)

@@ -13,7 +13,7 @@ export function proximoPasso(o: Pick<Order, 'status' | 'entrega' | 'envio_centro
       const semEtiqueta = !o.etiqueta_id || o.etiqueta_status === 'canceled'
       if (isAdmin && o.entrega === 'sedex' && semEtiqueta) return 'Gerar etiqueta'
       if (isAdmin && o.entrega === 'sedex' && o.etiqueta_status === 'pending') return 'Pagar etiqueta'
-      return 'Liberar envio'
+      return 'Enviar confirmação'
     }
     case 'enviado': return o.rastreio ? 'Confirmar entrega' : 'Informar rastreio'
     case 'em_entrega': return 'Confirmar entrega'
