@@ -433,7 +433,7 @@ export interface SellerReportRow {
   /** Separação para o ranking: vendas do site × WhatsApp/painel/link */
   pedidos_site?: number; faturamento_site?: number; pedidos_outros?: number; faturamento_outros?: number
 }
-export interface CashRow { seller_id: string | null; vendedor: string; forma: PayMethod; pagamentos: number; valor_recebido: number; frete_repasse?: number; confirmado_por: string | null }
+export interface CashRow { seller_id: string | null; vendedor: string; /** null = ações no grupo */ forma: PayMethod | null; pagamentos: number; valor_recebido: number; frete_repasse?: number; confirmado_por: string | null }
 export type GoalPeriod = 'dia' | 'semana' | 'mes'
 export type GoalMetric = 'faturamento' | 'quantidade'
 export interface Goal { id?: string; seller_id: string | null; periodo: GoalPeriod; metrica: GoalMetric; inicio: string; valor_meta: number; ativo?: boolean }

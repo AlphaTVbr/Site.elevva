@@ -14,6 +14,7 @@ export function CashPage() {
   const move = (n: number) => { const d = new Date(day + 'T12:00:00'); d.setDate(d.getDate() + n); setDay(d.toLocaleDateString('sv-SE')) }
 
   const total = (rows ?? []).reduce((s, r) => s + r.valor_recebido, 0)
+  const acoes = (rows ?? []).filter((r) => !r.forma).reduce((s, r) => s + r.valor_recebido, 0)
   const by = (f: 'pix' | 'credito') => (rows ?? []).filter((r) => r.forma === f).reduce((s, r) => s + r.valor_recebido, 0)
   const count = (rows ?? []).reduce((s, r) => s + r.pagamentos, 0)
   const frete = (rows ?? []).reduce((s, r) => s + (r.frete_repasse ?? 0), 0)
@@ -22,7 +23,7 @@ export function CashPage() {
     <div className="mx-auto flex max-w-3xl flex-col gap-4">
       <div>
         <h1 className="font-display text-2xl">Conferência de caixa</h1>
-        <p className="text-sm text-white/50">Pagamentos confirmados no dia, por vendedor e forma de pagamento.</p>
+        <p className="text-sm text-white/50">Pagamentos confirmados no dia, por vendedor e forma de pagamento, e as ações no grupo.</p>
       </div>
       <div className="flex items-center gap-2">
         <button onClick={() => move(-1)} className="rounded-xl p-2 ring-1 ring-white/10 hover:bg-white/5" aria-label="Dia anterior"><ChevronLeft className="size-4" /></button>
@@ -33,16 +34,17 @@ export function CashPage() {
       </div>
       {!rows ? <Spinner /> : (
         <>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             <Kpi label="Total recebido" value={brl(total)} hint={`${count} pagamento(s)`} />
             <Kpi label="Pix" value={brl(by('pix'))} tone="emerald" />
             <Kpi label="Crédito" value={brl(by('credito'))} tone="violet" />
+            <Kpi label="Ações no grupo" value={brl(acoes)} tone="violet" />
             <Kpi label="Frete Sedex (repasse)" value={brl(frete)} hint="Fora do faturamento" tone="plain" />
           </div>
           <Panel title="Detalhe" right={<ExportButtons name={`caixa_${day}`} sheet={`Caixa ${day}`} rows={rows}
             columns={[
               { label: 'Vendedor', value: (r) => r.vendedor, width: 22 },
-              { label: 'Forma', value: (r) => PAY_LABEL[r.forma], width: 18 },
+              { label: 'Forma', value: (r) => r.forma ? PAY_LABEL[r.forma] : 'Ações', width: 18 },
               { label: 'Pagamentos', value: (r) => r.pagamentos, width: 12 },
               { label: 'Recebido (produtos)', value: (r) => r.valor_recebido, money: true },
               { label: 'Frete (repasse)', value: (r) => r.frete_repasse ?? 0, money: true },
@@ -50,7 +52,7 @@ export function CashPage() {
             ]} />}>
             <Table rows={rows} empty="Nenhum pagamento confirmado neste dia" cols={[
               { label: 'Vendedor', cell: (r) => r.vendedor },
-              { label: 'Forma', cell: (r) => PAY_LABEL[r.forma] },
+              { label: 'Forma', cell: (r) => r.forma ? PAY_LABEL[r.forma] : <span className="text-fuchsia-200">Ações</span> },
               { label: 'Pagamentos', num: true, cell: (r) => r.pagamentos },
               { label: 'Produtos', num: true, cell: (r) => <b>{brl(r.valor_recebido)}</b> },
               { label: 'Frete', num: true, cell: (r) => <span className="text-white/60">{brl(r.frete_repasse ?? 0)}</span> },
