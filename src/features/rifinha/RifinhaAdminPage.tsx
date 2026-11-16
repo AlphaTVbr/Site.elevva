@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { Check, CheckCheck, CheckCircle2, ClipboardCopy, KeyRound, MessageCircle, Pencil, RefreshCw, Trash2, Undo2 } from 'lucide-react'
+import { Check, CheckCheck, CheckCircle2, ClipboardCopy, KeyRound, Pencil, RefreshCw, Trash2, Undo2 } from 'lucide-react'
 import { api } from '../../lib/api'
+import { WhatsAppIcon } from '../../components/BrandIcons'
 import { useSession } from '../../lib/store'
 import { brl, dateTime, maskPhone, waPhone } from '../../lib/format'
 import type { RifinhaNumero } from '../../lib/api/rifinha'
@@ -219,7 +220,7 @@ export function RifinhaAdminPage() {
                         {!p.pago && (
                           <a href={linkCobrar(p)} target="_blank" rel="noreferrer" aria-label={`Cobrar ${p.nome} no WhatsApp`} title="Cobrar no WhatsApp, com o Pix pronto"
                             className="grid size-9 shrink-0 place-items-center rounded-full bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/40 transition hover:bg-emerald-500/30">
-                            <MessageCircle className="size-4" />
+                            <WhatsAppIcon className="size-4" />
                           </a>
                         )}
                         {!p.pago && (dados ?? []).filter((x) => x.telefone === p.telefone && !x.pago).length > 1 && (
