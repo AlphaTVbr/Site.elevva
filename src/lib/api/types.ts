@@ -5,12 +5,15 @@ import type {
   BusinessClosure, BusinessStatus, DashboardService, ShippingOptions, EtiquetaAcao, EtiquetaPrevia, EtiquetaResultado,
 } from '../types'
 import type { ArrematesApi } from './arremates'
+import type { SorteioApi } from './sorteio'
 
 /** Contrato único de dados. Implementado pelo Supabase (produção) e pelo modo demonstração (localStorage). */
 export interface Api {
   mode: 'supabase' | 'demo'
   /** Vendas de Arremate (só ADM) */
   arremates: ArrematesApi
+  /** Lista misteriosa (inscrição pública + lista do ADM) */
+  sorteio: SorteioApi
   // público
   getSettings(): Promise<Settings>
   listCategories(includeInactive?: boolean): Promise<Category[]>
