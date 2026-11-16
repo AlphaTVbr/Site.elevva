@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { motion } from 'framer-motion'
-import { CheckCircle2, MessageCircle, Medal, Package } from 'lucide-react'
+import { Medal, Package } from 'lucide-react'
 import { api } from '../../lib/api'
 import { brl, brPhone, maskPhone, phoneOk, waPhone } from '../../lib/format'
 import { Button, Input, cx } from '../../components/ui'
 import { usePagina } from '../sorteio/usePagina'
+import { PagamentoPix } from './PagamentoPix'
+import type { PixConfig } from './pix'
 import { RIFINHA, pad2 } from './config'
 
 const COR_MEDALHA = ['text-[#ffd977]', 'text-slate-200', 'text-amber-600']
@@ -40,7 +41,7 @@ export function RifinhaPage() {
   const [tel, setTel] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
-  const [pronto, setPronto] = useState<{ numeros: number[]; nome: string; zap: string | null } | null>(null)
+  const [pronto, setPronto] = useState<{ numeros: number[]; nome: string; zap: string | null; pix: PixConfig | null } | null>(null)
   const trava = useRef(false)
 
   const atualizar = useCallback(async () => {
@@ -83,7 +84,7 @@ export function RifinhaPage() {
       if (r.ok) {
         let zap: string | null = null
         try { zap = waPhone((await api.getSettings()).whatsapp_loja) || null } catch { /* sem botão de WhatsApp */ }
-        setPronto({ numeros: r.numeros, nome: nm, zap })
+        setPronto({ numeros: r.numeros, nome: nm, zap, pix: r.pix })
         setEscolhidos([])
       } else {
         setErro(mensagemErro(r))
@@ -122,26 +123,7 @@ export function RifinhaPage() {
       </section>
 
       {pronto ? (
-        <motion.section initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} role="status" className="glass mt-6 rounded-3xl p-6 text-center">
-          <CheckCircle2 className="mx-auto size-14 text-emerald-300" />
-          <h2 className="mt-3 font-display text-2xl">Números reservados!</h2>
-          <p className="mt-1 text-sm text-white/70">{pronto.nome}, seus números:</p>
-          <div className="mt-3 flex flex-wrap justify-center gap-2">
-            {pronto.numeros.map((n) => (
-              <span key={n} className="grid h-11 w-12 place-items-center rounded-xl bg-gradient-to-br from-[#f5cd6b] to-[#e9b949] text-lg font-bold tabular-nums text-[#1f0f24]">{pad2(n)}</span>
-            ))}
-          </div>
-          <p className="mt-4 text-lg font-semibold">{brl(pronto.numeros.length * RIFINHA.preco)}</p>
-          <p className="mt-1 text-sm text-white/60">Para confirmar seus números, finalize o pagamento com a gente pelo WhatsApp.</p>
-          {pronto.zap && (
-            <a href={`https://wa.me/${pronto.zap}?text=${encodeURIComponent(`Olá! Reservei na Rifinha os números ${lista(pronto.numeros)} (${brl(pronto.numeros.length * RIFINHA.preco)}). Meu nome é ${pronto.nome}.`)}`}
-              target="_blank" rel="noreferrer"
-              className="btn-neon mt-5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl font-semibold text-white">
-              <MessageCircle className="size-5" /> Falar no WhatsApp
-            </a>
-          )}
-          <Button variant="ghost" className="mt-3 w-full" onClick={() => setPronto(null)}>Reservar mais números</Button>
-        </motion.section>
+        <PagamentoPix numeros={pronto.numeros} nome={pronto.nome} pix={pronto.pix} zap={pronto.zap} onMais={() => setPronto(null)} />
       ) : (
         <>
           <section aria-label="Números" className="mt-6">

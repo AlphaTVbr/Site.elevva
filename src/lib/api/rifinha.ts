@@ -1,11 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { brPhone } from '../format'
+import type { PixConfig } from '../../features/rifinha/pix'
 
 /** Rifinha de 40 números. Anti duplicidade garantida no banco: cada número tem no máximo um dono. */
 export interface RifinhaNumero { numero: number; nome: string; telefone: string; pago: boolean; created_at: string }
 export type RifinhaErro = 'nome_invalido' | 'telefone_invalido' | 'numero_invalido' | 'numero_ocupado' | 'limite_por_telefone' | 'desconhecido'
 export type RifinhaResultado =
-  | { ok: true; numeros: number[] }
+  | { ok: true; numeros: number[]; pix: PixConfig | null }
   | { ok: false; erro: RifinhaErro; ocupados?: number[]; restantes?: number }
 
 export interface RifinhaApi {
@@ -20,6 +21,9 @@ export interface RifinhaApi {
   liberar(numero: number): Promise<void>
   /** ADM: zera a rifinha. Devolve quantos números estavam reservados. */
   limpar(): Promise<number>
+  /** ADM: chave Pix usada na cobrança (null se ainda não configurada). */
+  configObter(): Promise<PixConfig | null>
+  configSalvar(c: PixConfig): Promise<void>
 }
 
 const ERROS: RifinhaErro[] = ['nome_invalido', 'telefone_invalido', 'numero_invalido', 'numero_ocupado', 'limite_por_telefone']
@@ -37,7 +41,7 @@ export function makeRifinhaApi(sb: SupabaseClient, friendly: (m: string) => stri
       const { data, error } = await sb.rpc('rifinha_reservar', { p_numeros: numeros, p_nome: nome, p_telefone: telefone })
       if (error) throw falha(error)
       const r = (typeof data === 'string' ? JSON.parse(data) : data) as any
-      if (r?.ok) return { ok: true, numeros: (r.numeros ?? []).map(Number) }
+      if (r?.ok) return { ok: true, numeros: (r.numeros ?? []).map(Number), pix: r.pix ?? null }
       const erro: RifinhaErro = ERROS.includes(r?.erro) ? r.erro : 'desconhecido'
       return { ok: false, erro, ocupados: (r?.ocupados ?? []).map(Number), restantes: r?.restantes != null ? Number(r.restantes) : undefined }
     },
@@ -59,6 +63,15 @@ export function makeRifinhaApi(sb: SupabaseClient, friendly: (m: string) => stri
       if (error) throw falha(error)
       return Number(data ?? 0)
     },
+    async configObter() {
+      const { data, error } = await sb.rpc('rifinha_config_obter')
+      if (error) throw falha(error)
+      return (data as PixConfig | null) ?? null
+    },
+    async configSalvar(c) {
+      const { error } = await sb.rpc('rifinha_config_salvar', { p_tipo: c.tipo, p_chave: c.chave, p_recebedor: c.recebedor, p_cidade: c.cidade, p_banco: c.banco ?? null })
+      if (error) throw falha(error)
+    },
   }
 }
 
@@ -67,6 +80,7 @@ export function makeRifinhaDemo(): RifinhaApi {
   const KEY = 'elevva-demo-rifinha'
   const ler = (): RifinhaNumero[] => { try { return JSON.parse(localStorage.getItem(KEY) ?? '[]') } catch { return [] } }
   const gravar = (l: RifinhaNumero[]) => { try { localStorage.setItem(KEY, JSON.stringify(l)) } catch { /* noop */ } }
+  const lerConfig = (): PixConfig | null => { try { return JSON.parse(localStorage.getItem(KEY + '-pix') ?? 'null') } catch { return null } }
   return {
     async ocupados() { return ler().map((p) => p.numero).sort((a, b) => a - b) },
     async reservar(numeros, nome, telefone) {
@@ -83,11 +97,13 @@ export function makeRifinhaDemo(): RifinhaApi {
       if (ocup.length) return { ok: false, erro: 'numero_ocupado', ocupados: ocup }
       const agora = new Date().toISOString()
       gravar([...lista, ...nums.map((x) => ({ numero: x, nome: n, telefone: tel, pago: false, created_at: agora }))])
-      return { ok: true, numeros: nums }
+      return { ok: true, numeros: nums, pix: lerConfig() }
     },
     async listar() { return ler().sort((a, b) => a.numero - b.numero) },
     async marcarPago(numero, pago) { gravar(ler().map((p) => (p.numero === numero ? { ...p, pago } : p))) },
     async liberar(numero) { gravar(ler().filter((p) => p.numero !== numero)) },
     async limpar() { const n = ler().length; gravar([]); return n },
+    async configObter() { return lerConfig() },
+    async configSalvar(c) { try { localStorage.setItem(KEY + '-pix', JSON.stringify(c)) } catch { /* noop */ } },
   }
 }

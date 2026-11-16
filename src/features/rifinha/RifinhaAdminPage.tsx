@@ -1,14 +1,24 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { Check, CheckCircle2, ClipboardCopy, RefreshCw, Trash2, Undo2 } from 'lucide-react'
+import { Check, CheckCheck, CheckCircle2, ClipboardCopy, KeyRound, MessageCircle, Pencil, RefreshCw, Trash2, Undo2 } from 'lucide-react'
 import { api } from '../../lib/api'
 import { useSession } from '../../lib/store'
-import { brl, dateTime, maskPhone } from '../../lib/format'
+import { brl, dateTime, maskPhone, waPhone } from '../../lib/format'
 import type { RifinhaNumero } from '../../lib/api/rifinha'
-import { Button, Card, Input, Sheet, Spinner, cx, toast } from '../../components/ui'
+import { Button, Card, Input, Select, Sheet, Spinner, cx, toast } from '../../components/ui'
 import { usePagina } from '../sorteio/usePagina'
 import { RIFINHA, pad2 } from './config'
 import { modeloGrupo } from './modelo'
+import { TIPOS_PIX, chaveValida, normalizarChave, pixPayload, rotuloTipo, type PixConfig } from './pix'
+
+/** "há 5 min", "há 3 h", "há 2 d" */
+function idade(iso: string) {
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000))
+  if (m < 60) return `há ${m} min`
+  const h = Math.floor(m / 60)
+  return h < 24 ? `há ${h} h` : `há ${Math.floor(h / 24)} d`
+}
+const MAIS_DE_UM_DIA = 24 * 3600 * 1000
 
 async function copiar(texto: string) {
   try { await navigator.clipboard.writeText(texto); return } catch { /* usa o jeito antigo */ }
@@ -32,11 +42,19 @@ export function RifinhaAdminPage() {
   const [limparAberto, setLimparAberto] = useState(false)
   const [confirmacao, setConfirmacao] = useState('')
   const [agindo, setAgindo] = useState(false)
+  const [pix, setPix] = useState<PixConfig | null | undefined>(undefined)   // undefined = carregando
+  const [pixAberto, setPixAberto] = useState(false)
+  const [fTipo, setFTipo] = useState('telefone')
+  const [fChave, setFChave] = useState('')
+  const [fRecebedor, setFRecebedor] = useState('')
+  const [fCidade, setFCidade] = useState('BRASIL')
+  const [fBanco, setFBanco] = useState('')
+  const [fErro, setFErro] = useState<string | null>(null)
   const isAdmin = profile?.role === 'admin'
 
   const carregar = useCallback(async () => {
     setBusy(true); setErro(null)
-    try { setDados(await api.rifinha.listar()) }
+    try { const [l, c] = await Promise.all([api.rifinha.listar(), api.rifinha.configObter()]); setDados(l); setPix(c) }
     catch (e) { setErro(e instanceof Error ? e.message : String(e)) }
     finally { setBusy(false) }
   }, [])
@@ -79,6 +97,43 @@ export function RifinhaAdminPage() {
     } catch (e) { toast.err(e) } finally { setAgindo(false) }
   }
 
+  function abrirPix() {
+    setFTipo(pix?.tipo ?? 'telefone'); setFChave(pix ? (pix.tipo === 'telefone' ? maskPhone(pix.chave.replace(/^\+55/, '')) : pix.chave) : '')
+    setFRecebedor(pix?.recebedor ?? ''); setFCidade(pix?.cidade ?? 'BRASIL'); setFBanco(pix?.banco ?? ''); setFErro(null); setPixAberto(true)
+  }
+  async function salvarPix() {
+    const chave = normalizarChave(fTipo, fChave)
+    if (!chaveValida(fTipo, chave)) return setFErro(`Chave inválida para o tipo "${rotuloTipo(fTipo)}". Confira e tente de novo.`)
+    if (fRecebedor.trim().length < 2) return setFErro('Informe o nome de quem recebe.')
+    if (!fCidade.trim()) return setFErro('Informe a cidade (pode ser BRASIL).')
+    setAgindo(true); setFErro(null)
+    try {
+      await api.rifinha.configSalvar({ tipo: fTipo, chave, recebedor: fRecebedor.trim().toUpperCase().slice(0, 25), cidade: fCidade.trim().toUpperCase().slice(0, 15), banco: fBanco.trim() || null })
+      toast.ok('Pix salvo'); setPixAberto(false); await carregar()
+    } catch (e) { setFErro(e instanceof Error ? e.message : String(e)) } finally { setAgindo(false) }
+  }
+  async function copiarPixTeste() {
+    if (!pix) return
+    try { await copiar(pixPayload(pix, RIFINHA.preco)); toast.ok(`Código de teste de ${brl(RIFINHA.preco)} copiado. Cole no app do seu banco para conferir o nome.`) }
+    catch (e) { toast.err(e) }
+  }
+  /** Mensagem de cobrança com os números ainda não pagos dessa pessoa e o Pix já com o valor certo. */
+  function linkCobrar(p: RifinhaNumero) {
+    const dela = (dados ?? []).filter((x) => x.telefone === p.telefone && !x.pago)
+    const total = dela.length * RIFINHA.preco
+    const nums = dela.map((x) => pad2(x.numero)).join(', ')
+    const linhas = [`Olá, ${p.nome.split(' ')[0]}! Seus números da Rifinha (${nums}) estão reservados: ${brl(total)}.`]
+    if (pix) linhas.push('', `Pix (${rotuloTipo(pix.tipo).toLowerCase()}): ${pix.chave}`, `Em nome de ${pix.recebedor}${pix.banco ? `, ${pix.banco}` : ''}`, '', 'Pix copia e cola (valor já preenchido):', pixPayload(pix, total))
+    linhas.push('', 'Assim que pagar, me envia o comprovante por aqui, combinado?')
+    return `https://wa.me/${waPhone(p.telefone)}?text=${encodeURIComponent(linhas.join('\n').replace(/\u00a0/g, ' '))}`
+  }
+  async function pagarTodos(p: RifinhaNumero) {
+    const dela = (dados ?? []).filter((x) => x.telefone === p.telefone && !x.pago)
+    setAgindo(true)
+    try { await Promise.all(dela.map((x) => api.rifinha.marcarPago(x.numero, true))); toast.ok(`${dela.length} números de ${p.nome.split(' ')[0]} marcados como pagos`); await carregar() }
+    catch (e) { toast.err(e); await carregar() } finally { setAgindo(false) }
+  }
+
   const stats: [string, string][] = [
     ['Reservados', `${reservados}/${RIFINHA.total}`],
     ['Pagos', String(pagos)],
@@ -116,6 +171,29 @@ export function RifinhaAdminPage() {
         </div>
       </section>
 
+      {pix !== undefined && (
+        <section className={cx('mt-4 rounded-2xl p-4 ring-1', pix ? 'bg-white/[.03] ring-white/10' : 'bg-amber-500/10 ring-amber-400/40')}>
+          {pix ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div className="min-w-[10rem] flex-1">
+                <div className="flex items-center gap-2 text-sm font-medium"><KeyRound className="size-4 text-[#ffd977]" aria-hidden="true" /> Pix configurado</div>
+                <div className="mt-0.5 text-sm tabular-nums text-white/70">{rotuloTipo(pix.tipo)}: {pix.tipo === 'telefone' ? maskPhone(pix.chave.replace(/^\+55/, '')) : pix.chave}</div>
+                <div className="text-xs text-white/50">{pix.recebedor}{pix.banco ? `, ${pix.banco}` : ''}</div>
+              </div>
+              <div className="flex gap-2">
+                <Button variant="ghost" size="sm" onClick={copiarPixTeste}><ClipboardCopy className="size-4" /> Pix de teste</Button>
+                <Button variant="ghost" size="sm" onClick={abrirPix}><Pencil className="size-4" /> Editar</Button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="min-w-[10rem] flex-1 text-sm text-amber-100">Cadastre sua chave Pix. Sem ela, quem reservar não vê como pagar.</p>
+              <Button size="sm" onClick={abrirPix}><KeyRound className="size-4" /> Configurar Pix</Button>
+            </div>
+          )}
+        </section>
+      )}
+
       {erro && <p role="alert" className="mt-4 rounded-xl bg-rose-500/15 px-3 py-2 text-sm text-rose-100 ring-1 ring-rose-400/40">{erro}</p>}
 
       <div className="mt-4">
@@ -133,9 +211,23 @@ export function RifinhaAdminPage() {
                         <div className="min-w-[9rem] flex-1">
                           <div className="break-words font-medium leading-snug">{p.nome}</div>
                           <div className="whitespace-nowrap text-sm tabular-nums text-white/60">{maskPhone(p.telefone)}</div>
-                          <div className="text-xs text-white/35">{dateTime(p.created_at)}</div>
+                          <div className="text-xs text-white/35">{dateTime(p.created_at)}
+                            {!p.pago && <span className={cx('ml-1.5', Date.now() - new Date(p.created_at).getTime() > MAIS_DE_UM_DIA ? 'text-amber-300' : 'text-white/50')}>({idade(p.created_at)} sem pagar)</span>}
+                          </div>
                         </div>
                         <div className="ml-auto flex shrink-0 items-center gap-2">
+                        {!p.pago && (
+                          <a href={linkCobrar(p)} target="_blank" rel="noreferrer" aria-label={`Cobrar ${p.nome} no WhatsApp`} title="Cobrar no WhatsApp, com o Pix pronto"
+                            className="grid size-9 shrink-0 place-items-center rounded-full bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/40 transition hover:bg-emerald-500/30">
+                            <MessageCircle className="size-4" />
+                          </a>
+                        )}
+                        {!p.pago && (dados ?? []).filter((x) => x.telefone === p.telefone && !x.pago).length > 1 && (
+                          <button onClick={() => pagarTodos(p)} disabled={agindo} aria-label={`Marcar todos os números de ${p.nome} como pagos`} title="Marcar todos os números desta pessoa como pagos"
+                            className="grid size-9 shrink-0 place-items-center rounded-full text-white/70 ring-1 ring-white/15 transition hover:bg-white/10 disabled:opacity-50">
+                            <CheckCheck className="size-4" />
+                          </button>
+                        )}
                         <button onClick={() => alternarPago(p)} disabled={agindo} aria-pressed={p.pago}
                           aria-label={p.pago ? `Número ${pad2(n)} pago. Desmarcar` : `Marcar número ${pad2(n)} como pago`}
                           className={cx('flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium ring-1 transition disabled:opacity-50',
@@ -162,6 +254,39 @@ export function RifinhaAdminPage() {
           <Button variant="danger" size="sm" onClick={() => { setConfirmacao(''); setLimparAberto(true) }}><Trash2 className="size-4" /> Zerar rifinha</Button>
         </div>
       )}
+
+      <Sheet open={pixAberto} onClose={() => !agindo && setPixAberto(false)} title="Chave Pix da rifinha">
+        <div className="flex flex-col gap-4">
+          <label className="block">
+            <span className="mb-2 block text-sm font-medium text-white/75">Tipo da chave</span>
+            <Select value={fTipo} onChange={(e) => setFTipo(e.target.value)} disabled={agindo}>{TIPOS_PIX.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
+          </label>
+          <label className="block">
+            <span className="mb-2 block text-sm font-medium text-white/75">Chave</span>
+            <Input value={fChave} onChange={(e) => setFChave(e.target.value)} disabled={agindo} autoComplete="off"
+              placeholder={fTipo === 'telefone' ? '(11) 90000-0000' : fTipo === 'email' ? 'nome@email.com' : fTipo === 'aleatoria' ? 'chave aleatória' : 'somente números'} />
+          </label>
+          <label className="block">
+            <span className="mb-2 block text-sm font-medium text-white/75">Nome de quem recebe</span>
+            <Input value={fRecebedor} onChange={(e) => setFRecebedor(e.target.value)} disabled={agindo} maxLength={25} placeholder="Como aparece no banco" />
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="mb-2 block text-sm font-medium text-white/75">Cidade</span>
+              <Input value={fCidade} onChange={(e) => setFCidade(e.target.value)} disabled={agindo} maxLength={15} />
+            </label>
+            <label className="block">
+              <span className="mb-2 block text-sm font-medium text-white/75">Banco (opcional)</span>
+              <Input value={fBanco} onChange={(e) => setFBanco(e.target.value)} disabled={agindo} maxLength={40} placeholder="Mercado Pago" />
+            </label>
+          </div>
+          {fErro && <p role="alert" className="rounded-xl bg-rose-500/15 px-3 py-2 text-sm text-rose-100 ring-1 ring-rose-400/40">{fErro}</p>}
+          <div className="flex gap-2">
+            <Button variant="ghost" className="flex-1" onClick={() => setPixAberto(false)} disabled={agindo}>Cancelar</Button>
+            <Button className="flex-1" onClick={salvarPix} loading={agindo}>Salvar Pix</Button>
+          </div>
+        </div>
+      </Sheet>
 
       <Sheet open={!!liberar} onClose={() => !agindo && setLiberar(null)} title={`Liberar o número ${liberar ? pad2(liberar.numero) : ''}?`}>
         <p className="text-sm leading-relaxed text-white/75">
