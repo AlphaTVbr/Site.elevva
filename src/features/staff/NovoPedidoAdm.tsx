@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, CreditCard, Loader2, MapPin, Package, QrCode, RotateCcw, Search, Truck } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api'
 import { useCatalog } from '../../lib/store'
 import { brl, digits, maskCep } from '../../lib/format'
@@ -16,6 +16,18 @@ import type { CartLine, Order, PayMethod, Profile, ShippingOptions } from '../..
 
 type Fase = 'cotacao' | 'dados' | 'pagamento' | 'concluido'
 const MEIOS = ['99', 'Uber', 'Particular']
+/** Cotação gravada vale 120 min no banco; acima de 100 min recota antes de salvar (margem de segurança) */
+const RECOTAR_APOS_MS = 100 * 60_000
+
+/** Lê valores digitados em reais: "1.234,56", "370,00", "370.00" e "370" */
+export function lerValor(s: string): number {
+  const t = s.trim()
+  if (!t) return NaN
+  if (t.includes(',')) return Number(t.replace(/\./g, '').replace(',', '.'))
+  // só ponto: é decimal quando há um único ponto com 1 ou 2 casas depois (370.5 / 370.00); senão é milhar (1.234)
+  if (/^\d+\.\d{1,2}$/.test(t)) return Number(t)
+  return Number(t.replace(/\./g, ''))
+}
 
 /**
  * Novo pedido do ADM:
@@ -37,6 +49,7 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
   const [opcao, setOpcao] = useState('')
   const [registrando, setRegistrando] = useState(false)
   const [quoteId, setQuoteId] = useState<string | null>(null)
+  const cotadoEm = useRef(0)
 
   // 3) dados e produtos
   const [lines, setLines] = useState<CartLine[]>([])
@@ -95,6 +108,7 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
       const antes = opEscolhida?.valor, depois = opcao === 'motoboy' ? undefined : r.opcoes.find((o) => o.key === opcao)?.valor
       if (antes != null && depois != null && Math.abs(antes - depois) > 0.009) toast.ok(`O frete foi atualizado: ${brl(antes)} → ${brl(depois)}`)
       setQuoteId(r.quote_id)
+      cotadoEm.current = Date.now()
       setFase('dados')
     } catch (e) { toast.err(e) } finally { setRegistrando(false) }
   }
@@ -107,7 +121,7 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const valorNum = Number(valor.replace(/\./g, '').replace(',', '.'))
+  const valorNum = lerValor(valor)
   const totalCheio = (dados?.totalProdutos ?? 0) + valorFrete
   const desconto = totalCheio - valorNum
   const valorInvalido = !(valorNum > 0) || valorNum < valorFrete
@@ -115,14 +129,27 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
   // 5) salvar
   async function salvar() {
     if (!dados || !quoteId || valorInvalido) return
+    if (valorNum > totalCheio + 0.009 && !window.confirm(`O valor recebido (${brl(valorNum)}) é maior que produtos + frete (${brl(totalCheio)}). Confirmar mesmo assim?`)) return
     setSalvando(true)
     try {
+      // cotação perto de vencer: recota antes de salvar (o banco recusa cotação vencida)
+      let qid = quoteId
+      if (Date.now() - cotadoEm.current > RECOTAR_APOS_MS) {
+        const rq = await api.quoteShippingOptions(cep, [], { pacote: 'padrao', salvar: true })
+        const nova = ehMotoboy ? (rq.motoboy ? { valor: 0 } : null) : rq.opcoes.find((o) => o.key === opcao)
+        if (!rq.quote_id || !nova) throw new Error('A cotação venceu e essa entrega não está mais disponível. Volte à cotação e escolha de novo.')
+        setOpts(rq); setQuoteId(rq.quote_id); cotadoEm.current = Date.now(); qid = rq.quote_id
+        if (Math.abs(nova.valor - valorFrete) > 0.009) {
+          toast.err(new Error(`A cotação foi renovada e o frete mudou: ${brl(valorFrete)} → ${brl(nova.valor)}. Confira o valor recebido e confirme de novo.`))
+          return
+        }
+      }
       const r = await api.registrarPedidoPainel({
         items: dados.items, cliente: dados.cliente, usar_endereco_salvo: dados.usar_endereco_salvo,
         forma_pagamento: forma, parcelas: 1, seller_id: dados.seller_id,
-        frete_cotacao_id: quoteId, frete_opcao: opcao, observacao: dados.observacao,
+        frete_cotacao_id: qid, frete_opcao: opcao, observacao: dados.observacao,
       }, valorNum, forma,
-      ehMotoboy && freteComb ? Number(freteComb.replace(',', '.')) : null,
+      ehMotoboy && lerValor(freteComb) > 0 ? lerValor(freteComb) : null,
       ehMotoboy ? freteMeio || null : null)
       toast.ok(`Pedido #${r.codigo} registrado · ${STATUS_LABEL[r.status] ?? r.status}`)
       load()

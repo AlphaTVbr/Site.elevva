@@ -51,9 +51,13 @@ export function mensagemConfirmacao(o: Order) {
   L.push('*Itens*')
   for (const i of o.order_items) L.push(`• ${i.qtd}x ${i.nome} — ${brl(i.preco_unit * i.qtd)}`)
   L.push('')
-  L.push(`Produtos: ${brl(o.subtotal)}`)
-  if (desconto > 0.009) L.push(`Desconto: -${brl(desconto)}`)
-  if (sedex && frete > 0) L.push(`Frete ${o.frete_sedex_servico ?? 'Sedex'}: ${brl(frete)}`)
+  // a conta (produtos − desconto + frete) só aparece quando fecha com o valor pago; senão mostra só o total pago
+  const pago = o.pago_valor ?? o.total
+  if (Math.abs(o.subtotal - desconto + frete - pago) < 0.01) {
+    L.push(`Produtos: ${brl(o.subtotal)}`)
+    if (desconto > 0.009) L.push(`Desconto: -${brl(desconto)}`)
+    if (sedex && frete > 0) L.push(`Frete ${o.frete_sedex_servico ?? 'Sedex'}: ${brl(frete)}`)
+  }
   L.push(`*Total pago:* ${brl(o.pago_valor ?? o.total)} (${PAY_LABEL[forma]}${forma === 'credito' && o.parcelas > 1 ? ` em ${o.parcelas}x` : ''})`)
   L.push('')
   L.push('*Entrega*')
