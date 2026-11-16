@@ -3,6 +3,7 @@
 import type { Api } from './types'
 import { makeArrematesDemo } from './arremates'
 import { makeSorteioDemo } from './sorteio'
+import { makeRifinhaDemo } from './rifinha'
 import type {
   AuditEntry, Category, Order, OrderLink, OrderStatus, Product, Profile, Settings, StatusHistory, CustomerData, Goal,
   ShippingCenter, ShippingError, ShippingResult, ShippingOptions, ShippingOption,
@@ -211,6 +212,7 @@ export function createDemoApi(): Api {
     mode: 'demo',
     arremates: makeArrematesDemo(),
     sorteio: makeSorteioDemo(),
+    rifinha: makeRifinhaDemo(),
     async getSettings() { return wait(db.settings) },
     async listCategories(all) { return wait(db.categories.filter((c) => all || c.ativo).sort((a, b) => a.ordem - b.ordem)) },
     async listProducts(all) {

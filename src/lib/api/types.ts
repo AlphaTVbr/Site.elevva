@@ -6,6 +6,7 @@ import type {
 } from '../types'
 import type { ArrematesApi } from './arremates'
 import type { SorteioApi } from './sorteio'
+import type { RifinhaApi } from './rifinha'
 
 /** Contrato único de dados. Implementado pelo Supabase (produção) e pelo modo demonstração (localStorage). */
 export interface Api {
@@ -14,6 +15,8 @@ export interface Api {
   arremates: ArrematesApi
   /** Lista misteriosa (inscrição pública + lista do ADM) */
   sorteio: SorteioApi
+  /** Rifinha de 40 números (reserva pública + painel do ADM) */
+  rifinha: RifinhaApi
   // público
   getSettings(): Promise<Settings>
   listCategories(includeInactive?: boolean): Promise<Category[]>

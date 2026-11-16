@@ -3,6 +3,7 @@ import type { Api } from './types'
 import { prepareImage } from '../image'
 import { makeArrematesApi } from './arremates'
 import { makeSorteioApi } from './sorteio'
+import { makeRifinhaApi } from './rifinha'
 import type { Category, Order, Product, Profile, Settings } from '../types'
 
 const PRODUCT_COLS =
@@ -79,6 +80,7 @@ export function createSupabaseApi(url: string, key: string): Api {
     mode: 'supabase',
     arremates: makeArrematesApi(sb, friendly),
     sorteio: makeSorteioApi(sb, friendly),
+    rifinha: makeRifinhaApi(sb, friendly),
 
     async getSettings() {
       // visitante só lê as colunas públicas (origem/frete/rotinas internas ficam só para a equipe)

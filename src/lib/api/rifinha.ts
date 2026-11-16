@@ -1,0 +1,93 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { brPhone } from '../format'
+
+/** Rifinha de 40 números. Anti duplicidade garantida no banco: cada número tem no máximo um dono. */
+export interface RifinhaNumero { numero: number; nome: string; telefone: string; pago: boolean; created_at: string }
+export type RifinhaErro = 'nome_invalido' | 'telefone_invalido' | 'numero_invalido' | 'numero_ocupado' | 'limite_por_telefone' | 'desconhecido'
+export type RifinhaResultado =
+  | { ok: true; numeros: number[] }
+  | { ok: false; erro: RifinhaErro; ocupados?: number[]; restantes?: number }
+
+export interface RifinhaApi {
+  /** Público: só os números ocupados (nunca nomes ou telefones). */
+  ocupados(): Promise<number[]>
+  /** Público: reserva vários números de uma vez (tudo ou nada). */
+  reservar(numeros: number[], nome: string, telefone: string): Promise<RifinhaResultado>
+  /** ADM: lista completa. */
+  listar(): Promise<RifinhaNumero[]>
+  marcarPago(numero: number, pago: boolean): Promise<void>
+  /** ADM: o número volta a ficar livre. */
+  liberar(numero: number): Promise<void>
+  /** ADM: zera a rifinha. Devolve quantos números estavam reservados. */
+  limpar(): Promise<number>
+}
+
+const ERROS: RifinhaErro[] = ['nome_invalido', 'telefone_invalido', 'numero_invalido', 'numero_ocupado', 'limite_por_telefone']
+
+export function makeRifinhaApi(sb: SupabaseClient, friendly: (m: string) => string): RifinhaApi {
+  const falha = (e: { message: string }) =>
+    new Error(/denied|negado|permission/i.test(e.message) ? 'Acesso negado: só o ADM pode fazer isto.' : friendly(e.message))
+  return {
+    async ocupados() {
+      const { data, error } = await sb.rpc('rifinha_ocupados')
+      if (error) throw falha(error)
+      return ((data ?? []) as number[]).map(Number)
+    },
+    async reservar(numeros, nome, telefone) {
+      const { data, error } = await sb.rpc('rifinha_reservar', { p_numeros: numeros, p_nome: nome, p_telefone: telefone })
+      if (error) throw falha(error)
+      const r = (typeof data === 'string' ? JSON.parse(data) : data) as any
+      if (r?.ok) return { ok: true, numeros: (r.numeros ?? []).map(Number) }
+      const erro: RifinhaErro = ERROS.includes(r?.erro) ? r.erro : 'desconhecido'
+      return { ok: false, erro, ocupados: (r?.ocupados ?? []).map(Number), restantes: r?.restantes != null ? Number(r.restantes) : undefined }
+    },
+    async listar() {
+      const { data, error } = await sb.rpc('rifinha_listar')
+      if (error) throw falha(error)
+      return ((data ?? []) as RifinhaNumero[]).map((r) => ({ ...r, numero: Number(r.numero) }))
+    },
+    async marcarPago(numero, pago) {
+      const { error } = await sb.rpc('rifinha_marcar_pago', { p_numero: numero, p_pago: pago })
+      if (error) throw falha(error)
+    },
+    async liberar(numero) {
+      const { error } = await sb.rpc('rifinha_liberar', { p_numero: numero })
+      if (error) throw falha(error)
+    },
+    async limpar() {
+      const { data, error } = await sb.rpc('rifinha_limpar')
+      if (error) throw falha(error)
+      return Number(data ?? 0)
+    },
+  }
+}
+
+/** Modo demonstração: mesmas regras, guardado só neste navegador. */
+export function makeRifinhaDemo(): RifinhaApi {
+  const KEY = 'elevva-demo-rifinha'
+  const ler = (): RifinhaNumero[] => { try { return JSON.parse(localStorage.getItem(KEY) ?? '[]') } catch { return [] } }
+  const gravar = (l: RifinhaNumero[]) => { try { localStorage.setItem(KEY, JSON.stringify(l)) } catch { /* noop */ } }
+  return {
+    async ocupados() { return ler().map((p) => p.numero).sort((a, b) => a - b) },
+    async reservar(numeros, nome, telefone) {
+      const n = nome.trim().replace(/\s+/g, ' ')
+      const tel = brPhone(telefone)
+      if (n.length < 2 || n.length > 100) return { ok: false, erro: 'nome_invalido' }
+      if (tel.length < 10 || tel.length > 11) return { ok: false, erro: 'telefone_invalido' }
+      const nums = [...new Set(numeros)].sort((a, b) => a - b)
+      if (!nums.length || nums.length > 10 || nums[0] < 1 || nums[nums.length - 1] > 40) return { ok: false, erro: 'numero_invalido' }
+      const lista = ler()
+      const ja = lista.filter((p) => p.telefone === tel).length
+      if (ja + nums.length > 10) return { ok: false, erro: 'limite_por_telefone', restantes: Math.max(10 - ja, 0) }
+      const ocup = nums.filter((x) => lista.some((p) => p.numero === x))
+      if (ocup.length) return { ok: false, erro: 'numero_ocupado', ocupados: ocup }
+      const agora = new Date().toISOString()
+      gravar([...lista, ...nums.map((x) => ({ numero: x, nome: n, telefone: tel, pago: false, created_at: agora }))])
+      return { ok: true, numeros: nums }
+    },
+    async listar() { return ler().sort((a, b) => a.numero - b.numero) },
+    async marcarPago(numero, pago) { gravar(ler().map((p) => (p.numero === numero ? { ...p, pago } : p))) },
+    async liberar(numero) { gravar(ler().filter((p) => p.numero !== numero)) },
+    async limpar() { const n = ler().length; gravar([]); return n },
+  }
+}
