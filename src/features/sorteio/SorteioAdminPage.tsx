@@ -7,6 +7,7 @@ import { dateTime, maskPhone } from '../../lib/format'
 import type { SorteioParticipante } from '../../lib/api/sorteio'
 import { Button, Card, Empty, Input, Sheet, Spinner, toast } from '../../components/ui'
 import { Sorteador } from './Sorteador'
+import { usePagina } from './usePagina'
 
 const linha = (p: SorteioParticipante) => `${p.nome} - ${maskPhone(p.telefone)}`
 
@@ -23,6 +24,7 @@ async function copiar(texto: string) {
 
 /** Lista da "lista misteriosa" — só ADM logado (mesma sessão do painel). */
 export function SorteioAdminPage() {
+  usePagina('Lista misteriosa (admin) | Elevva Pharma Shop')
   const { profile, loading } = useSession()
   const [lista, setLista] = useState<SorteioParticipante[] | null>(null)
   const [busy, setBusy] = useState(false)
