@@ -6,6 +6,7 @@ import { useSession } from '../../lib/store'
 import { dateTime, maskPhone } from '../../lib/format'
 import type { SorteioParticipante } from '../../lib/api/sorteio'
 import { Button, Card, Empty, Spinner, toast } from '../../components/ui'
+import { Sorteador } from './Sorteador'
 
 const linha = (p: SorteioParticipante) => `${p.nome} - ${maskPhone(p.telefone)}`
 
@@ -76,6 +77,8 @@ export function SorteioAdminPage() {
           <Button variant="ghost" onClick={carregar} loading={busy}><RefreshCw className="size-4" /> Atualizar</Button>
         </div>
       </section>
+
+      {!!lista?.length && <Sorteador lista={lista} />}
 
       {erro && <p role="alert" className="mt-4 rounded-xl bg-rose-500/15 px-3 py-2 text-sm text-rose-100 ring-1 ring-rose-400/40">{erro}</p>}
 
