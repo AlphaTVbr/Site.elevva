@@ -33,6 +33,8 @@ const SettingsPage = load(() => import('./features/admin/SettingsPage'), 'Settin
 const CentersPage = load(() => import('./features/admin/CentersPage'), 'CentersPage')
 const ShippingErrorsPage = load(() => import('./features/admin/ShippingErrorsPage'), 'ShippingErrorsPage')
 const ArrematesPage = load(() => import('./features/arremates/ArrematesPage'), 'ArrematesPage')
+const SorteioPage = load(() => import('./features/sorteio/SorteioPage'), 'SorteioPage')
+const SorteioAdminPage = load(() => import('./features/sorteio/SorteioAdminPage'), 'SorteioAdminPage')
 const DinamicaPage = load(() => import('./features/arremates/DinamicaPage'), 'DinamicaPage')
 
 function ScrollTop() {
@@ -59,6 +61,8 @@ export default function App() {
             <Route path="pedido/:codigo" element={<SuccessPage />} />
             <Route path="f/:token" element={<OrderLinkPage />} />
           </Route>
+          <Route path="sorteio" element={<SorteioPage />} />
+          <Route path="sorteio-admin" element={<SorteioAdminPage />} />
           <Route path="login" element={<LoginPage />} />
           <Route path="painel" element={<StaffLayout />}>
             <Route index element={<PanelHome />} />
