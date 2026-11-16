@@ -26,7 +26,6 @@ function NovoPedidoVendedor({ me }: { me: Profile }) {
   const nav = useNavigate()
   const { load } = useCatalog()
   const [lines, setLines] = useState<CartLine[]>([])
-  const staff: Profile[] = []
   const [done, setDone] = useState<CheckoutResult | null>(null)
   const [k, setK] = useState(0)
   const [cep, setCep] = useState('')
@@ -77,7 +76,7 @@ function NovoPedidoVendedor({ me }: { me: Profile }) {
 
       {/* ordem do painel: CEP → entrega (opções por centro) → endereço → produtos → pagamento */}
       {mostrarProdutos && (
-        <CheckoutForm key={k} lines={lines} mode="caixa" me={me} staff={me.role === 'admin' ? staff : undefined}
+        <CheckoutForm key={k} lines={lines} mode="caixa" me={me}
           cep={cep} onCepChange={setCep}
           produtos={(
             <Card>

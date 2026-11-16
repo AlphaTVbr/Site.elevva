@@ -5,7 +5,7 @@ import { api } from '../../lib/api'
 import { useCatalog } from '../../lib/store'
 import { brl, digits, maskCep } from '../../lib/format'
 import { fetchViaCep } from '../../lib/geo'
-import { mensagemRastreio, waLink } from '../../lib/whatsapp'
+import { mensagemConfirmacao, waLink } from '../../lib/whatsapp'
 import { Button, Card, Field, Input, Select, cx, toast } from '../../components/ui'
 import { MotoIcon, WhatsAppIcon } from '../../components/BrandIcons'
 import { CheckoutForm, OpcaoFrete, Recomendado, type AdmDados } from '../checkout/CheckoutForm'
@@ -167,7 +167,7 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
     const aba = window.open('', '_blank')
     try {
       await api.registrarMensagemRastreio(pedido.id)
-      const url = waLink(pedido.cliente_telefone, mensagemRastreio(pedido))
+      const url = waLink(pedido.cliente_telefone, mensagemConfirmacao(pedido))
       if (aba) aba.location.href = url; else window.open(url, '_blank', 'noopener')
       toast.ok('WhatsApp aberto. Revise e envie a mensagem.')
     } catch (e) { aba?.close(); toast.err(e) }

@@ -90,8 +90,6 @@ export function mensagemConfirmacao(o: Order) {
   L.push('Qualquer dúvida, é só chamar por aqui. Obrigado pela confiança!')
   return L.join('\n')
 }
-/** Mesmo texto da confirmação (nome antigo, usado no Novo pedido do ADM). */
-export const mensagemRastreio = mensagemConfirmacao
 
 export function waLink(phone: string, text: string) {
   let d = digits(phone)

@@ -5,7 +5,7 @@ import { useCatalog } from '../../lib/store'
 import { digits, maskCep } from '../../lib/format'
 import { fetchViaCep } from '../../lib/geo'
 import { Button, Card, Field, Input, Select, Sheet, Spinner, cx, toast } from '../../components/ui'
-import type { Profile, Settings, ShippingCenter } from '../../lib/types'
+import type { Settings, ShippingCenter } from '../../lib/types'
 
 const EMPTY: Partial<ShippingCenter> = { nome: '', cep: '', ativo: true, ordem: 1, raio_motoboy_km: 40, responsavel_id: null, substituta_id: null }
 
@@ -13,19 +13,15 @@ const EMPTY: Partial<ShippingCenter> = { nome: '', cep: '', ativo: true, ordem: 
 export function CentersPage() {
   const reload = useCatalog((s) => s.load)
   const [list, setList] = useState<ShippingCenter[] | null>(null)
-  const [staff, setStaff] = useState<Profile[]>([])
   const [settings, setSettings] = useState<Settings | null>(null)
   const [edit, setEdit] = useState<Partial<ShippingCenter> | null>(null)
   const [cepOriginal, setCepOriginal] = useState('')
   const [busy, setBusy] = useState(false)
 
   const refresh = () => api.listCenters().then(setList).catch((e) => { toast.err(e); setList([]) })
-  useEffect(() => { refresh(); api.listStaff().then(setStaff); api.getSettings().then(setSettings) }, [])
+  useEffect(() => { refresh(); api.getSettings().then(setSettings) }, [])
 
   if (!list || !settings) return <Spinner />
-  const admins = staff.filter((p) => p.role === 'admin' && p.ativo && !p.removido_em)
-  const nome = (id?: string | null) => staff.find((p) => p.id === id)?.nome
-  const ausente = (id?: string | null) => !!staff.find((p) => p.id === id)?.ausente
 
   async function setPadrao(id: string) {
     try { await api.saveSettings({ centro_padrao_id: id || null }); setSettings({ ...settings!, centro_padrao_id: id || null }); reload(); toast.ok('Centro padrão salvo') }

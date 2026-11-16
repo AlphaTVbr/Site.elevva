@@ -76,12 +76,6 @@ export const STATUS_COLOR: Record<OrderStatus, string> = {
 }
 
 /** Próximos status manuais. Entrega ("em entrega"/"enviado") só pelo botão "Liberar envio". */
-export const NEXT_STATUS: Partial<Record<OrderStatus, OrderStatus[]>> = {
-  recebido: ['aguardando_pagamento'],
-  em_atendimento: ['aguardando_pagamento'],
-  em_entrega: ['entregue'],
-  enviado: ['entregue'],
-}
 
 export const MOTIVO_LABEL: Record<string, string> = {
   assumiu: 'Assumiu o pedido',
