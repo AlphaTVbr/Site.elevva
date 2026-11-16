@@ -3,13 +3,31 @@ import { motion } from 'framer-motion'
 import { CheckCircle2, Heart } from 'lucide-react'
 import { api } from '../../lib/api'
 import { brPhone, maskPhone, phoneOk } from '../../lib/format'
-import { Button, Card, Field, Input } from '../../components/ui'
+import { Button, Input } from '../../components/ui'
 
 const MSG_ERRO: Record<string, string> = {
   nome_invalido: 'Informe seu nome (pelo menos 2 letras).',
   telefone_invalido: 'Telefone inválido. Use DDD + número, ex.: (21) 91234-5678.',
   ja_cadastrado: 'Este telefone já está na lista. Você já está participando!',
   desconhecido: 'Não foi possível concluir agora. Tente novamente em instantes.',
+}
+
+/** Selo: o logo da marca com uma inscrição dourada girando devagar em volta (único movimento da página). */
+function Selo() {
+  return (
+    <div className="relative mx-auto size-44" aria-hidden="true">
+      <div className="absolute inset-[18%] rounded-full bg-gradient-to-tr from-[#f5cd6b]/25 to-violet-500/25 blur-2xl" />
+      <svg viewBox="0 0 200 200" className="absolute inset-0 size-full animate-[spin_60s_linear_infinite] motion-reduce:animate-none">
+        <defs><path id="selo-circulo" d="M100,100 m-88,0 a88,88 0 1,1 176,0 a88,88 0 1,1 -176,0" /></defs>
+        <text fill="#e9b949" fillOpacity="0.9" fontSize="9.5" fontFamily="Cinzel, serif" fontWeight="600">
+          <textPath href="#selo-circulo" textLength="548" lengthAdjust="spacing">
+            Um presente de gratidão  ✦  para quem evolui com a gente  ✦  Sua evolução começa com uma escolha  ✦
+          </textPath>
+        </text>
+      </svg>
+      <img src="/elevva-512.webp" alt="" width={112} height={112} className="gold-ring absolute inset-[21%] size-[58%] rounded-full" />
+    </div>
+  )
 }
 
 /** Página pública da "lista misteriosa": só nome e telefone, sem nada da loja. */
@@ -43,43 +61,49 @@ export function SorteioPage() {
   }
 
   return (
-    <div className="grid min-h-dvh place-items-center px-4 py-10">
-      <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-sm">
-        <div className="mb-6 text-center">
-          {/* logo da marca (sem link para a loja: esta página é separada) */}
-          <img src="/elevva-512.webp" alt="Elevva Pharma Shop" width={112} height={112} className="gold-ring mx-auto size-28 rounded-full" />
+    <main className="grid min-h-dvh place-items-center px-4 py-10">
+      <div className="w-full max-w-md">
+        <Selo />
 
-          <h1 className="mt-7 font-display text-3xl font-bold tracking-wide text-gold">Lista misteriosa</h1>
-          <p className="mx-auto mt-3 max-w-xs text-[15px] leading-relaxed text-white/80">
-            Um presente de gratidão para quem caminha com a gente. Cada passo seu é a prova de que
-            <span className="text-[#ffd977]"> evoluir é uma escolha diária</span>, e você escolheu continuar.
+        <header className="mt-5 text-center">
+          <h1 className="font-display text-[2rem] font-bold leading-tight tracking-wide text-gold sm:text-4xl">Lista misteriosa</h1>
+          <p className="mx-auto mt-3 max-w-sm text-base leading-relaxed text-white/90 sm:text-lg">
+            Um presente de gratidão para quem caminha com a gente.
           </p>
-          <p className="mx-auto mt-2 max-w-xs text-sm text-white/55">Obrigado por fazer parte da nossa história. Entre na lista e boa sorte!</p>
-        </div>
-        <Card className="p-6">
+          <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-white/60">
+            Evoluir é uma escolha diária, e você escolheu continuar. Entre na lista e boa sorte!
+          </p>
+        </header>
+
+        <div className="glass relative mt-7 rounded-3xl p-6">
+          <span className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-[#f5cd6b]/70 to-transparent" />
           {pronto ? (
-            <div role="status" className="flex flex-col items-center gap-3 py-4 text-center">
+            <motion.div initial={{ opacity: 0, scale: 0.92 }} animate={{ opacity: 1, scale: 1 }} role="status"
+              className="flex flex-col items-center gap-3 py-6 text-center">
               <CheckCircle2 className="size-14 text-emerald-300" />
-              <h2 className="font-display text-xl">Você está na lista!</h2>
+              <h2 className="font-display text-2xl">Você está na lista!</h2>
               <p className="text-sm text-white/70">Seu cadastro foi recebido. É só aguardar o resultado.</p>
-              <p className="mt-1 flex items-center gap-1.5 text-sm text-[#ffd977]"><Heart className="size-4" /> Gratidão por estar com a Elevva. Sua evolução continua!</p>
-            </div>
+              <p className="mt-1 flex items-center gap-1.5 text-sm text-[#ffd977]"><Heart className="size-4" /> Gratidão por estar com a Elevva.</p>
+            </motion.div>
           ) : (
             <form onSubmit={enviar} noValidate className="flex flex-col gap-4">
-              <Field label="Nome">
+              <label className="block">
+                <span className="mb-2 block text-sm font-medium text-white/75">Seu nome</span>
                 <Input value={nome} onChange={(e) => setNome(e.target.value)} autoComplete="name" maxLength={80}
-                  placeholder="Seu nome" disabled={enviando} />
-              </Field>
-              <Field label="Telefone (WhatsApp)">
+                  placeholder="Como você se chama?" disabled={enviando} className="h-13 focus:ring-[#f5cd6b]/70" />
+              </label>
+              <label className="block">
+                <span className="mb-2 block text-sm font-medium text-white/75">Seu WhatsApp</span>
                 <Input value={tel} onChange={(e) => setTel(maskPhone(e.target.value))} type="tel" inputMode="tel"
-                  autoComplete="tel-national" placeholder="(00) 00000-0000" disabled={enviando} />
-              </Field>
+                  autoComplete="tel-national" placeholder="(00) 00000-0000" disabled={enviando} className="h-13 focus:ring-[#f5cd6b]/70" />
+              </label>
               {erro && <p role="alert" className="rounded-xl bg-rose-500/15 px-3 py-2 text-sm text-rose-100 ring-1 ring-rose-400/40">{erro}</p>}
-              <Button type="submit" size="lg" loading={enviando} className="mt-1">Participar</Button>
+              <Button type="submit" size="lg" loading={enviando}>Participar</Button>
+              <p className="text-center text-xs leading-relaxed text-white/45">Usamos seu nome e telefone apenas para esta dinâmica.</p>
             </form>
           )}
-        </Card>
-      </motion.div>
-    </div>
+        </div>
+      </div>
+    </main>
   )
 }
