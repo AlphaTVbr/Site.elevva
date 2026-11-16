@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { Check, ClipboardCopy, RefreshCw } from 'lucide-react'
+import { Check, ClipboardCopy, RefreshCw, Trash2 } from 'lucide-react'
 import { api } from '../../lib/api'
 import { useSession } from '../../lib/store'
 import { dateTime, maskPhone } from '../../lib/format'
 import type { SorteioParticipante } from '../../lib/api/sorteio'
-import { Button, Card, Empty, Spinner, toast } from '../../components/ui'
+import { Button, Card, Empty, Input, Sheet, Spinner, toast } from '../../components/ui'
 import { Sorteador } from './Sorteador'
 
 const linha = (p: SorteioParticipante) => `${p.nome} - ${maskPhone(p.telefone)}`
@@ -28,6 +28,9 @@ export function SorteioAdminPage() {
   const [busy, setBusy] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [copiado, setCopiado] = useState(false)
+  const [limparAberto, setLimparAberto] = useState(false)
+  const [confirmacao, setConfirmacao] = useState('')
+  const [limpando, setLimpando] = useState(false)
   const isAdmin = profile?.role === 'admin'
 
   const carregar = useCallback(async () => {
@@ -50,6 +53,17 @@ export function SorteioAdminPage() {
       setCopiado(true); setTimeout(() => setCopiado(false), 2500)
     }
     catch (e) { toast.err(e) }
+  }
+
+  async function limparLista() {
+    if (limpando || confirmacao.trim().toUpperCase() !== 'LIMPAR') return
+    setLimpando(true)
+    try {
+      const n = await api.sorteio.limpar()
+      setLista([]); setLimparAberto(false); setConfirmacao('')
+      toast.ok(n === 1 ? '1 cadastro apagado' : `${n} cadastros apagados`)
+    } catch (e) { toast.err(e) }
+    finally { setLimpando(false) }
   }
 
   return (
@@ -102,6 +116,31 @@ export function SorteioAdminPage() {
             </Card>
           )}
       </div>
+
+      {!!lista?.length && (
+        <div className="mt-6 flex justify-center">
+          <Button variant="danger" size="sm" onClick={() => { setConfirmacao(''); setLimparAberto(true) }}>
+            <Trash2 className="size-4" /> Limpar lista
+          </Button>
+        </div>
+      )}
+
+      <Sheet open={limparAberto} onClose={() => !limpando && setLimparAberto(false)} title="Limpar a lista?">
+        <p className="text-sm leading-relaxed text-white/75">
+          Isso apaga os <strong className="text-white">{lista?.length ?? 0} cadastros</strong> da lista misteriosa, com nomes e telefones. <strong className="text-rose-200">Não dá para desfazer.</strong>
+        </p>
+        <p className="mt-2 text-sm text-white/55">Se ainda precisar dos dados, use "Copiar lista" antes.</p>
+        <label className="mt-5 block">
+          <span className="mb-2 block text-sm font-medium text-white/75">Para confirmar, digite LIMPAR</span>
+          <Input value={confirmacao} onChange={(e) => setConfirmacao(e.target.value)} autoComplete="off" autoCapitalize="characters" placeholder="LIMPAR" disabled={limpando} />
+        </label>
+        <div className="mt-5 flex gap-2">
+          <Button variant="ghost" className="flex-1" onClick={() => setLimparAberto(false)} disabled={limpando}>Cancelar</Button>
+          <Button variant="danger" className="flex-1" onClick={limparLista} loading={limpando} disabled={confirmacao.trim().toUpperCase() !== 'LIMPAR'}>
+            <Trash2 className="size-4" /> Apagar tudo
+          </Button>
+        </div>
+      </Sheet>
     </div>
   )
 }
