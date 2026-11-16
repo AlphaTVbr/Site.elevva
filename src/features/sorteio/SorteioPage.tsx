@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { CheckCircle2, Sparkles } from 'lucide-react'
+import { CheckCircle2, Heart } from 'lucide-react'
 import { api } from '../../lib/api'
 import { brPhone, maskPhone, phoneOk } from '../../lib/format'
 import { Button, Card, Field, Input } from '../../components/ui'
@@ -46,18 +46,23 @@ export function SorteioPage() {
     <div className="grid min-h-dvh place-items-center px-4 py-10">
       <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-sm">
         <div className="mb-6 text-center">
-          <div className="mx-auto mb-4 grid size-16 place-items-center rounded-full bg-gradient-to-tr from-[#f5cd6b]/30 to-violet-500/30 ring-1 ring-[#f5cd6b]/50">
-            <Sparkles className="size-8 text-[#ffd977]" />
-          </div>
-          <h1 className="font-display text-3xl font-bold tracking-wide text-gold">Lista misteriosa</h1>
-          <p className="mt-2 text-sm text-white/60">Preencha seus dados e entre na lista. Boa sorte!</p>
+          {/* logo da marca (sem link para a loja: esta página é separada) */}
+          <img src="/elevva-512.webp" alt="Elevva Pharma Shop" width={112} height={112} className="gold-ring mx-auto size-28 rounded-full" />
+
+          <h1 className="mt-7 font-display text-3xl font-bold tracking-wide text-gold">Lista misteriosa</h1>
+          <p className="mx-auto mt-3 max-w-xs text-[15px] leading-relaxed text-white/80">
+            Um presente de gratidão para quem caminha com a gente. Cada passo seu é a prova de que
+            <span className="text-[#ffd977]"> evoluir é uma escolha diária</span>, e você escolheu continuar.
+          </p>
+          <p className="mx-auto mt-2 max-w-xs text-sm text-white/55">Obrigado por fazer parte da nossa história. Entre na lista e boa sorte!</p>
         </div>
         <Card className="p-6">
           {pronto ? (
             <div role="status" className="flex flex-col items-center gap-3 py-4 text-center">
               <CheckCircle2 className="size-14 text-emerald-300" />
               <h2 className="font-display text-xl">Você está na lista!</h2>
-              <p className="text-sm text-white/60">Seu cadastro foi recebido. É só aguardar.</p>
+              <p className="text-sm text-white/70">Seu cadastro foi recebido. É só aguardar o resultado.</p>
+              <p className="mt-1 flex items-center gap-1.5 text-sm text-[#ffd977]"><Heart className="size-4" /> Gratidão por estar com a Elevva. Sua evolução continua!</p>
             </div>
           ) : (
             <form onSubmit={enviar} noValidate className="flex flex-col gap-4">
