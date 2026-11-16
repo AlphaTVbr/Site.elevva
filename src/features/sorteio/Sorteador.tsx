@@ -36,7 +36,9 @@ export function Sorteador({ lista }: { lista: SorteioParticipante[] }) {
   const [ganhadores, setGanhadores] = useState<SorteioParticipante[]>([])
   const [jaGanharam, setJaGanharam] = useState<Set<string>>(new Set())
   const timer = useRef<ReturnType<typeof setInterval>>()
-  useEffect(() => () => clearInterval(timer.current), [])
+  const fim = useRef<ReturnType<typeof setTimeout>>()
+  // se a tela for fechada no meio do sorteio, para tudo (sem atualizar estado de tela que não existe mais)
+  useEffect(() => () => { clearInterval(timer.current); clearTimeout(fim.current) }, [])
 
   const elegiveis = semRepetir ? lista.filter((p) => !jaGanharam.has(p.id)) : lista
   const max = Math.max(1, Math.min(10, elegiveis.length))
@@ -55,7 +57,7 @@ export function Sorteador({ lista }: { lista: SorteioParticipante[] }) {
     setGirando(true)
     setGanhadores([])
     timer.current = setInterval(() => setNomeAtual(lista[aleatorio(lista.length)].nome), 70)
-    setTimeout(concluir, 3000)
+    fim.current = setTimeout(concluir, 3000)
   }
 
   const acabaram = semRepetir && lista.length > 0 && elegiveis.length === 0
