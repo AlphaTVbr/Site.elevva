@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { MessageCircle, Trophy } from 'lucide-react'
+import { Trophy } from 'lucide-react'
+import { WhatsAppIcon } from '../../components/BrandIcons'
 import { maskPhone, waPhone } from '../../lib/format'
 import type { SorteioParticipante } from '../../lib/api/sorteio'
 import { Button } from '../../components/ui'
@@ -102,7 +103,7 @@ export function Sorteador({ lista }: { lista: SorteioParticipante[] }) {
                   <a href={`https://wa.me/${waPhone(p.telefone)}?text=${encodeURIComponent(msgZap(p.nome))}`} target="_blank" rel="noreferrer"
                     aria-label={`Chamar ${p.nome} no WhatsApp`}
                     className="grid size-10 shrink-0 place-items-center rounded-full bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/40 transition hover:bg-emerald-500/30">
-                    <MessageCircle className="size-5" />
+                    <WhatsAppIcon className="size-5" />
                   </a>
                 </li>
               ))}

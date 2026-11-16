@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { Check, CheckCircle2, ClipboardCopy, MessageCircle, QrCode } from 'lucide-react'
+import { Check, CheckCircle2, ClipboardCopy, QrCode } from 'lucide-react'
+import { WhatsAppIcon } from '../../components/BrandIcons'
 import { brl, maskPhone } from '../../lib/format'
 import { Button } from '../../components/ui'
 import { RIFINHA, pad2 } from './config'
@@ -97,7 +98,7 @@ export function PagamentoPix({ numeros, nome, pix, zap, onMais }: {
           target="_blank" rel="noreferrer"
           className={pix ? 'mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-500/20 font-semibold text-emerald-100 ring-1 ring-emerald-400/50 transition hover:bg-emerald-500/30'
                          : 'btn-neon mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl font-semibold text-white'}>
-          <MessageCircle className="size-5" /> {pix ? 'Já paguei, enviar comprovante' : 'Falar no WhatsApp'}
+          <WhatsAppIcon className="size-5" /> {pix ? 'Já paguei, enviar comprovante' : 'Falar no WhatsApp'}
         </a>
       )}
       <p className="mt-3 text-xs text-white/45">Seus números ficam reservados até confirmarmos o pagamento.</p>
