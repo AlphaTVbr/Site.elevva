@@ -34,6 +34,8 @@ const CentersPage = load(() => import('./features/admin/CentersPage'), 'CentersP
 const ShippingErrorsPage = load(() => import('./features/admin/ShippingErrorsPage'), 'ShippingErrorsPage')
 const ArrematesPage = load(() => import('./features/arremates/ArrematesPage'), 'ArrematesPage')
 const SorteioPage = load(() => import('./features/sorteio/SorteioPage'), 'SorteioPage')
+const RifinhaPage = load(() => import('./features/rifinha/RifinhaPage'), 'RifinhaPage')
+const RifinhaAdminPage = load(() => import('./features/rifinha/RifinhaAdminPage'), 'RifinhaAdminPage')
 const SorteioAdminPage = load(() => import('./features/sorteio/SorteioAdminPage'), 'SorteioAdminPage')
 const DinamicaPage = load(() => import('./features/arremates/DinamicaPage'), 'DinamicaPage')
 
@@ -63,6 +65,8 @@ export default function App() {
           </Route>
           <Route path="sorteio" element={<SorteioPage />} />
           <Route path="sorteio-admin" element={<SorteioAdminPage />} />
+          <Route path="rifinha" element={<RifinhaPage />} />
+          <Route path="rifinha-admin" element={<RifinhaAdminPage />} />
           <Route path="login" element={<LoginPage />} />
           <Route path="painel" element={<StaffLayout />}>
             <Route index element={<PanelHome />} />
