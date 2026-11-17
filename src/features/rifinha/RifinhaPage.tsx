@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Medal, Package } from 'lucide-react'
+import { Medal, Package, X } from 'lucide-react'
 import { api } from '../../lib/api'
 import { brl, brPhone, maskPhone, phoneOk, waPhone } from '../../lib/format'
 import { Button, Input, cx } from '../../components/ui'
@@ -8,7 +8,7 @@ import { PagamentoPix } from './PagamentoPix'
 import type { PixConfig } from './pix'
 import { PREMIOS_PADRAO, RIFINHA, pad2 } from './config'
 
-type Pronto = { numeros: number[]; nome: string; zap: string | null; pix: PixConfig | null; jaPaguei?: boolean }
+type Pronto = { numeros: number[]; nome: string; zap: string | null; pix: PixConfig | null; jaPaguei?: boolean; telefone?: string }
 const CHAVE_PAGAMENTO = 'elevva-rifinha-pagamento'
 const VALIDADE_PAGAMENTO = 12 * 3600 * 1000
 /** A pessoa sai para o app do banco e o navegador do celular pode recarregar a página: a tela de pagamento volta sozinha. */
@@ -16,7 +16,7 @@ function lerPagamento(): Pronto | null {
   try {
     const v = JSON.parse(localStorage.getItem(CHAVE_PAGAMENTO) ?? 'null')
     if (!v || Date.now() - v.quando > VALIDADE_PAGAMENTO || !Array.isArray(v.numeros) || !v.numeros.length) return null
-    return { numeros: v.numeros, nome: v.nome, zap: v.zap ?? null, pix: v.pix ?? null, jaPaguei: !!v.jaPaguei }
+    return { numeros: v.numeros, nome: v.nome, zap: v.zap ?? null, pix: v.pix ?? null, jaPaguei: !!v.jaPaguei, telefone: v.telefone }
   } catch { return null }
 }
 function guardarPagamento(p: Pronto | null) {
@@ -59,6 +59,7 @@ export function RifinhaPage() {
   const [enviando, setEnviando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [pronto, setPronto] = useState<Pronto | null>(lerPagamento)
+  const [verPagamento, setVerPagamento] = useState(true)   // false = a pessoa tocou em "Voltar": a reserva continua guardada e aparece um aviso no topo
   const trava = useRef(false)
 
   const atualizar = useCallback(async () => {
@@ -112,8 +113,12 @@ export function RifinhaPage() {
         // o WhatsApp da loja só é buscado se não houver um contato definido para o comprovante
         let zap: string | null = null
         if (!r.pix?.contato_whatsapp) { try { zap = waPhone((await api.getSettings()).whatsapp_loja) || null } catch { /* sem botão de WhatsApp */ } }
-        const novo = { numeros: r.numeros, nome: nm, zap, pix: r.pix }
-        guardarPagamento(novo); setPronto(novo)
+        // mais números com o MESMO telefone entram no mesmo pagamento; telefone diferente começa um pagamento novo
+        const tel11 = brPhone(tel)
+        const junta = !!pronto && pronto.telefone === tel11
+        const numeros = junta ? [...new Set([...pronto!.numeros, ...r.numeros])].sort((a, b) => a - b) : r.numeros
+        const novo = { numeros, nome: nm, zap, pix: r.pix, telefone: tel11 }
+        guardarPagamento(novo); setPronto(novo); setVerPagamento(true)
         setEscolhidos([])
       } else {
         setErro(mensagemErro(r))
@@ -151,13 +156,26 @@ export function RifinhaPage() {
         <p className="mt-4 flex items-center gap-2 border-t border-white/10 pt-3 text-sm text-white/55"><Package className="size-4 shrink-0" aria-hidden="true" /> {RIFINHA.frete}</p>
       </section>
 
-      {pronto ? (
+      {pronto && verPagamento ? (
         <PagamentoPix numeros={pronto.numeros} nome={pronto.nome} pix={pronto.pix} zap={pronto.zap} jaPaguei={!!pronto.jaPaguei}
           onJaPaguei={() => { const novo = { ...pronto, jaPaguei: true }; guardarPagamento(novo); setPronto(novo) }}
-          onVoltar={() => { const novo = { ...pronto, jaPaguei: false }; guardarPagamento(novo); setPronto(novo) }}
-          onMais={() => { guardarPagamento(null); setPronto(null) }} />
+          onVerPix={() => { const novo = { ...pronto, jaPaguei: false }; guardarPagamento(novo); setPronto(novo) }}
+          onVoltar={() => setVerPagamento(false)} />
       ) : (
         <>
+          {pronto && (
+            <div role="region" aria-label="Reserva aguardando pagamento"
+              className="sticky top-3 z-30 mt-6 flex items-center gap-3 rounded-2xl bg-gradient-to-r from-[#3a2a10]/95 to-[#2a1250]/95 px-4 py-3 shadow-lg ring-1 ring-[#f5cd6b]/60 backdrop-blur">
+              <div className="min-w-0 flex-1 leading-snug">
+                <div className="text-sm font-semibold text-[#ffd977]">Aguardando pagamento</div>
+                <div className="truncate text-xs text-white/85">{pronto.numeros.length === 1 ? 'Número' : 'Números'} {lista(pronto.numeros)} ({brl(pronto.numeros.length * RIFINHA.preco)})</div>
+              </div>
+              <Button size="sm" onClick={() => setVerPagamento(true)}>Ver pagamento</Button>
+              <button type="button" aria-label="Dispensar este aviso" title="Dispensar (a reserva continua valendo)"
+                onClick={() => { guardarPagamento(null); setPronto(null) }}
+                className="grid size-8 shrink-0 place-items-center rounded-full text-white/60 ring-1 ring-white/15 hover:bg-white/10 hover:text-white"><X className="size-4" /></button>
+            </div>
+          )}
           <section aria-label="Números" className="mt-6">
             <div className="mb-2 flex items-baseline justify-between text-sm">
               <h2 className="font-display text-lg text-white">Escolha seus números</h2>
