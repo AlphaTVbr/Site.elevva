@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { Check, CheckCircle2, ClipboardCopy, QrCode } from 'lucide-react'
+import { Check, CheckCircle2, ClipboardCopy, Heart, QrCode } from 'lucide-react'
 import { WhatsAppIcon } from '../../components/BrandIcons'
 import { brl, maskPhone } from '../../lib/format'
 import { Button } from '../../components/ui'
@@ -31,15 +31,20 @@ function Qr({ payload }: { payload: string }) {
 }
 
 /** Passo seguinte à reserva: pagar o Pix com o valor já preenchido e avisar no WhatsApp. */
-export function PagamentoPix({ numeros, nome, pix, zap, onMais }: {
-  numeros: number[]; nome: string; pix: PixConfig | null; zap: string | null; onMais: () => void
+export function PagamentoPix({ numeros, nome, pix, zap, jaPaguei, onJaPaguei, onVoltar, onMais }: {
+  numeros: number[]; nome: string; pix: PixConfig | null; zap: string | null
+  /** A pessoa tocou em "Já paguei": mostra o agradecimento com o botão do comprovante */
+  jaPaguei: boolean; onJaPaguei: () => void; onVoltar: () => void; onMais: () => void
 }) {
   const [copiado, setCopiado] = useState<'codigo' | 'chave' | null>(null)
   const [falhou, setFalhou] = useState(false)
   const [qrAberto, setQrAberto] = useState(false)   // o QR (biblioteca de 70 KB) só é montado e baixado se a pessoa abrir
   const topo = useRef<HTMLElement>(null)
+  // toque duplo no celular: o 2º toque cairia no botão que acabou de aparecer no mesmo lugar. Ignora toques por 0,5 s após cada troca de tela.
+  const [travado, setTravado] = useState(true)
+  useEffect(() => { setTravado(true); const t = setTimeout(() => setTravado(false), 500); return () => clearTimeout(t) }, [jaPaguei])
   // o pagamento é o passo importante: leva a pessoa até ele (sem animação para quem prefere menos movimento)
-  useEffect(() => { topo.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }, [])
+  useEffect(() => { topo.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }, [jaPaguei])
   const total = numeros.length * RIFINHA.preco
   const lista = numeros.map(pad2).join(', ')
   const payload = pix ? pixPayload(pix, total) : ''
@@ -53,8 +58,40 @@ export function PagamentoPix({ numeros, nome, pix, zap, onMais }: {
   const quem = pix?.contato_nome?.trim() || ''
   const msgZap = `Olá${quem ? `, ${quem}` : ''}! Paguei a Rifinha: números ${lista} (${brl(total)}). Meu nome é ${nome}. Segue o comprovante.`
 
+  const linkComprovante = destino ? `https://wa.me/${destino}?text=${encodeURIComponent(msgZap)}` : null
+
+  if (pix && jaPaguei) {
+    return (
+      <motion.section ref={topo} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} role="status" className={`glass relative mt-6 scroll-mt-4 rounded-3xl p-6 text-center ${travado ? 'pointer-events-none' : ''}`}>
+        <span className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-[#f5cd6b]/70 to-transparent" />
+        <div className="mx-auto grid size-16 place-items-center rounded-full bg-gradient-to-tr from-[#f5cd6b]/30 to-violet-500/30 ring-1 ring-[#f5cd6b]/50"><Heart className="size-8 text-[#ffd977]" aria-hidden="true" /></div>
+        <h2 className="mt-4 font-display text-2xl font-bold text-gold">Obrigado, {nome.split(' ')[0]}!</h2>
+        <p className="mt-1 text-lg text-white/90">Boa sorte na Rifinha!</p>
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
+          {numeros.map((n) => (
+            <span key={n} className="grid h-11 w-12 place-items-center rounded-xl bg-gradient-to-br from-[#f5cd6b] to-[#e9b949] text-lg font-bold tabular-nums text-[#1f0f24]">{pad2(n)}</span>
+          ))}
+        </div>
+        <p className="mt-5 text-sm leading-relaxed text-white/75">
+          Falta só um passo: envie o comprovante do Pix para {quem || 'o nosso atendimento'} pelo WhatsApp. Assim que confirmarmos o pagamento, seus números ficam garantidos.
+        </p>
+        {linkComprovante && (
+          <a href={linkComprovante} target="_blank" rel="noreferrer"
+            className="mt-5 inline-flex min-h-14 w-full items-center justify-center gap-2.5 rounded-2xl bg-emerald-700 px-4 py-2 text-base font-semibold text-white shadow-lg shadow-emerald-950/50 ring-1 ring-emerald-400/40 transition hover:bg-emerald-800">
+            <WhatsAppIcon className="size-6 shrink-0" /> <span>Enviar comprovante no WhatsApp</span>
+          </a>
+        )}
+        {pix.contato_whatsapp && <p className="mt-2 text-xs text-white/60">O comprovante vai para {quem || 'o nosso atendimento'}, {maskPhone(pix.contato_whatsapp.replace(/^55/, ''))}.</p>}
+        <div className="mt-5 flex flex-col gap-2">
+          <Button variant="ghost" onClick={onVoltar}>Ver o Pix de novo</Button>
+          <Button variant="ghost" onClick={onMais}>Reservar mais números</Button>
+        </div>
+      </motion.section>
+    )
+  }
+
   return (
-    <motion.section ref={topo} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} role="status" className="glass relative mt-6 scroll-mt-4 rounded-3xl p-6 text-center">
+    <motion.section ref={topo} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} role="status" className={`glass relative mt-6 scroll-mt-4 rounded-3xl p-6 text-center ${travado ? 'pointer-events-none' : ''}`}>
       <span className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-[#f5cd6b]/70 to-transparent" />
       <CheckCircle2 className="mx-auto size-12 text-emerald-300" aria-hidden="true" />
       <h2 className="mt-2 font-display text-2xl">Números reservados!</h2>
@@ -99,12 +136,16 @@ export function PagamentoPix({ numeros, nome, pix, zap, onMais }: {
         <p className="mt-3 text-sm text-white/65">Para confirmar seus números, finalize o pagamento com a gente pelo WhatsApp.</p>
       )}
 
-      {destino && (
-        <a href={`https://wa.me/${destino}?text=${encodeURIComponent(pix ? msgZap : `Olá! Reservei na Rifinha os números ${lista} (${brl(total)}). Meu nome é ${nome}.`)}`}
+      {pix ? (
+        <button type="button" onClick={onJaPaguei}
+          className="mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-500/20 font-semibold text-emerald-100 ring-1 ring-emerald-400/50 transition hover:bg-emerald-500/30">
+          <Check className="size-5" /> Já paguei
+        </button>
+      ) : destino && (
+        <a href={`https://wa.me/${destino}?text=${encodeURIComponent(`Olá! Reservei na Rifinha os números ${lista} (${brl(total)}). Meu nome é ${nome}.`)}`}
           target="_blank" rel="noreferrer"
-          className={pix ? 'mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-500/20 font-semibold text-emerald-100 ring-1 ring-emerald-400/50 transition hover:bg-emerald-500/30'
-                         : 'btn-neon mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl font-semibold text-white'}>
-          <WhatsAppIcon className="size-5" /> {pix ? 'Já paguei, enviar comprovante' : 'Falar no WhatsApp'}
+          className="btn-neon mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl font-semibold text-white">
+          <WhatsAppIcon className="size-5" /> Falar no WhatsApp
         </a>
       )}
       {pix?.contato_whatsapp && (
