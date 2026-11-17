@@ -6,9 +6,9 @@ import { Button, Input, cx } from '../../components/ui'
 import { usePagina } from '../sorteio/usePagina'
 import { PagamentoPix } from './PagamentoPix'
 import type { PixConfig } from './pix'
-import { RIFINHA, pad2 } from './config'
+import { PREMIOS_PADRAO, RIFINHA, pad2 } from './config'
 
-const COR_MEDALHA = ['text-[#ffd977]', 'text-slate-200', 'text-amber-600']
+const COR_MEDALHA = ['text-[#ffd977]', 'text-slate-200', 'text-amber-600', 'text-violet-300', 'text-violet-300']
 const lista = (ns: number[]) => ns.map(pad2).join(', ')
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
 
@@ -38,6 +38,7 @@ export function RifinhaPage() {
   const [carregou, setCarregou] = useState(false)       // só vira true quando os números chegaram de verdade
   const [semConexao, setSemConexao] = useState(false)
   const [escolhidos, setEscolhidos] = useState<number[]>([])
+  const [premios, setPremios] = useState<string[]>(PREMIOS_PADRAO)
   const [nome, setNome] = useState('')
   const [tel, setTel] = useState('')
   const [enviando, setEnviando] = useState(false)
@@ -53,6 +54,7 @@ export function RifinhaPage() {
       setCarregou(true); setSemConexao(false)
     } catch { setSemConexao(true) } // mantém o que já está na tela, mas avisa
   }, [])
+  useEffect(() => { api.rifinha.premios().then((p) => { if (p?.length) setPremios(p) }).catch(() => { /* mantém os padrão */ }) }, [])
   useEffect(() => {
     atualizar()
     const t = setInterval(atualizar, 15_000)
@@ -113,10 +115,10 @@ export function RifinhaPage() {
 
       <section aria-label="Prêmios" className="glass relative mt-7 rounded-3xl p-5">
         <ul className="flex flex-col gap-3">
-          {RIFINHA.premios.map((p, i) => (
-            <li key={p.ordem} className="flex items-start gap-3">
-              <Medal className={cx('mt-0.5 size-6 shrink-0', COR_MEDALHA[i])} aria-hidden="true" />
-              <p className="text-[15px] leading-snug text-white/90"><strong className="font-semibold text-white">{p.ordem}º prêmio:</strong> {cap(p.texto)}</p>
+          {premios.map((texto, i) => (
+            <li key={i} className="flex items-start gap-3">
+              <Medal className={cx('mt-0.5 size-6 shrink-0', COR_MEDALHA[i] ?? COR_MEDALHA[4])} aria-hidden="true" />
+              <p className="text-[15px] leading-snug text-white/90"><strong className="font-semibold text-white">{i + 1}º prêmio:</strong> {cap(texto)}</p>
             </li>
           ))}
         </ul>

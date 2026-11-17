@@ -24,6 +24,10 @@ export interface RifinhaApi {
   /** ADM: chave Pix usada na cobrança (null se ainda não configurada). */
   configObter(): Promise<PixConfig | null>
   configSalvar(c: PixConfig): Promise<void>
+  /** Público: prêmios editados pelo ADM (null = ainda não editados, usar os padrão). */
+  premios(): Promise<string[] | null>
+  /** ADM: salva de 1 a 5 prêmios. */
+  premiosSalvar(premios: string[]): Promise<void>
 }
 
 const ERROS: RifinhaErro[] = ['nome_invalido', 'telefone_invalido', 'numero_invalido', 'numero_ocupado', 'limite_por_telefone']
@@ -72,6 +76,15 @@ export function makeRifinhaApi(sb: SupabaseClient, friendly: (m: string) => stri
       const { error } = await sb.rpc('rifinha_config_salvar', { p_tipo: c.tipo, p_chave: c.chave, p_recebedor: c.recebedor, p_cidade: c.cidade, p_banco: c.banco ?? null })
       if (error) throw falha(error)
     },
+    async premios() {
+      const { data, error } = await sb.rpc('rifinha_premios')
+      if (error) throw falha(error)
+      return Array.isArray(data) && data.length ? (data as unknown[]).map(String) : null
+    },
+    async premiosSalvar(premios) {
+      const { error } = await sb.rpc('rifinha_premios_salvar', { p_premios: premios })
+      if (error) throw falha(/premios_invalidos/.test(error.message) ? { message: 'Prêmios inválidos: use de 1 a 5 prêmios, cada um com 2 a 120 caracteres.' } : error)
+    },
   }
 }
 
@@ -105,5 +118,7 @@ export function makeRifinhaDemo(): RifinhaApi {
     async limpar() { const n = ler().length; gravar([]); return n },
     async configObter() { return lerConfig() },
     async configSalvar(c) { try { localStorage.setItem(KEY + '-pix', JSON.stringify(c)) } catch { /* noop */ } },
+    async premios() { try { return JSON.parse(localStorage.getItem(KEY + '-premios') ?? 'null') } catch { return null } },
+    async premiosSalvar(premios) { try { localStorage.setItem(KEY + '-premios', JSON.stringify(premios.map((t) => t.trim()))) } catch { /* noop */ } },
   }
 }
