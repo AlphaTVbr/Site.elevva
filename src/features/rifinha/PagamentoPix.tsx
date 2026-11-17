@@ -30,6 +30,43 @@ function Qr({ payload }: { payload: string }) {
   return img ? <img src={img} alt="QR Code do Pix" width={240} height={240} className="mx-auto rounded-xl bg-white p-1" /> : <div className="mx-auto size-60 animate-pulse rounded-xl bg-white/10" />
 }
 
+const DURACAO_MS = 5 * 60 * 1000
+
+/** Relógio de 5 minutos em anel, contando ao vivo. É só um aviso visual: a reserva em si não é liberada por ele. */
+function Relogio({ inicio }: { inicio: number }) {
+  const [agora, setAgora] = useState(() => Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setAgora(Date.now()), 250)
+    const vis = () => setAgora(Date.now())
+    document.addEventListener('visibilitychange', vis)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis) }
+  }, [])
+  const resta = Math.min(DURACAO_MS, Math.max(0, inicio + DURACAO_MS - agora))
+  const seg = Math.ceil(resta / 1000)
+  const texto = `${String(Math.floor(seg / 60)).padStart(2, '0')}:${String(seg % 60).padStart(2, '0')}`
+  const fim = resta === 0
+  const urgente = !fim && seg <= 60
+  const R = 42, C = 2 * Math.PI * R
+  const cor = fim ? 'stroke-rose-400' : urgente ? 'stroke-amber-300' : 'stroke-emerald-300'
+  return (
+    <div className="mt-4 flex flex-col items-center" role="timer" aria-label={fim ? 'Tempo esgotado' : `Faltam ${Math.floor(seg / 60)} minutos e ${seg % 60} segundos para pagar`}>
+      <div className="relative size-28">
+        <svg viewBox="0 0 100 100" className="size-full -rotate-90" aria-hidden="true">
+          <circle cx="50" cy="50" r={R} fill="none" strokeWidth="7" className="stroke-white/10" />
+          <circle cx="50" cy="50" r={R} fill="none" strokeWidth="7" strokeLinecap="round" className={cx(cor, 'transition-[stroke-dashoffset] duration-300')}
+            strokeDasharray={C} strokeDashoffset={C * (1 - resta / DURACAO_MS)} />
+        </svg>
+        <div className={cx('absolute inset-0 grid place-items-center font-display text-2xl font-bold tabular-nums', fim ? 'text-rose-200' : urgente ? 'text-amber-200' : 'text-white')}>{texto}</div>
+      </div>
+      {fim ? (
+        <p className="mt-2 text-sm text-rose-100">Tempo esgotado. Se já pagou, toque em "Já paguei" e envie o comprovante.</p>
+      ) : (
+        <p className={cx('mt-2 text-sm', urgente ? 'text-amber-100' : 'text-white/70')}>Você tem 5 minutos para pagar</p>
+      )}
+    </div>
+  )
+}
+
 /** Passo seguinte à reserva: pagar o Pix com o valor já preenchido e avisar no WhatsApp. */
 /** Botão flutuante e colorido, sempre visível embaixo da tela: volta à escolha de números sem apagar a reserva nem o Pix. */
 function BotaoVoltar({ onClick, travado }: { onClick: () => void; travado: boolean }) {
@@ -44,8 +81,10 @@ function BotaoVoltar({ onClick, travado }: { onClick: () => void; travado: boole
   )
 }
 
-export function PagamentoPix({ numeros, nome, pix, zap, jaPaguei, onJaPaguei, onVerPix, onVoltar }: {
+export function PagamentoPix({ numeros, nome, pix, zap, inicio, jaPaguei, onJaPaguei, onVerPix, onVoltar }: {
   numeros: number[]; nome: string; pix: PixConfig | null; zap: string | null
+  /** Momento (ms) em que a reserva foi feita: o relógio de 5 min conta a partir dele */
+  inicio: number
   /** A pessoa tocou em "Já paguei": mostra o agradecimento com o botão do comprovante */
   jaPaguei: boolean; onJaPaguei: () => void
   /** "Ver o Pix de novo" (volta do agradecimento para o pagamento) */
@@ -123,6 +162,8 @@ export function PagamentoPix({ numeros, nome, pix, zap, jaPaguei, onJaPaguei, on
         ))}
       </div>
 
+      {pix && <Relogio inicio={inicio} />}
+
       <p className="mt-5 text-sm text-white/60">Agora é só pagar</p>
       <p className="text-3xl font-bold tabular-nums text-[#ffd977]">{brl(total)}</p>
 
@@ -173,7 +214,7 @@ export function PagamentoPix({ numeros, nome, pix, zap, jaPaguei, onJaPaguei, on
       {pix?.contato_whatsapp && (
         <p className="mt-2 text-xs text-white/55">O comprovante vai para {quem || 'o nosso atendimento'}, {maskPhone(pix.contato_whatsapp.replace(/^55/, ''))}.</p>
       )}
-      <p className="mt-3 text-xs text-white/55">Seus números ficam reservados até confirmarmos o pagamento.</p>
+      <p className="mt-3 text-xs text-white/55">Pague dentro do tempo e envie o comprovante para garantir seus números.</p>
     </motion.section>
     <BotaoVoltar onClick={trocar(onVoltar)} travado={travado} />
     </>
