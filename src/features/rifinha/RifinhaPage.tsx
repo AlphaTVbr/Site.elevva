@@ -8,7 +8,7 @@ import { PagamentoPix } from './PagamentoPix'
 import type { PixConfig } from './pix'
 import { PREMIOS_PADRAO, RIFINHA, pad2 } from './config'
 
-type Pronto = { numeros: number[]; nome: string; zap: string | null; pix: PixConfig | null }
+type Pronto = { numeros: number[]; nome: string; zap: string | null; pix: PixConfig | null; jaPaguei?: boolean }
 const CHAVE_PAGAMENTO = 'elevva-rifinha-pagamento'
 const VALIDADE_PAGAMENTO = 12 * 3600 * 1000
 /** A pessoa sai para o app do banco e o navegador do celular pode recarregar a página: a tela de pagamento volta sozinha. */
@@ -16,7 +16,7 @@ function lerPagamento(): Pronto | null {
   try {
     const v = JSON.parse(localStorage.getItem(CHAVE_PAGAMENTO) ?? 'null')
     if (!v || Date.now() - v.quando > VALIDADE_PAGAMENTO || !Array.isArray(v.numeros) || !v.numeros.length) return null
-    return { numeros: v.numeros, nome: v.nome, zap: v.zap ?? null, pix: v.pix ?? null }
+    return { numeros: v.numeros, nome: v.nome, zap: v.zap ?? null, pix: v.pix ?? null, jaPaguei: !!v.jaPaguei }
   } catch { return null }
 }
 function guardarPagamento(p: Pronto | null) {
@@ -152,7 +152,10 @@ export function RifinhaPage() {
       </section>
 
       {pronto ? (
-        <PagamentoPix numeros={pronto.numeros} nome={pronto.nome} pix={pronto.pix} zap={pronto.zap} onMais={() => { guardarPagamento(null); setPronto(null) }} />
+        <PagamentoPix numeros={pronto.numeros} nome={pronto.nome} pix={pronto.pix} zap={pronto.zap} jaPaguei={!!pronto.jaPaguei}
+          onJaPaguei={() => { const novo = { ...pronto, jaPaguei: true }; guardarPagamento(novo); setPronto(novo) }}
+          onVoltar={() => { const novo = { ...pronto, jaPaguei: false }; guardarPagamento(novo); setPronto(novo) }}
+          onMais={() => { guardarPagamento(null); setPronto(null) }} />
       ) : (
         <>
           <section aria-label="Números" className="mt-6">
