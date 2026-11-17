@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { Check, CheckCheck, CheckCircle2, ClipboardCopy, KeyRound, Pencil, RefreshCw, Trash2, Undo2 } from 'lucide-react'
+import { Check, CheckCheck, CheckCircle2, ClipboardCopy, KeyRound, Pencil, Plus, RefreshCw, Trash2, Undo2, X } from 'lucide-react'
 import { api } from '../../lib/api'
 import { WhatsAppIcon } from '../../components/BrandIcons'
 import { useSession } from '../../lib/store'
@@ -8,7 +8,7 @@ import { brl, dateTime, maskPhone, waPhone } from '../../lib/format'
 import type { RifinhaNumero } from '../../lib/api/rifinha'
 import { Button, Card, Input, Select, Sheet, Spinner, cx, toast } from '../../components/ui'
 import { usePagina } from '../sorteio/usePagina'
-import { RIFINHA, pad2 } from './config'
+import { MAX_PREMIOS, MEDALHAS, PREMIOS_PADRAO, RIFINHA, pad2 } from './config'
 import { modeloGrupo } from './modelo'
 import { TIPOS_PIX, chaveValida, normalizarChave, pixPayload, rotuloTipo, type PixConfig } from './pix'
 
@@ -51,11 +51,15 @@ export function RifinhaAdminPage() {
   const [fCidade, setFCidade] = useState('BRASIL')
   const [fBanco, setFBanco] = useState('')
   const [fErro, setFErro] = useState<string | null>(null)
+  const [premios, setPremios] = useState<string[] | null>(null)      // null = ainda não editados (valem os padrão)
+  const [premiosAberto, setPremiosAberto] = useState(false)
+  const [fPremios, setFPremios] = useState<string[]>([])
+  const [pErro, setPErro] = useState<string | null>(null)
   const isAdmin = profile?.role === 'admin'
 
   const carregar = useCallback(async () => {
     setBusy(true); setErro(null)
-    try { const [l, c] = await Promise.all([api.rifinha.listar(), api.rifinha.configObter()]); setDados(l); setPix(c) }
+    try { const [l, c, pr] = await Promise.all([api.rifinha.listar(), api.rifinha.configObter(), api.rifinha.premios()]); setDados(l); setPix(c); setPremios(pr) }
     catch (e) { setErro(e instanceof Error ? e.message : String(e)) }
     finally { setBusy(false) }
   }, [])
@@ -63,6 +67,7 @@ export function RifinhaAdminPage() {
 
   const dono = useMemo(() => new Map((dados ?? []).map((p) => [p.numero, p])), [dados])
   const reservados = dados?.length ?? 0
+  const premiosAtuais = premios?.length ? premios : PREMIOS_PADRAO
   const pagos = (dados ?? []).filter((p) => p.pago).length
 
   if (loading) return <Spinner label="Carregando…" />
@@ -71,7 +76,7 @@ export function RifinhaAdminPage() {
 
   async function copiarModelo() {
     try {
-      await copiar(modeloGrupo(dados ?? []))
+      await copiar(modeloGrupo(dados ?? [], premiosAtuais))
       toast.ok('Modelo copiado. É só colar no grupo.')
       setCopiado(true); setTimeout(() => setCopiado(false), 2500)
     } catch (e) { toast.err(e) }
@@ -98,6 +103,15 @@ export function RifinhaAdminPage() {
     } catch (e) { toast.err(e) } finally { setAgindo(false) }
   }
 
+  function abrirPremios() { setFPremios([...premiosAtuais]); setPErro(null); setPremiosAberto(true) }
+  async function salvarPremios() {
+    const lista = fPremios.map((t) => t.trim().replace(/\s+/g, ' '))
+    if (lista.some((t) => t.length < 2)) return setPErro('Preencha todos os prêmios (mínimo 2 letras) ou remova os que não usar.')
+    if (lista.some((t) => t.length > 120)) return setPErro('Cada prêmio pode ter até 120 caracteres.')
+    setAgindo(true); setPErro(null)
+    try { await api.rifinha.premiosSalvar(lista); toast.ok('Prêmios salvos'); setPremiosAberto(false); await carregar() }
+    catch (e) { setPErro(e instanceof Error ? e.message : String(e)) } finally { setAgindo(false) }
+  }
   function abrirPix() {
     setFTipo(pix?.tipo ?? 'telefone'); setFChave(pix ? (pix.tipo === 'telefone' ? maskPhone(pix.chave.replace(/^\+55/, '')) : pix.chave) : '')
     setFRecebedor(pix?.recebedor ?? ''); setFCidade(pix?.cidade ?? 'BRASIL'); setFBanco(pix?.banco ?? ''); setFErro(null); setPixAberto(true)
@@ -195,6 +209,18 @@ export function RifinhaAdminPage() {
         </section>
       )}
 
+      <section className="mt-4 rounded-2xl bg-white/[.03] p-4 ring-1 ring-white/10">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-sm font-medium">Prêmios</h2>
+          <Button variant="ghost" size="sm" onClick={abrirPremios}><Pencil className="size-4" /> Editar prêmios</Button>
+        </div>
+        <ol className="mt-2 flex flex-col gap-1.5">
+          {premiosAtuais.map((t, i) => (
+            <li key={i} className="flex items-start gap-2 text-sm text-white/75"><span aria-hidden="true">{MEDALHAS[i] ?? '🏅'}</span><span><strong className="font-medium text-white">{i + 1}º prêmio:</strong> {t}</span></li>
+          ))}
+        </ol>
+      </section>
+
       {erro && <p role="alert" className="mt-4 rounded-xl bg-rose-500/15 px-3 py-2 text-sm text-rose-100 ring-1 ring-rose-400/40">{erro}</p>}
 
       <div className="mt-4">
@@ -255,6 +281,33 @@ export function RifinhaAdminPage() {
           <Button variant="danger" size="sm" onClick={() => { setConfirmacao(''); setLimparAberto(true) }}><Trash2 className="size-4" /> Zerar rifinha</Button>
         </div>
       )}
+
+      <Sheet open={premiosAberto} onClose={() => !agindo && setPremiosAberto(false)} title="Editar prêmios">
+        <div className="flex flex-col gap-3">
+          <p className="text-sm text-white/60">Escreva o que vem depois de "1º prêmio:". Aparece na página da rifinha e no modelo do grupo.</p>
+          {fPremios.map((t, i) => (
+            <div key={i} className="flex items-start gap-2">
+              <label className="block min-w-0 flex-1">
+                <span className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-white/75"><span aria-hidden="true">{MEDALHAS[i] ?? '🏅'}</span> {i + 1}º prêmio</span>
+                <Input value={t} onChange={(e) => setFPremios((l) => l.map((x, j) => (j === i ? e.target.value : x)))} maxLength={120} disabled={agindo} placeholder="Ex.: uma bolsa à escolha no site" />
+              </label>
+              {fPremios.length > 1 && (
+                <button type="button" onClick={() => setFPremios((l) => l.filter((_, j) => j !== i))} disabled={agindo} aria-label={`Remover o ${i + 1}º prêmio`}
+                  className="mt-7 grid size-9 shrink-0 place-items-center rounded-full text-white/50 ring-1 ring-white/10 hover:bg-white/10 hover:text-white disabled:opacity-50"><X className="size-4" /></button>
+              )}
+            </div>
+          ))}
+          <div className="flex flex-wrap gap-2">
+            {fPremios.length < MAX_PREMIOS && <Button variant="ghost" size="sm" onClick={() => setFPremios((l) => [...l, ''])} disabled={agindo}><Plus className="size-4" /> Adicionar prêmio</Button>}
+            <Button variant="ghost" size="sm" onClick={() => setFPremios([...PREMIOS_PADRAO])} disabled={agindo}><Undo2 className="size-4" /> Voltar ao padrão</Button>
+          </div>
+          {pErro && <p role="alert" className="rounded-xl bg-rose-500/15 px-3 py-2 text-sm text-rose-100 ring-1 ring-rose-400/40">{pErro}</p>}
+          <div className="flex gap-2">
+            <Button variant="ghost" className="flex-1" onClick={() => setPremiosAberto(false)} disabled={agindo}>Cancelar</Button>
+            <Button className="flex-1" onClick={salvarPremios} loading={agindo}>Salvar prêmios</Button>
+          </div>
+        </div>
+      </Sheet>
 
       <Sheet open={pixAberto} onClose={() => !agindo && setPixAberto(false)} title="Chave Pix da rifinha">
         <div className="flex flex-col gap-4">
