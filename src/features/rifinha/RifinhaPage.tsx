@@ -35,7 +35,8 @@ function mensagemErro(r: { erro: string; ocupados?: number[]; restantes?: number
 export function RifinhaPage() {
   usePagina('Rifinha | Elevva Pharma Shop')
   const [ocupados, setOcupados] = useState<number[]>([])
-  const [carregou, setCarregou] = useState(false)
+  const [carregou, setCarregou] = useState(false)       // só vira true quando os números chegaram de verdade
+  const [semConexao, setSemConexao] = useState(false)
   const [escolhidos, setEscolhidos] = useState<number[]>([])
   const [nome, setNome] = useState('')
   const [tel, setTel] = useState('')
@@ -49,8 +50,8 @@ export function RifinhaPage() {
       const o = await api.rifinha.ocupados()
       setOcupados(o)
       setEscolhidos((e) => e.filter((n) => !o.includes(n))) // número que alguém levou sai da seleção
-    } catch { /* mantém o que já está na tela */ }
-    setCarregou(true)
+      setCarregou(true); setSemConexao(false)
+    } catch { setSemConexao(true) } // mantém o que já está na tela, mas avisa
   }, [])
   useEffect(() => {
     atualizar()
@@ -129,8 +130,14 @@ export function RifinhaPage() {
           <section aria-label="Números" className="mt-6">
             <div className="mb-2 flex items-baseline justify-between text-sm">
               <h2 className="font-display text-lg text-white">Escolha seus números</h2>
-              <span className="text-white/55" aria-live="polite">{carregou ? `${livres} livres de ${RIFINHA.total}` : 'Carregando…'}</span>
+              <span className="text-white/55" aria-live="polite">{carregou ? `${livres} livres de ${RIFINHA.total}${semConexao ? ' (desatualizado)' : ''}` : semConexao ? 'Sem conexão' : 'Carregando…'}</span>
             </div>
+            {semConexao && (
+              <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-500/15 px-3 py-2 text-sm text-amber-100 ring-1 ring-amber-400/40">
+                <span>{carregou ? 'Sem conexão. Os números abaixo podem estar desatualizados.' : 'Não foi possível carregar os números. Verifique a internet.'}</span>
+                <button type="button" onClick={atualizar} className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium hover:bg-white/15">Tentar de novo</button>
+              </div>
+            )}
             <div className="mb-4 h-1.5 overflow-hidden rounded-full bg-white/10" aria-hidden="true">
               <div className="h-full rounded-full bg-gradient-to-r from-[#f5cd6b] to-violet-500 transition-all" style={{ width: `${pct}%` }} />
             </div>
@@ -139,7 +146,7 @@ export function RifinhaPage() {
                 const ocupado = ocupados.includes(n)
                 const sel = escolhidos.includes(n)
                 return (
-                  <button key={n} type="button" disabled={ocupado || enviando} onClick={() => alternar(n)} aria-pressed={sel}
+                  <button key={n} type="button" disabled={ocupado || enviando || !carregou} onClick={() => alternar(n)} aria-pressed={sel}
                     aria-label={`Número ${pad2(n)}, ${ocupado ? 'ocupado' : sel ? 'escolhido' : 'disponível'}`}
                     className={cx('h-12 rounded-xl text-lg font-semibold tabular-nums transition active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f5cd6b]',
                       ocupado ? 'cursor-not-allowed bg-white/[.02] text-white/25 line-through ring-1 ring-white/5'
@@ -150,7 +157,7 @@ export function RifinhaPage() {
                 )
               })}
             </div>
-            <p className="mt-3 text-xs text-white/45">Números riscados já foram reservados.</p>
+            <p className="mt-3 text-xs text-white/60">Números riscados já foram reservados.</p>
           </section>
 
           <form onSubmit={enviar} noValidate className="glass relative mt-6 flex flex-col gap-4 rounded-3xl p-6">
