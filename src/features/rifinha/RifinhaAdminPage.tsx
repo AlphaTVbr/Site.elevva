@@ -8,6 +8,7 @@ import { brl, brPhone, dateTime, maskPhone, phoneOk, waPhone } from '../../lib/f
 import type { RifinhaNumero } from '../../lib/api/rifinha'
 import { Button, Card, Input, Select, Sheet, Spinner, cx, toast } from '../../components/ui'
 import { usePagina } from '../sorteio/usePagina'
+import { BotaoSaldo, MASCARA, useSaldoOculto } from '../../lib/saldo'
 import { MAX_PREMIOS, MEDALHAS, PREMIOS_PADRAO, RIFINHA, pad2 } from './config'
 import { modeloGrupo } from './modelo'
 import { SorteadorRifinha } from './SorteadorRifinha'
@@ -36,6 +37,7 @@ async function copiar(texto: string) {
 export function RifinhaAdminPage() {
   usePagina('Rifinha (admin) | Elevva Pharma Shop')
   const { profile, loading } = useSession()
+  const [oculto, alternarSaldo] = useSaldoOculto()
   const [dados, setDados] = useState<RifinhaNumero[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
@@ -164,8 +166,8 @@ export function RifinhaAdminPage() {
   const stats: [string, string][] = [
     ['Reservados', `${reservados}/${RIFINHA.total}`],
     ['Pagos', String(pagos)],
-    ['Recebido', brl(pagos * RIFINHA.preco)],
-    ['A receber', brl((reservados - pagos) * RIFINHA.preco)],
+    ['Recebido', oculto ? MASCARA : brl(pagos * RIFINHA.preco)],
+    ['A receber', oculto ? MASCARA : brl((reservados - pagos) * RIFINHA.preco)],
   ]
 
   return (
@@ -196,6 +198,7 @@ export function RifinhaAdminPage() {
           </Button>
           <Button variant="ghost" onClick={carregar} loading={busy}><RefreshCw className="size-4" /> Atualizar</Button>
         </div>
+        <div className="mt-3 flex justify-center"><BotaoSaldo oculto={oculto} onClick={alternarSaldo} /></div>
       </section>
 
       {pix !== undefined && (
