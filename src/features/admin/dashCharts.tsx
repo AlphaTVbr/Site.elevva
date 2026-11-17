@@ -3,6 +3,7 @@
 import { motion } from 'framer-motion'
 import { useId, useMemo, useState, type PointerEvent, type ReactNode } from 'react'
 import { brl } from '../../lib/format'
+import { useBrl, useOculto } from '../../lib/saldo'
 import { cx } from '../../components/ui'
 
 export const SERIES = { gold: '#b98a28', violet: '#9b4dff', teal: '#139e94', coral: '#e0603a' } as const
@@ -30,6 +31,7 @@ export function ChartCard({ title, right, children, className }: { title: string
 
 /* ---------------- Área: faturamento (+ lucro) por dia, com mira e dica ---------------- */
 export function AreaChart({ data, showProfit }: { data: { label: string; faturamento: number; lucro: number | null }[]; showProfit: boolean }) {
+  const fmt = useBrl(), oculto = useOculto()
   const id = useId().replace(/:/g, '')
   const [hover, setHover] = useState<number | null>(null)
   const W = 640, H = 220, L = 52, R = 12, T = 12, B = 26
@@ -70,7 +72,7 @@ export function AreaChart({ data, showProfit }: { data: { label: string; faturam
         {ticks.map((t) => (
           <g key={t}>
             <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="rgba(255,255,255,.07)" strokeDasharray={t === 0 ? undefined : '2 4'} />
-            <text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize="10" fill="rgba(255,255,255,.4)">{t >= 1000 ? `${(t / 1000).toLocaleString('pt-BR')}k` : t}</text>
+            <text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize="10" fill="rgba(255,255,255,.4)">{oculto ? '••' : t >= 1000 ? `${(t / 1000).toLocaleString('pt-BR')}k` : t}</text>
           </g>
         ))}
         {labelIdx.map((i) => (
@@ -95,8 +97,8 @@ export function AreaChart({ data, showProfit }: { data: { label: string; faturam
         <div className="pointer-events-none absolute top-8 z-10 min-w-36 rounded-xl bg-panel/95 px-3 py-2 text-xs shadow-xl ring-1 ring-white/15 backdrop-blur"
           style={{ left: `${(x(hover) / W) * 100}%`, transform: `translateX(${hover > data.length / 2 ? '-105%' : '5%'})` }}>
           <p className="mb-1 text-white/50">{h.label}</p>
-          <p className="flex justify-between gap-4"><span className="text-white/70">Faturamento</span><b>{brl(h.faturamento)}</b></p>
-          {showProfit && h.lucro != null && <p className="flex justify-between gap-4"><span className="text-white/70">Lucro</span><b>{brl(h.lucro)}</b></p>}
+          <p className="flex justify-between gap-4"><span className="text-white/70">Faturamento</span><b>{fmt(h.faturamento)}</b></p>
+          {showProfit && h.lucro != null && <p className="flex justify-between gap-4"><span className="text-white/70">Lucro</span><b>{fmt(h.lucro)}</b></p>}
         </div>
       )}
     </div>
@@ -155,16 +157,18 @@ export function Donut({ slices, centerLabel, format = (v) => String(v), centerFo
 }
 
 /* ---------------- Barras horizontais (ranking) ---------------- */
-export function HBars({ rows, color, format = brl, empty }: { rows: { label: string; value: number; sub?: string }[]; color: string; format?: (v: number) => string; empty: string }) {
+export function HBars({ rows, color, format, empty }: { rows: { label: string; value: number; sub?: string }[]; color: string; format?: (v: number) => string; empty: string }) {
+  const fmtBrl = useBrl()
+  const fmtv = format ?? fmtBrl
   const max = Math.max(1, ...rows.map((r) => r.value))
   if (rows.length === 0) return <p className="py-6 text-center text-sm text-white/40">{empty}</p>
   return (
     <ul className="flex flex-col gap-3">
       {rows.map((r, i) => (
-        <li key={r.label + i} title={`${r.label}: ${format(r.value)}${r.sub ? ` · ${r.sub}` : ''}`}>
+        <li key={r.label + i} title={`${r.label}: ${fmtv(r.value)}${r.sub ? ` · ${r.sub}` : ''}`}>
           <div className="mb-1 flex items-baseline justify-between gap-3 text-sm">
             <span className="truncate text-white/80">{r.label}</span>
-            <span className="shrink-0 font-display text-white">{format(r.value)}</span>
+            <span className="shrink-0 font-display text-white">{fmtv(r.value)}</span>
           </div>
           <div className="h-2.5 overflow-hidden rounded-full bg-white/[.05]">
             <motion.div className="h-full rounded-full" style={{ background: `linear-gradient(90deg, ${color}66, ${color})`, boxShadow: `0 0 12px -2px ${color}` }}

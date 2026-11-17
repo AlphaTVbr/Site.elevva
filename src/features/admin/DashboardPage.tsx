@@ -3,12 +3,14 @@ import { motion } from 'framer-motion'
 import { AlertTriangle, Banknote, Gavel, PackageOpen, Receipt, ShoppingCart, TrendingUp, Users, Wallet } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api } from '../../lib/api'
-import { brl, ENTREGA_LABEL } from '../../lib/format'
+import { ENTREGA_LABEL } from '../../lib/format'
+import { BotaoSaldo, MASCARA, SaldoProvider, useSaldoOculto } from '../../lib/saldo'
 import { Spinner, cx } from '../../components/ui'
 import { PushCard } from './PushCard'
 import type { DashboardAcoes, DashboardService, DashboardStats, GoalProgress, Product, ProductReportRow, ReportSummary, SellerReportRow } from '../../lib/types'
 import { PeriodPicker, fmtDay, initialPeriod, type Period } from '../reports/parts'
-import { AreaChart, ChartCard, Donut, GoalRing, HBars, SERIES, Sparkline, short } from './dashCharts'
+import { AreaChart, ChartCard, Donut, GoalRing, HBars, SERIES, Sparkline, short as shortReais } from './dashCharts'
+import { brl as brlReal } from '../../lib/format'
 
 const PERIODO_META: Record<string, string> = { dia: 'Hoje', semana: 'Semana', mes: 'Mês' }
 const fmtMin = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h ${Math.round(m % 60)} min` : `${Math.round(m)} min`)
@@ -37,6 +39,10 @@ export function DashboardPage() {
   const [sellers, setSellers] = useState<SellerReportRow[]>([])
   const [svc, setSvc] = useState<DashboardService | null>(null)
   const [acoes, setAcoes] = useState<DashboardAcoes | null>(null)
+  const [oculto, alternarSaldo] = useSaldoOculto()
+  // todos os valores em reais desta tela passam por aqui: com o saldo oculto viram "R$ ••••"
+  const brl = (v: number | null | undefined) => (oculto ? MASCARA : brlReal(v))
+  const short = (v: number) => (oculto ? MASCARA : shortReais(v))
 
   const refresh = useCallback(() => {
     api.dashboard().then(setS).catch(() => {})
@@ -91,13 +97,17 @@ export function DashboardPage() {
   const maxStock = Math.max(1, ...activeProducts.map((p) => p.estoque))
 
   return (
+    <SaldoProvider value={oculto}>
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl">Dashboard</h1>
           <p className="text-xs text-white/45">Atualiza sozinho a cada pedido novo.</p>
         </div>
-        <PeriodPicker value={period} onChange={setPeriod} />
+        <div className="flex flex-wrap items-center gap-2">
+          <BotaoSaldo oculto={oculto} onClick={alternarSaldo} />
+          <PeriodPicker value={period} onChange={setPeriod} />
+        </div>
       </div>
       <PushCard compact />
 
@@ -289,6 +299,7 @@ export function DashboardPage() {
         <p className="mt-3 text-[11px] text-white/40">Estoque disponível (já descontadas as reservas de pedidos não pagos).</p>
       </ChartCard>
     </div>
+    </SaldoProvider>
   )
 }
 
