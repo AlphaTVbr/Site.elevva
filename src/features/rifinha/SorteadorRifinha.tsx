@@ -89,7 +89,7 @@ export function SorteadorRifinha({ dados, premios }: { dados: RifinhaNumero[]; p
       <h2 className="font-display text-xl font-bold text-gold">Sortear os prêmios</h2>
       <p className="mt-2 text-sm text-white/65" aria-live="polite">
         {elegiveis.length
-          ? `Concorrem ${elegiveis.length} ${elegiveis.length === 1 ? 'número' : 'números'}${incluirNaoPagos ? ' (pagos e reservados)' : ' pagos'}. Cada número vale uma chance.`
+          ? `Concorrem ${elegiveis.length} ${elegiveis.length === 1 ? 'número' : 'números'}${incluirNaoPagos ? ' (pagos e reservados)' : ' pagos'} ${qtd === 1 ? 'ao prêmio' : `aos ${qtd} prêmios`}. Cada número vale uma chance e ganha, no máximo, um prêmio.`
           : incluirNaoPagos ? 'Ainda não há números reservados.' : 'Marque pelo menos um número como pago para sortear.'}
       </p>
       <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm text-white/75">
