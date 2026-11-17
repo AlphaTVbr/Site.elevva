@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { Check, CheckCircle2, ClipboardCopy, Heart, QrCode } from 'lucide-react'
+import { ArrowLeft, Check, CheckCircle2, ClipboardCopy, Heart, QrCode } from 'lucide-react'
 import { WhatsAppIcon } from '../../components/BrandIcons'
 import { brl, maskPhone } from '../../lib/format'
-import { Button } from '../../components/ui'
+import { Button, cx } from '../../components/ui'
 import { RIFINHA, pad2 } from './config'
 import { pixPayload, rotuloTipo, type PixConfig } from './pix'
 
@@ -31,10 +31,27 @@ function Qr({ payload }: { payload: string }) {
 }
 
 /** Passo seguinte à reserva: pagar o Pix com o valor já preenchido e avisar no WhatsApp. */
-export function PagamentoPix({ numeros, nome, pix, zap, jaPaguei, onJaPaguei, onVoltar, onMais }: {
+/** Botão flutuante e colorido, sempre visível embaixo da tela: volta à escolha de números sem apagar a reserva nem o Pix. */
+function BotaoVoltar({ onClick, travado }: { onClick: () => void; travado: boolean }) {
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <button type="button" onClick={onClick} aria-label="Voltar para escolher mais números"
+        className={cx('btn-neon inline-flex h-12 items-center gap-2 rounded-full px-6 font-semibold text-white shadow-[0_10px_34px_-6px_rgba(155,48,255,.8)] transition active:scale-95',
+          travado ? 'pointer-events-none' : 'pointer-events-auto')}>
+        <ArrowLeft className="size-5" aria-hidden="true" /> Voltar
+      </button>
+    </div>
+  )
+}
+
+export function PagamentoPix({ numeros, nome, pix, zap, jaPaguei, onJaPaguei, onVerPix, onVoltar }: {
   numeros: number[]; nome: string; pix: PixConfig | null; zap: string | null
   /** A pessoa tocou em "Já paguei": mostra o agradecimento com o botão do comprovante */
-  jaPaguei: boolean; onJaPaguei: () => void; onVoltar: () => void; onMais: () => void
+  jaPaguei: boolean; onJaPaguei: () => void
+  /** "Ver o Pix de novo" (volta do agradecimento para o pagamento) */
+  onVerPix: () => void
+  /** Botão flutuante "Voltar": sai desta tela e leva à escolha de números, mantendo a reserva */
+  onVoltar: () => void
 }) {
   const [copiado, setCopiado] = useState<'codigo' | 'chave' | null>(null)
   const [falhou, setFalhou] = useState(false)
@@ -64,7 +81,8 @@ export function PagamentoPix({ numeros, nome, pix, zap, jaPaguei, onJaPaguei, on
 
   if (pix && jaPaguei) {
     return (
-      <motion.section ref={topo} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} role="status" className={`glass relative mt-6 scroll-mt-4 rounded-3xl p-6 text-center ${travado ? 'pointer-events-none' : ''}`}>
+      <>
+      <motion.section ref={topo} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} role="status" className={`glass relative mt-6 mb-20 scroll-mt-4 rounded-3xl p-6 text-center ${travado ? 'pointer-events-none' : ''}`}>
         <span className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-[#f5cd6b]/70 to-transparent" />
         <div className="mx-auto grid size-16 place-items-center rounded-full bg-gradient-to-tr from-[#f5cd6b]/30 to-violet-500/30 ring-1 ring-[#f5cd6b]/50"><Heart className="size-8 text-[#ffd977]" aria-hidden="true" /></div>
         <h2 className="mt-4 font-display text-2xl font-bold text-gold">Obrigado, {nome.split(' ')[0]}!</h2>
@@ -85,15 +103,17 @@ export function PagamentoPix({ numeros, nome, pix, zap, jaPaguei, onJaPaguei, on
         )}
         {pix.contato_whatsapp && <p className="mt-2 text-xs text-white/60">O comprovante vai para {quem || 'o nosso atendimento'}, {maskPhone(pix.contato_whatsapp.replace(/^55/, ''))}.</p>}
         <div className="mt-5 flex flex-col gap-2">
-          <Button variant="ghost" onClick={trocar(onVoltar)}>Ver o Pix de novo</Button>
-          <Button variant="ghost" onClick={onMais}>Reservar mais números</Button>
+          <Button variant="ghost" onClick={trocar(onVerPix)}>Ver o Pix de novo</Button>
         </div>
       </motion.section>
+      <BotaoVoltar onClick={trocar(onVoltar)} travado={travado} />
+      </>
     )
   }
 
   return (
-    <motion.section ref={topo} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} role="status" className={`glass relative mt-6 scroll-mt-4 rounded-3xl p-6 text-center ${travado ? 'pointer-events-none' : ''}`}>
+    <>
+    <motion.section ref={topo} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} role="status" className={`glass relative mt-6 mb-20 scroll-mt-4 rounded-3xl p-6 text-center ${travado ? 'pointer-events-none' : ''}`}>
       <span className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-[#f5cd6b]/70 to-transparent" />
       <CheckCircle2 className="mx-auto size-12 text-emerald-300" aria-hidden="true" />
       <h2 className="mt-2 font-display text-2xl">Números reservados!</h2>
@@ -154,7 +174,8 @@ export function PagamentoPix({ numeros, nome, pix, zap, jaPaguei, onJaPaguei, on
         <p className="mt-2 text-xs text-white/55">O comprovante vai para {quem || 'o nosso atendimento'}, {maskPhone(pix.contato_whatsapp.replace(/^55/, ''))}.</p>
       )}
       <p className="mt-3 text-xs text-white/55">Seus números ficam reservados até confirmarmos o pagamento.</p>
-      <Button variant="ghost" className="mt-3 w-full" onClick={onMais}>Reservar mais números</Button>
     </motion.section>
+    <BotaoVoltar onClick={trocar(onVoltar)} travado={travado} />
+    </>
   )
 }
