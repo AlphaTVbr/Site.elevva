@@ -213,7 +213,7 @@ export function SuccessPage() {
         <Link to="/" className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl text-sm font-semibold ring-1 ring-white/15 transition hover:bg-white/5 active:scale-[.98]">
           <ShoppingBag className="size-4" /> Continuar comprando
         </Link>
-        <p className="text-center text-[11px] text-white/35">Guarde o número <b className="text-white/60">{codigo}</b> caso precise falar sobre este pedido.</p>
+        <p className="text-center text-[11px] text-white/60">Guarde o número <b className="text-white/90">{codigo}</b> caso precise falar sobre este pedido.</p>
       </motion.div>
     </div>
   )

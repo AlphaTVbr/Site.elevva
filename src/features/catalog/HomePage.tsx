@@ -121,7 +121,7 @@ export function HomePage() {
             </motion.section>
           )}
 
-          {ct.mostrar_role && <a href="#catalogo" className="mb-10 flex flex-col items-center gap-3 text-center text-[10px] uppercase tracking-[0.35em] text-white/45 transition hover:text-white/70">
+          {ct.mostrar_role && <a href="#catalogo" className="mb-10 flex flex-col items-center gap-3 text-center text-[10px] uppercase tracking-[0.35em] text-white/60 transition hover:text-white/80">
             {ct.role_texto}
             <motion.span animate={{ y: [0, 7, 0] }} transition={{ repeat: Infinity, duration: 1.8 }}
               className="grid size-11 place-items-center rounded-full ring-1 ring-cyan-400/40 shadow-[0_0_24px_-6px_rgba(233,185,73,.8)]">
