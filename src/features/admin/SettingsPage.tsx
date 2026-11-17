@@ -87,9 +87,9 @@ export function SettingsPage() {
                 </label>
                 {v ? (
                   <div className="flex items-center gap-2 text-sm">
-                    <Input type="time" className="!h-9 w-28" value={v.abre} onChange={(e) => setDia(d, { ...v, abre: e.target.value })} />
+                    <Input type="time" aria-label={`${label}: abre às`} className="!h-9 w-28" value={v.abre} onChange={(e) => setDia(d, { ...v, abre: e.target.value })} />
                     <span className="text-white/40">às</span>
-                    <Input type="time" className="!h-9 w-28" value={v.fecha} onChange={(e) => setDia(d, { ...v, fecha: e.target.value })} />
+                    <Input type="time" aria-label={`${label}: fecha às`} className="!h-9 w-28" value={v.fecha} onChange={(e) => setDia(d, { ...v, fecha: e.target.value })} />
                   </div>
                 ) : <span className="text-xs text-white/40">fechado</span>}
               </div>
@@ -99,7 +99,7 @@ export function SettingsPage() {
         <div className="mt-4">
           <p className="mb-2 flex items-center gap-1 text-sm font-medium"><CalendarX className="size-4" /> Feriados e dias fechados</p>
           <div className="flex flex-wrap gap-2">
-            <Input type="date" className="w-44" value={novoDia} onChange={(e) => setNovoDia(e.target.value)} />
+            <Input type="date" aria-label="Data do feriado ou dia fechado" className="w-44" value={novoDia} onChange={(e) => setNovoDia(e.target.value)} />
             <Input className="min-w-40 flex-1" placeholder="Descrição (ex.: Natal)" value={novoDesc} onChange={(e) => setNovoDesc(e.target.value)} />
             <Button variant="soft" onClick={addClosure}><Plus className="size-4" /> Adicionar</Button>
           </div>
@@ -123,7 +123,7 @@ export function SettingsPage() {
       </Section>
 
       <Section title="Mensagem do botão “Chamar no WhatsApp”" icon={<WhatsAppIcon className="size-4" />}>
-        <Textarea className="min-h-48 font-mono text-xs" value={s.mensagem_contato ?? DEFAULT_CONTACT_TEMPLATE} onChange={(e) => up('mensagem_contato', e.target.value)} />
+        <Textarea aria-label="Texto da mensagem do botão Chamar no WhatsApp" className="min-h-48 font-mono text-xs" value={s.mensagem_contato ?? DEFAULT_CONTACT_TEMPLATE} onChange={(e) => up('mensagem_contato', e.target.value)} />
         <div className="mt-2 flex flex-wrap gap-1.5">
           {CONTACT_VARS.map(([k, d]) => (
             <button key={k} type="button" title={d} onClick={() => up('mensagem_contato', (s.mensagem_contato ?? '') + k)}

@@ -113,7 +113,7 @@ export function PublicLayout() {
               <WhatsAppIcon className="size-4 text-[#25D366]" /> Dúvidas? Fale com a loja
             </a>
           )}
-          <p className="text-[11px] tracking-widest text-white/25">© {new Date().getFullYear()} {ct.rodape_nome}</p>
+          <p className="text-[11px] tracking-widest text-white/55">© {new Date().getFullYear()} {ct.rodape_nome}</p>
         </footer>
       ) : (
       <footer className={cx('relative mx-4 mt-4 pt-4 text-center sm:pb-14', showBar ? 'pb-28' : 'pb-8')} /* folgas menores: antes sobravam ~150px vazios depois do último produto */>
@@ -142,7 +142,7 @@ export function PublicLayout() {
             </a>
           )}
         </div>
-        <p className="mt-8 text-[11px] tracking-widest text-white/25">© {new Date().getFullYear()} {ct.rodape_nome}</p>
+        <p className="mt-8 text-[11px] tracking-widest text-white/55">© {new Date().getFullYear()} {ct.rodape_nome}</p>
       </footer>
       )}
 

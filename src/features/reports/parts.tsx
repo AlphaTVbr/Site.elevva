@@ -118,7 +118,7 @@ export interface Col<T> { label: string; cell: (r: T) => ReactNode; num?: boolea
 export function Table<T>({ cols, rows, empty = 'Sem dados no período', footer }: { cols: Col<T>[]; rows: T[]; empty?: string; footer?: ReactNode }) {
   if (!rows.length) return <p className="py-6 text-center text-sm text-white/40">{empty}</p>
   return (
-    <div className="-mx-4 overflow-x-auto px-4">
+    <div className="-mx-4 overflow-x-auto px-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f5cd6b]/70" tabIndex={0} role="region" aria-label="Tabela: use as setas para ver as demais colunas">
       <table className="w-full min-w-[480px] text-sm">
         <thead>
           <tr className="border-b border-white/10 text-[10px] uppercase tracking-widest text-white/45">

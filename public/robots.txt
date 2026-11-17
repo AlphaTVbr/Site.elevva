@@ -1,0 +1,7 @@
+# Elevva Pharma Shop
+# A loja e as dinâmicas públicas podem ser encontradas; áreas da equipe ficam fora dos buscadores.
+User-agent: *
+Disallow: /painel
+Disallow: /login
+Disallow: /sorteio-admin
+Disallow: /rifinha-admin
