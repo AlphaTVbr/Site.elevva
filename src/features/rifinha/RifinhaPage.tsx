@@ -8,6 +8,21 @@ import { PagamentoPix } from './PagamentoPix'
 import type { PixConfig } from './pix'
 import { PREMIOS_PADRAO, RIFINHA, pad2 } from './config'
 
+type Pronto = { numeros: number[]; nome: string; zap: string | null; pix: PixConfig | null }
+const CHAVE_PAGAMENTO = 'elevva-rifinha-pagamento'
+const VALIDADE_PAGAMENTO = 12 * 3600 * 1000
+/** A pessoa sai para o app do banco e o navegador do celular pode recarregar a página: a tela de pagamento volta sozinha. */
+function lerPagamento(): Pronto | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(CHAVE_PAGAMENTO) ?? 'null')
+    if (!v || Date.now() - v.quando > VALIDADE_PAGAMENTO || !Array.isArray(v.numeros) || !v.numeros.length) return null
+    return { numeros: v.numeros, nome: v.nome, zap: v.zap ?? null, pix: v.pix ?? null }
+  } catch { return null }
+}
+function guardarPagamento(p: Pronto | null) {
+  try { if (p) localStorage.setItem(CHAVE_PAGAMENTO, JSON.stringify({ ...p, quando: Date.now() })); else localStorage.removeItem(CHAVE_PAGAMENTO) } catch { /* noop */ }
+}
+
 const COR_MEDALHA = ['text-[#ffd977]', 'text-slate-200', 'text-amber-600', 'text-violet-300', 'text-violet-300']
 const lista = (ns: number[]) => ns.map(pad2).join(', ')
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
@@ -43,7 +58,7 @@ export function RifinhaPage() {
   const [tel, setTel] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
-  const [pronto, setPronto] = useState<{ numeros: number[]; nome: string; zap: string | null; pix: PixConfig | null } | null>(null)
+  const [pronto, setPronto] = useState<Pronto | null>(lerPagamento)
   const trava = useRef(false)
 
   const atualizar = useCallback(async () => {
@@ -52,6 +67,15 @@ export function RifinhaPage() {
       setOcupados(o)
       setEscolhidos((e) => e.filter((n) => !o.includes(n))) // número que alguém levou sai da seleção
       setCarregou(true); setSemConexao(false)
+      // números que a equipe liberou depois saem da tela de pagamento guardada
+      setPronto((pr) => {
+        if (!pr) return pr
+        const ainda = pr.numeros.filter((n) => o.includes(n))
+        if (ainda.length === pr.numeros.length) return pr
+        const novo = ainda.length ? { ...pr, numeros: ainda } : null
+        guardarPagamento(novo)
+        return novo
+      })
     } catch { setSemConexao(true) } // mantém o que já está na tela, mas avisa
   }, [])
   useEffect(() => { api.rifinha.premios().then((p) => { if (p?.length) setPremios(p) }).catch(() => { /* mantém os padrão */ }) }, [])
@@ -85,9 +109,11 @@ export function RifinhaPage() {
     try {
       const r = await api.rifinha.reservar(escolhidos, nm, brPhone(tel))
       if (r.ok) {
+        // o WhatsApp da loja só é buscado se não houver um contato definido para o comprovante
         let zap: string | null = null
-        try { zap = waPhone((await api.getSettings()).whatsapp_loja) || null } catch { /* sem botão de WhatsApp */ }
-        setPronto({ numeros: r.numeros, nome: nm, zap, pix: r.pix })
+        if (!r.pix?.contato_whatsapp) { try { zap = waPhone((await api.getSettings()).whatsapp_loja) || null } catch { /* sem botão de WhatsApp */ } }
+        const novo = { numeros: r.numeros, nome: nm, zap, pix: r.pix }
+        guardarPagamento(novo); setPronto(novo)
         setEscolhidos([])
       } else {
         setErro(mensagemErro(r))
@@ -126,7 +152,7 @@ export function RifinhaPage() {
       </section>
 
       {pronto ? (
-        <PagamentoPix numeros={pronto.numeros} nome={pronto.nome} pix={pronto.pix} zap={pronto.zap} onMais={() => setPronto(null)} />
+        <PagamentoPix numeros={pronto.numeros} nome={pronto.nome} pix={pronto.pix} zap={pronto.zap} onMais={() => { guardarPagamento(null); setPronto(null) }} />
       ) : (
         <>
           <section aria-label="Números" className="mt-6">
