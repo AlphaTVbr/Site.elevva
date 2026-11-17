@@ -3,7 +3,7 @@ export const RIFINHA = {
   total: 40,
   preco: 20,
   maxPorPessoa: 10,
-  frete: 'Frete por conta do comprador.',
+  frete: 'Frete por conta do ganhador.',
 } as const
 
 export const pad2 = (n: number) => String(n).padStart(2, '0')
