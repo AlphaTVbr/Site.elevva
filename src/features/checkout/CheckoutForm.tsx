@@ -568,7 +568,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
             <MotoIcon className="size-8 shrink-0 text-emerald-300" />
             <div>
               <p className="font-semibold text-emerald-100">Motoboy disponível na sua região</p>
-              <p className="text-xs text-emerald-100/60">O valor da entrega é combinado no WhatsApp e pago direto ao entregador.</p>
+              <p className="text-xs text-emerald-100/60">O valor da entrega é combinado no WhatsApp.</p>
             </div>
           </motion.div>
         )}
