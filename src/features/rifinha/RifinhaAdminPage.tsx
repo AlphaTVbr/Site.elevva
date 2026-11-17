@@ -10,6 +10,7 @@ import { Button, Card, Input, Select, Sheet, Spinner, cx, toast } from '../../co
 import { usePagina } from '../sorteio/usePagina'
 import { MAX_PREMIOS, MEDALHAS, PREMIOS_PADRAO, RIFINHA, pad2 } from './config'
 import { modeloGrupo } from './modelo'
+import { SorteadorRifinha } from './SorteadorRifinha'
 import { TIPOS_PIX, chaveValida, normalizarChave, pixPayload, rotuloTipo, type PixConfig } from './pix'
 
 /** "há 5 min", "há 3 h", "há 2 d" */
@@ -232,6 +233,8 @@ export function RifinhaAdminPage() {
           ))}
         </ol>
       </section>
+
+      {dados && reservados > 0 && <SorteadorRifinha dados={dados} premios={premiosAtuais} />}
 
       {erro && <p role="alert" className="mt-4 rounded-xl bg-rose-500/15 px-3 py-2 text-sm text-rose-100 ring-1 ring-rose-400/40">{erro}</p>}
 
