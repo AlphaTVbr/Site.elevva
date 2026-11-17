@@ -16,3 +16,16 @@ export function modeloGrupo(lista: RifinhaNumero[], premios: string[]): string {
     `📦 ${RIFINHA.frete}`,
   ].join('\n').replace(/ /g, ' ')
 }
+
+/** Resultado do sorteio, pronto para colar no grupo (só nomes e números, sem telefones). */
+export function resultadoGrupo(resultado: (RifinhaNumero | null)[], premios: string[]): string {
+  return [
+    'ELEVVA PHARMA SHOP', '',
+    '🏆 RESULTADO DA RIFINHA 🏆', '',
+    ...premios.flatMap((texto, i) => {
+      const g = resultado[i]
+      return [`${MEDALHAS[i] ?? '🏅'} ${i + 1}º PRÊMIO: ${texto}`, g ? `🎟️ Número ${pad2(g.numero)} - ${g.nome}` : 'Sem ganhador', '']
+    }),
+    'Parabéns aos ganhadores e obrigado a todos por participar! 💜',
+  ].join('\n')
+}

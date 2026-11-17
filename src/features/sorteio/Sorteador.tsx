@@ -5,26 +5,8 @@ import { WhatsAppIcon } from '../../components/BrandIcons'
 import { maskPhone, waPhone } from '../../lib/format'
 import type { SorteioParticipante } from '../../lib/api/sorteio'
 import { Button } from '../../components/ui'
+import { aleatorio, reduzMovimento, sortear } from './aleatorio'
 
-/** Número inteiro em [0, max) sem viés, usando o gerador seguro do navegador. */
-function aleatorio(max: number) {
-  const buf = new Uint32Array(1)
-  const limite = Math.floor(0x100000000 / max) * max
-  do { crypto.getRandomValues(buf) } while (buf[0] >= limite)
-  return buf[0] % max
-}
-
-/** Sorteia n pessoas diferentes (embaralhamento de Fisher-Yates). */
-function sortear<T>(lista: T[], n: number): T[] {
-  const a = [...lista]
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = aleatorio(i + 1);
-    [a[i], a[j]] = [a[j], a[i]]
-  }
-  return a.slice(0, n)
-}
-
-const reduzMovimento = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const msgZap = (nome: string) =>
   `Parabéns, ${nome.split(' ')[0]}! Você foi sorteado(a) na Lista Misteriosa da Elevva Pharma Shop. Obrigado por estar com a gente!`
 
