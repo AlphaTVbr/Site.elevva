@@ -73,7 +73,7 @@ export function makeRifinhaApi(sb: SupabaseClient, friendly: (m: string) => stri
       return (data as PixConfig | null) ?? null
     },
     async configSalvar(c) {
-      const { error } = await sb.rpc('rifinha_config_salvar', { p_tipo: c.tipo, p_chave: c.chave, p_recebedor: c.recebedor, p_cidade: c.cidade, p_banco: c.banco ?? null })
+      const { error } = await sb.rpc('rifinha_config_salvar', { p_tipo: c.tipo, p_chave: c.chave, p_recebedor: c.recebedor, p_cidade: c.cidade, p_banco: c.banco ?? null, p_contato_nome: c.contato_nome === undefined ? null : (c.contato_nome ?? ''), p_contato_whatsapp: c.contato_whatsapp === undefined ? null : (c.contato_whatsapp ?? '') })
       if (error) throw falha(error)
     },
     async premios() {
@@ -104,12 +104,14 @@ export function makeRifinhaDemo(): RifinhaApi {
       const nums = [...new Set(numeros)].sort((a, b) => a - b)
       if (!nums.length || nums.length > 10 || nums[0] < 1 || nums[nums.length - 1] > 40) return { ok: false, erro: 'numero_invalido' }
       const lista = ler()
+      // reservar de novo números que já são deste telefone vale como sucesso (internet caiu e a pessoa tocou de novo)
+      const novos = nums.filter((x) => !lista.some((p) => p.numero === x && p.telefone === tel))
       const ja = lista.filter((p) => p.telefone === tel).length
-      if (ja + nums.length > 10) return { ok: false, erro: 'limite_por_telefone', restantes: Math.max(10 - ja, 0) }
-      const ocup = nums.filter((x) => lista.some((p) => p.numero === x))
+      if (ja + novos.length > 10) return { ok: false, erro: 'limite_por_telefone', restantes: Math.max(10 - ja, 0) }
+      const ocup = novos.filter((x) => lista.some((p) => p.numero === x))
       if (ocup.length) return { ok: false, erro: 'numero_ocupado', ocupados: ocup }
       const agora = new Date().toISOString()
-      gravar([...lista, ...nums.map((x) => ({ numero: x, nome: n, telefone: tel, pago: false, created_at: agora }))])
+      gravar([...lista, ...novos.map((x) => ({ numero: x, nome: n, telefone: tel, pago: false, created_at: agora }))])
       return { ok: true, numeros: nums, pix: lerConfig() }
     },
     async listar() { return ler().sort((a, b) => a.numero - b.numero) },
@@ -117,7 +119,11 @@ export function makeRifinhaDemo(): RifinhaApi {
     async liberar(numero) { gravar(ler().filter((p) => p.numero !== numero)) },
     async limpar() { const n = ler().length; gravar([]); return n },
     async configObter() { return lerConfig() },
-    async configSalvar(c) { try { localStorage.setItem(KEY + '-pix', JSON.stringify(c)) } catch { /* noop */ } },
+    async configSalvar(c) {
+      const atual = lerConfig()   // sem informar o contato (undefined), mantém o atual, como no banco
+      const novo = { ...c, contato_nome: c.contato_nome === undefined ? atual?.contato_nome ?? null : c.contato_nome, contato_whatsapp: c.contato_whatsapp === undefined ? atual?.contato_whatsapp ?? null : c.contato_whatsapp }
+      try { localStorage.setItem(KEY + '-pix', JSON.stringify(novo)) } catch { /* noop */ }
+    },
     async premios() { try { return JSON.parse(localStorage.getItem(KEY + '-premios') ?? 'null') } catch { return null } },
     async premiosSalvar(premios) { try { localStorage.setItem(KEY + '-premios', JSON.stringify(premios.map((t) => t.trim()))) } catch { /* noop */ } },
   }

@@ -20,11 +20,13 @@ async function copiar(texto: string) {
 /** QR Code só é carregado se a pessoa abrir (a maioria paga com o copia e cola, no próprio celular). */
 function Qr({ payload }: { payload: string }) {
   const [img, setImg] = useState<string | null>(null)
+  const [falhou, setFalhou] = useState(false)
   useEffect(() => {
     let vivo = true
-    import('qrcode').then((m) => m.toDataURL(payload, { margin: 1, width: 240 })).then((u) => { if (vivo) setImg(u) }).catch(() => {})
+    import('qrcode').then((m) => m.toDataURL(payload, { margin: 1, width: 240 })).then((u) => { if (vivo) setImg(u) }).catch(() => { if (vivo) setFalhou(true) })
     return () => { vivo = false }
   }, [payload])
+  if (falhou) return <p role="alert" className="rounded-xl bg-amber-500/15 px-3 py-2 text-sm text-amber-100 ring-1 ring-amber-400/40">Não foi possível gerar o QR Code agora. Use o botão "Copiar código Pix" acima.</p>
   return img ? <img src={img} alt="QR Code do Pix" width={240} height={240} className="mx-auto rounded-xl bg-white p-1" /> : <div className="mx-auto size-60 animate-pulse rounded-xl bg-white/10" />
 }
 
@@ -34,6 +36,7 @@ export function PagamentoPix({ numeros, nome, pix, zap, onMais }: {
 }) {
   const [copiado, setCopiado] = useState<'codigo' | 'chave' | null>(null)
   const [falhou, setFalhou] = useState(false)
+  const [qrAberto, setQrAberto] = useState(false)   // o QR (biblioteca de 70 KB) só é montado e baixado se a pessoa abrir
   const topo = useRef<HTMLElement>(null)
   // o pagamento é o passo importante: leva a pessoa até ele (sem animação para quem prefere menos movimento)
   useEffect(() => { topo.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }, [])
@@ -45,7 +48,10 @@ export function PagamentoPix({ numeros, nome, pix, zap, onMais }: {
   async function copia(texto: string, qual: 'codigo' | 'chave') {
     try { await copiar(texto); setFalhou(false); setCopiado(qual); setTimeout(() => setCopiado(null), 2500) } catch { setFalhou(true) }
   }
-  const msgZap = `Olá! Paguei a Rifinha: números ${lista} (${brl(total)}). Meu nome é ${nome}. Segue o comprovante.`
+  // o comprovante vai para o contato definido pelo ADM; sem contato, para o WhatsApp da loja
+  const destino = pix?.contato_whatsapp || zap
+  const quem = pix?.contato_nome?.trim() || ''
+  const msgZap = `Olá${quem ? `, ${quem}` : ''}! Paguei a Rifinha: números ${lista} (${brl(total)}). Meu nome é ${nome}. Segue o comprovante.`
 
   return (
     <motion.section ref={topo} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} role="status" className="glass relative mt-6 scroll-mt-4 rounded-3xl p-6 text-center">
@@ -82,26 +88,29 @@ export function PagamentoPix({ numeros, nome, pix, zap, onMais }: {
             <div className="mt-1 text-xs text-white/55">Em nome de <strong className="text-white/80">{pix.recebedor}</strong>{pix.banco ? `, ${pix.banco}` : ''}</div>
           </div>
 
-          <details className="mt-3 text-left">
+          <details className="mt-3 text-left" onToggle={(e) => setQrAberto((e.currentTarget as HTMLDetailsElement).open)}>
             <summary className="flex cursor-pointer list-none items-center justify-center gap-2 rounded-xl py-2 text-sm text-white/65 hover:text-white">
               <QrCode className="size-4" aria-hidden="true" /> Prefere ler o QR Code?
             </summary>
-            <div className="mt-2"><Qr payload={payload} /></div>
+            {qrAberto && <div className="mt-2"><Qr payload={payload} /></div>}
           </details>
         </>
       ) : (
         <p className="mt-3 text-sm text-white/65">Para confirmar seus números, finalize o pagamento com a gente pelo WhatsApp.</p>
       )}
 
-      {zap && (
-        <a href={`https://wa.me/${zap}?text=${encodeURIComponent(pix ? msgZap : `Olá! Reservei na Rifinha os números ${lista} (${brl(total)}). Meu nome é ${nome}.`)}`}
+      {destino && (
+        <a href={`https://wa.me/${destino}?text=${encodeURIComponent(pix ? msgZap : `Olá! Reservei na Rifinha os números ${lista} (${brl(total)}). Meu nome é ${nome}.`)}`}
           target="_blank" rel="noreferrer"
           className={pix ? 'mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-500/20 font-semibold text-emerald-100 ring-1 ring-emerald-400/50 transition hover:bg-emerald-500/30'
                          : 'btn-neon mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl font-semibold text-white'}>
           <WhatsAppIcon className="size-5" /> {pix ? 'Já paguei, enviar comprovante' : 'Falar no WhatsApp'}
         </a>
       )}
-      <p className="mt-3 text-xs text-white/45">Seus números ficam reservados até confirmarmos o pagamento.</p>
+      {pix?.contato_whatsapp && (
+        <p className="mt-2 text-xs text-white/55">O comprovante vai para {quem || 'o nosso atendimento'}, {maskPhone(pix.contato_whatsapp.replace(/^55/, ''))}.</p>
+      )}
+      <p className="mt-3 text-xs text-white/55">Seus números ficam reservados até confirmarmos o pagamento.</p>
       <Button variant="ghost" className="mt-3 w-full" onClick={onMais}>Reservar mais números</Button>
     </motion.section>
   )

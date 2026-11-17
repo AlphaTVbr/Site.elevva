@@ -1,5 +1,9 @@
 /** Pix "copia e cola" (BR Code estático, padrão do Banco Central) com valor já preenchido. */
-export interface PixConfig { tipo: string; chave: string; recebedor: string; cidade: string; banco?: string | null }
+export interface PixConfig {
+  tipo: string; chave: string; recebedor: string; cidade: string; banco?: string | null
+  /** Quem recebe o comprovante: WhatsApp com 55 (ex.: 5511959138332) e nome para exibir */
+  contato_nome?: string | null; contato_whatsapp?: string | null
+}
 
 const campo = (id: string, valor: string) => `${id}${String(valor.length).padStart(2, '0')}${valor}`
 

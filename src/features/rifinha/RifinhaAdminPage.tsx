@@ -4,7 +4,7 @@ import { Check, CheckCheck, CheckCircle2, ClipboardCopy, KeyRound, Pencil, Plus,
 import { api } from '../../lib/api'
 import { WhatsAppIcon } from '../../components/BrandIcons'
 import { useSession } from '../../lib/store'
-import { brl, dateTime, maskPhone, waPhone } from '../../lib/format'
+import { brl, brPhone, dateTime, maskPhone, phoneOk, waPhone } from '../../lib/format'
 import type { RifinhaNumero } from '../../lib/api/rifinha'
 import { Button, Card, Input, Select, Sheet, Spinner, cx, toast } from '../../components/ui'
 import { usePagina } from '../sorteio/usePagina'
@@ -50,6 +50,8 @@ export function RifinhaAdminPage() {
   const [fRecebedor, setFRecebedor] = useState('')
   const [fCidade, setFCidade] = useState('BRASIL')
   const [fBanco, setFBanco] = useState('')
+  const [fContatoNome, setFContatoNome] = useState('')
+  const [fContatoZap, setFContatoZap] = useState('')
   const [fErro, setFErro] = useState<string | null>(null)
   const [premios, setPremios] = useState<string[] | null>(null)      // null = ainda não editados (valem os padrão)
   const [premiosAberto, setPremiosAberto] = useState(false)
@@ -59,7 +61,13 @@ export function RifinhaAdminPage() {
 
   const carregar = useCallback(async () => {
     setBusy(true); setErro(null)
-    try { const [l, c, pr] = await Promise.all([api.rifinha.listar(), api.rifinha.configObter(), api.rifinha.premios()]); setDados(l); setPix(c); setPremios(pr) }
+    try {
+      const [l, c, pr] = await Promise.allSettled([api.rifinha.listar(), api.rifinha.configObter(), api.rifinha.premios()])
+      if (l.status === 'rejected') throw l.reason            // sem a lista não há o que mostrar
+      setDados(l.value)
+      if (c.status === 'fulfilled') setPix(c.value)          // Pix e prêmios são opcionais: se falharem, o resto continua
+      if (pr.status === 'fulfilled') setPremios(pr.value)
+    }
     catch (e) { setErro(e instanceof Error ? e.message : String(e)) }
     finally { setBusy(false) }
   }, [])
@@ -114,16 +122,17 @@ export function RifinhaAdminPage() {
   }
   function abrirPix() {
     setFTipo(pix?.tipo ?? 'telefone'); setFChave(pix ? (pix.tipo === 'telefone' ? maskPhone(pix.chave.replace(/^\+55/, '')) : pix.chave) : '')
-    setFRecebedor(pix?.recebedor ?? ''); setFCidade(pix?.cidade ?? 'BRASIL'); setFBanco(pix?.banco ?? ''); setFErro(null); setPixAberto(true)
+    setFRecebedor(pix?.recebedor ?? ''); setFCidade(pix?.cidade ?? 'BRASIL'); setFBanco(pix?.banco ?? ''); setFContatoNome(pix?.contato_nome ?? ''); setFContatoZap(pix?.contato_whatsapp ? maskPhone(pix.contato_whatsapp.replace(/^55/, '')) : ''); setFErro(null); setPixAberto(true)
   }
   async function salvarPix() {
     const chave = normalizarChave(fTipo, fChave)
     if (!chaveValida(fTipo, chave)) return setFErro(`Chave inválida para o tipo "${rotuloTipo(fTipo)}". Confira e tente de novo.`)
     if (fRecebedor.trim().length < 2) return setFErro('Informe o nome de quem recebe.')
     if (!fCidade.trim()) return setFErro('Informe a cidade (pode ser BRASIL).')
+    if (fContatoZap.trim() && !phoneOk(fContatoZap)) return setFErro('WhatsApp do comprovante inválido. Use DDD + número, ex.: (11) 95913-8332.')
     setAgindo(true); setFErro(null)
     try {
-      await api.rifinha.configSalvar({ tipo: fTipo, chave, recebedor: fRecebedor.trim().toUpperCase().slice(0, 25), cidade: fCidade.trim().toUpperCase().slice(0, 15), banco: fBanco.trim() || null })
+      await api.rifinha.configSalvar({ tipo: fTipo, chave, recebedor: fRecebedor.trim().toUpperCase().slice(0, 25), cidade: fCidade.trim().toUpperCase().slice(0, 15), banco: fBanco.trim() || null, contato_nome: fContatoNome.trim() || null, contato_whatsapp: fContatoZap.trim() ? '55' + brPhone(fContatoZap) : null })
       toast.ok('Pix salvo'); setPixAberto(false); await carregar()
     } catch (e) { setFErro(e instanceof Error ? e.message : String(e)) } finally { setAgindo(false) }
   }
@@ -139,7 +148,9 @@ export function RifinhaAdminPage() {
     const nums = dela.map((x) => pad2(x.numero)).join(', ')
     const linhas = [`Olá, ${p.nome.split(' ')[0]}! Seus números da Rifinha (${nums}) estão reservados: ${brl(total)}.`]
     if (pix) linhas.push('', `Pix (${rotuloTipo(pix.tipo).toLowerCase()}): ${pix.chave}`, `Em nome de ${pix.recebedor}${pix.banco ? `, ${pix.banco}` : ''}`, '', 'Pix copia e cola (valor já preenchido):', pixPayload(pix, total))
-    linhas.push('', 'Assim que pagar, me envia o comprovante por aqui, combinado?')
+    linhas.push('', pix?.contato_whatsapp
+      ? `Assim que pagar, envie o comprovante para ${pix.contato_nome || 'nosso atendimento'}: https://wa.me/${pix.contato_whatsapp}`
+      : 'Assim que pagar, me envia o comprovante por aqui, combinado?')
     return `https://wa.me/${waPhone(p.telefone)}?text=${encodeURIComponent(linhas.join('\n').replace(/\u00a0/g, ' '))}`
   }
   async function pagarTodos(p: RifinhaNumero) {
@@ -194,6 +205,7 @@ export function RifinhaAdminPage() {
                 <div className="flex items-center gap-2 text-sm font-medium"><KeyRound className="size-4 text-[#ffd977]" aria-hidden="true" /> Pix configurado</div>
                 <div className="mt-0.5 text-sm tabular-nums text-white/70">{rotuloTipo(pix.tipo)}: {pix.tipo === 'telefone' ? maskPhone(pix.chave.replace(/^\+55/, '')) : pix.chave}</div>
                 <div className="text-xs text-white/50">{pix.recebedor}{pix.banco ? `, ${pix.banco}` : ''}</div>
+                <div className="text-xs text-white/50">{pix.contato_whatsapp ? `Comprovante para ${pix.contato_nome || 'o contato'}, ${maskPhone(pix.contato_whatsapp.replace(/^55/, ''))}` : 'Comprovante: vai para o WhatsApp da loja'}</div>
               </div>
               <div className="flex gap-2">
                 <Button variant="ghost" size="sm" onClick={copiarPixTeste}><ClipboardCopy className="size-4" /> Pix de teste</Button>
@@ -334,6 +346,17 @@ export function RifinhaAdminPage() {
               <Input value={fBanco} onChange={(e) => setFBanco(e.target.value)} disabled={agindo} maxLength={40} placeholder="Mercado Pago" />
             </label>
           </div>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="mb-2 block text-sm font-medium text-white/75">Quem recebe o comprovante</span>
+              <Input value={fContatoNome} onChange={(e) => setFContatoNome(e.target.value)} disabled={agindo} maxLength={40} placeholder="Eduardo" />
+            </label>
+            <label className="block">
+              <span className="mb-2 block text-sm font-medium text-white/75">WhatsApp dele(a)</span>
+              <Input value={fContatoZap} onChange={(e) => setFContatoZap(maskPhone(e.target.value))} type="tel" inputMode="tel" disabled={agindo} placeholder="(11) 90000-0000" />
+            </label>
+          </div>
+          <p className="-mt-2 text-xs text-white/45">Deixe o WhatsApp em branco para os comprovantes irem ao WhatsApp da loja.</p>
           {fErro && <p role="alert" className="rounded-xl bg-rose-500/15 px-3 py-2 text-sm text-rose-100 ring-1 ring-rose-400/40">{fErro}</p>}
           <div className="flex gap-2">
             <Button variant="ghost" className="flex-1" onClick={() => setPixAberto(false)} disabled={agindo}>Cancelar</Button>
