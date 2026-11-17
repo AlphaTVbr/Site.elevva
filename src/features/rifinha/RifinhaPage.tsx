@@ -8,7 +8,7 @@ import { PagamentoPix } from './PagamentoPix'
 import type { PixConfig } from './pix'
 import { PREMIOS_PADRAO, RIFINHA, pad2 } from './config'
 
-type Pronto = { numeros: number[]; nome: string; zap: string | null; pix: PixConfig | null; jaPaguei?: boolean; telefone?: string }
+type Pronto = { numeros: number[]; nome: string; zap: string | null; pix: PixConfig | null; jaPaguei?: boolean; telefone?: string; inicio: number }
 const CHAVE_PAGAMENTO = 'elevva-rifinha-pagamento'
 const VALIDADE_PAGAMENTO = 12 * 3600 * 1000
 /** A pessoa sai para o app do banco e o navegador do celular pode recarregar a página: a tela de pagamento volta sozinha. */
@@ -16,7 +16,7 @@ function lerPagamento(): Pronto | null {
   try {
     const v = JSON.parse(localStorage.getItem(CHAVE_PAGAMENTO) ?? 'null')
     if (!v || Date.now() - v.quando > VALIDADE_PAGAMENTO || !Array.isArray(v.numeros) || !v.numeros.length) return null
-    return { numeros: v.numeros, nome: v.nome, zap: v.zap ?? null, pix: v.pix ?? null, jaPaguei: !!v.jaPaguei, telefone: v.telefone }
+    return { numeros: v.numeros, nome: v.nome, zap: v.zap ?? null, pix: v.pix ?? null, jaPaguei: !!v.jaPaguei, telefone: v.telefone, inicio: typeof v.inicio === 'number' ? v.inicio : v.quando }
   } catch { return null }
 }
 function guardarPagamento(p: Pronto | null) {
@@ -117,7 +117,7 @@ export function RifinhaPage() {
         const tel11 = brPhone(tel)
         const junta = !!pronto && pronto.telefone === tel11
         const numeros = junta ? [...new Set([...pronto!.numeros, ...r.numeros])].sort((a, b) => a - b) : r.numeros
-        const novo = { numeros, nome: nm, zap, pix: r.pix, telefone: tel11 }
+        const novo = { numeros, nome: nm, zap, pix: r.pix, telefone: tel11, inicio: Date.now() }
         guardarPagamento(novo); setPronto(novo); setVerPagamento(true)
         setEscolhidos([])
       } else {
@@ -157,7 +157,7 @@ export function RifinhaPage() {
       </section>
 
       {pronto && verPagamento ? (
-        <PagamentoPix numeros={pronto.numeros} nome={pronto.nome} pix={pronto.pix} zap={pronto.zap} jaPaguei={!!pronto.jaPaguei}
+        <PagamentoPix numeros={pronto.numeros} nome={pronto.nome} pix={pronto.pix} zap={pronto.zap} inicio={pronto.inicio} jaPaguei={!!pronto.jaPaguei}
           onJaPaguei={() => { const novo = { ...pronto, jaPaguei: true }; guardarPagamento(novo); setPronto(novo) }}
           onVerPix={() => { const novo = { ...pronto, jaPaguei: false }; guardarPagamento(novo); setPronto(novo) }}
           onVoltar={() => setVerPagamento(false)} />
