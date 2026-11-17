@@ -43,6 +43,8 @@ export function PagamentoPix({ numeros, nome, pix, zap, jaPaguei, onJaPaguei, on
   // toque duplo no celular: o 2º toque cairia no botão que acabou de aparecer no mesmo lugar. Ignora toques por 0,5 s após cada troca de tela.
   const [travado, setTravado] = useState(true)
   useEffect(() => { setTravado(true); const t = setTimeout(() => setTravado(false), 500); return () => clearTimeout(t) }, [jaPaguei])
+  // a trava liga NO MESMO instante do toque (e não só depois que a tela troca), para não sobrar janela entre os dois toques
+  const trocar = (acao: () => void) => () => { setTravado(true); acao() }
   // o pagamento é o passo importante: leva a pessoa até ele (sem animação para quem prefere menos movimento)
   useEffect(() => { topo.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }, [jaPaguei])
   const total = numeros.length * RIFINHA.preco
@@ -83,7 +85,7 @@ export function PagamentoPix({ numeros, nome, pix, zap, jaPaguei, onJaPaguei, on
         )}
         {pix.contato_whatsapp && <p className="mt-2 text-xs text-white/60">O comprovante vai para {quem || 'o nosso atendimento'}, {maskPhone(pix.contato_whatsapp.replace(/^55/, ''))}.</p>}
         <div className="mt-5 flex flex-col gap-2">
-          <Button variant="ghost" onClick={onVoltar}>Ver o Pix de novo</Button>
+          <Button variant="ghost" onClick={trocar(onVoltar)}>Ver o Pix de novo</Button>
           <Button variant="ghost" onClick={onMais}>Reservar mais números</Button>
         </div>
       </motion.section>
@@ -137,7 +139,7 @@ export function PagamentoPix({ numeros, nome, pix, zap, jaPaguei, onJaPaguei, on
       )}
 
       {pix ? (
-        <button type="button" onClick={onJaPaguei}
+        <button type="button" onClick={trocar(onJaPaguei)}
           className="mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-500/20 font-semibold text-emerald-100 ring-1 ring-emerald-400/50 transition hover:bg-emerald-500/30">
           <Check className="size-5" /> Já paguei
         </button>
