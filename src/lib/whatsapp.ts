@@ -17,7 +17,7 @@ export function contactMessage(template: string | undefined, o: Order, atendente
   const produtos = o.total - (o.entrega === 'sedex' ? o.frete_sedex_valor ?? 0 : 0)
   const frete = o.entrega === 'sedex'
     ? `${o.frete_sedex_servico ?? 'Sedex'} ${brl(o.frete_sedex_valor)}${o.frete_sedex_prazo_dias ? ` (até ${o.frete_sedex_prazo_dias} dias úteis)` : ''}`
-    : o.entrega === 'motoboy' ? 'Motoboy (valor a combinar, pago direto ao entregador)' : 'a definir nesta conversa'
+    : o.entrega === 'motoboy' ? 'Motoboy : 'a definir nesta conversa'
   const vars: Record<string, string> = {
     '{nome}': o.cliente_nome,
     '{primeiro_nome}': o.cliente_nome.split(' ')[0],
