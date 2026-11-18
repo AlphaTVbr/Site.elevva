@@ -7,8 +7,9 @@ import { usePagina } from '../sorteio/usePagina'
 import { PagamentoPix } from './PagamentoPix'
 import type { PixConfig } from './pix'
 import { PREMIOS_PADRAO, RIFINHA, pad2 } from './config'
+import { RESERVA_SEGUNDOS } from '../../lib/api/rifinha'
 
-type Pronto = { numeros: number[]; nome: string; zap: string | null; pix: PixConfig | null; jaPaguei?: boolean; telefone?: string; inicio: number }
+type Pronto = { numeros: number[]; nome: string; zap: string | null; pix: PixConfig | null; jaPaguei?: boolean; telefone?: string; /** quando a reserva vence (ms) */ expiraEm: number; /** venceu sem pagamento: os números voltaram para a lista */ expirou?: boolean; /** a equipe confirmou o pagamento de todos os números */ confirmado?: boolean }
 const CHAVE_PAGAMENTO = 'elevva-rifinha-pagamento'
 const VALIDADE_PAGAMENTO = 12 * 3600 * 1000
 /** A pessoa sai para o app do banco e o navegador do celular pode recarregar a página: a tela de pagamento volta sozinha. */
@@ -16,7 +17,7 @@ function lerPagamento(): Pronto | null {
   try {
     const v = JSON.parse(localStorage.getItem(CHAVE_PAGAMENTO) ?? 'null')
     if (!v || Date.now() - v.quando > VALIDADE_PAGAMENTO || !Array.isArray(v.numeros) || !v.numeros.length) return null
-    return { numeros: v.numeros, nome: v.nome, zap: v.zap ?? null, pix: v.pix ?? null, jaPaguei: !!v.jaPaguei, telefone: v.telefone, inicio: typeof v.inicio === 'number' ? v.inicio : v.quando }
+    return { numeros: v.numeros, nome: v.nome, zap: v.zap ?? null, pix: v.pix ?? null, jaPaguei: !!v.jaPaguei, telefone: v.telefone, expiraEm: typeof v.expiraEm === 'number' ? v.expiraEm : (typeof v.inicio === 'number' ? v.inicio : v.quando) + RESERVA_SEGUNDOS * 1000, expirou: !!v.expirou, confirmado: !!v.confirmado }
   } catch { return null }
 }
 function guardarPagamento(p: Pronto | null) {
@@ -72,15 +73,52 @@ export function RifinhaPage() {
       setCarregou(true); setSemConexao(false)
       // números que a equipe liberou depois saem da tela de pagamento guardada
       setPronto((pr) => {
-        if (!pr || inicio < reservouEm.current) return pr   // resposta velha: não conhece a reserva nova
+        if (!pr || pr.expirou || inicio < reservouEm.current) return pr   // resposta velha: não conhece a reserva nova
         const ainda = pr.numeros.filter((n) => o.includes(n))
         if (ainda.length === pr.numeros.length) return pr
-        const novo = ainda.length ? { ...pr, numeros: ainda } : null
+        // sumiram todos porque o prazo de 5 min acabou: mostra "Reserva expirada" (e não some a tela sem explicar)
+        const novo = ainda.length ? { ...pr, numeros: ainda } : Date.now() >= pr.expiraEm - 10_000 ? { ...pr, expirou: true } : null
         guardarPagamento(novo)
         return novo
       })
     } catch { setSemConexao(true) } // mantém o que já está na tela, mas avisa
   }, [])
+  /** Pergunta ao servidor a situação dos MEUS números: acerta o relógio pelo horário dele e percebe quando a reserva venceu. */
+  const prontoRef = useRef<Pronto | null>(null)
+  prontoRef.current = pronto
+  const conferirReserva = useCallback(async () => {
+    const pr = prontoRef.current
+    if (!pr || pr.expirou || !pr.telefone) return
+    const inicio = Date.now()
+    try {
+      const st = await api.rifinha.status(pr.telefone, pr.numeros)
+      if (!st || inicio < reservouEm.current) return
+      setPronto((atual) => {
+        if (!atual || atual.expirou || atual.telefone !== pr.telefone) return atual
+        const minhas = st.filter((x) => x.estado === 'pago' || x.estado === 'reservado')
+        const segs = st.filter((x) => x.estado === 'reservado' && x.segundos != null).map((x) => x.segundos as number)
+        const confirmado = minhas.length > 0 && minhas.every((x) => x.estado === 'pago')
+        const numeros = minhas.map((x) => x.numero)
+        const expiraEm = segs.length ? Date.now() + Math.min(...segs) * 1000 : atual.expiraEm
+        // nada mudou de verdade (o relógio só varia por frações de segundo): não regrava, para não disparar nova consulta em cadeia
+        if (numeros.length && numeros.join(',') === atual.numeros.join(',') && confirmado === !!atual.confirmado && Math.abs(expiraEm - atual.expiraEm) < 3000) return atual
+        const novo: Pronto = { ...atual, confirmado, numeros, expiraEm }
+        if (!novo.numeros.length) {
+          // venceu: se o prazo acabou, mostra "Reserva expirada"; se foi a equipe que liberou, a tela só some
+          const venceu = st.some((x) => x.estado === 'expirado') || Date.now() >= atual.expiraEm - 10_000
+          const fim = venceu ? { ...atual, expirou: true } : null
+          guardarPagamento(fim); return fim
+        }
+        guardarPagamento(novo); return novo
+      })
+    } catch { /* sem conexão: o relógio local segue */ }
+  }, [])
+  useEffect(() => {
+    if (!pronto || pronto.expirou || !pronto.telefone) return
+    conferirReserva()
+    const t = setInterval(conferirReserva, 10_000)
+    return () => clearInterval(t)
+  }, [pronto?.telefone, pronto?.expirou, pronto?.numeros.join(','), conferirReserva])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { api.rifinha.premios().then((p) => { if (p?.length) setPremios(p) }).catch(() => { /* mantém os padrão */ }) }, [])
   useEffect(() => {
     atualizar()
@@ -119,7 +157,9 @@ export function RifinhaPage() {
         const tel11 = brPhone(tel)
         const junta = !!pronto && pronto.telefone === tel11
         const numeros = junta ? [...new Set([...pronto!.numeros, ...r.numeros])].sort((a, b) => a - b) : r.numeros
-        const novo = { numeros, nome: nm, zap, pix: r.pix, telefone: tel11, inicio: Date.now() }
+        // o relógio conta até o vencimento do servidor; com números antigos juntos, vale o que vence primeiro
+        const venceEm = Date.now() + (r.segundos ?? RESERVA_SEGUNDOS) * 1000
+        const novo: Pronto = { numeros, nome: nm, zap, pix: r.pix, telefone: tel11, expiraEm: junta && !pronto!.expirou ? Math.min(pronto!.expiraEm, venceEm) : venceEm }
         reservouEm.current = Date.now()
         guardarPagamento(novo); setPronto(novo); setVerPagamento(true)
         setEscolhidos([])
@@ -160,7 +200,8 @@ export function RifinhaPage() {
       </section>
 
       {pronto && verPagamento ? (
-        <PagamentoPix numeros={pronto.numeros} nome={pronto.nome} pix={pronto.pix} zap={pronto.zap} inicio={pronto.inicio} jaPaguei={!!pronto.jaPaguei}
+        <PagamentoPix numeros={pronto.numeros} nome={pronto.nome} pix={pronto.pix} zap={pronto.zap} expiraEm={pronto.expiraEm} expirou={!!pronto.expirou} confirmado={!!pronto.confirmado} onFim={conferirReserva}
+          onNovo={() => { guardarPagamento(null); setPronto(null); setVerPagamento(true) }} jaPaguei={!!pronto.jaPaguei}
           onJaPaguei={() => { const novo = { ...pronto, jaPaguei: true }; guardarPagamento(novo); setPronto(novo) }}
           onVerPix={() => { const novo = { ...pronto, jaPaguei: false }; guardarPagamento(novo); setPronto(novo) }}
           onVoltar={() => setVerPagamento(false)} />
@@ -170,11 +211,11 @@ export function RifinhaPage() {
             <div role="region" aria-label="Reserva aguardando pagamento"
               className="sticky top-3 z-30 mt-6 flex items-center gap-3 rounded-2xl bg-gradient-to-r from-[#3a2a10]/95 to-[#2a1250]/95 px-4 py-3 shadow-lg ring-1 ring-[#f5cd6b]/60 backdrop-blur">
               <div className="min-w-0 flex-1 leading-snug">
-                <div className="text-sm font-semibold text-[#ffd977]">Aguardando pagamento</div>
+                <div className={cx('text-sm font-semibold', pronto.expirou ? 'text-rose-200' : 'text-[#ffd977]')}>{pronto.expirou ? 'Reserva expirada' : 'Aguardando pagamento'}</div>
                 <div className="truncate text-xs text-white/85">{pronto.numeros.length === 1 ? 'Número' : 'Números'} {lista(pronto.numeros)} ({brl(pronto.numeros.length * RIFINHA.preco)})</div>
               </div>
-              <Button size="sm" onClick={() => setVerPagamento(true)}>Ver pagamento</Button>
-              <button type="button" aria-label="Dispensar este aviso" title="Dispensar (a reserva continua valendo)"
+              <Button size="sm" onClick={() => setVerPagamento(true)}>{pronto.expirou ? 'Ver' : 'Ver pagamento'}</Button>
+              <button type="button" aria-label="Dispensar este aviso" title="Dispensar o aviso (a reserva vale até o fim dos 5 minutos)"
                 onClick={() => { guardarPagamento(null); setPronto(null) }}
                 className="grid size-8 shrink-0 place-items-center rounded-full text-white/60 ring-1 ring-white/15 hover:bg-white/10 hover:text-white"><X className="size-4" /></button>
             </div>

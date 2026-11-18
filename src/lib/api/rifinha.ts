@@ -3,10 +3,14 @@ import { brPhone } from '../format'
 import type { PixConfig } from '../../features/rifinha/pix'
 
 /** Rifinha de 40 números. Anti duplicidade garantida no banco: cada número tem no máximo um dono. */
-export interface RifinhaNumero { numero: number; nome: string; telefone: string; pago: boolean; created_at: string }
+export interface RifinhaNumero { numero: number; nome: string; telefone: string; pago: boolean; created_at: string; /** fim do prazo de 5 min (nulo = pago ou sem prazo) */ expira_em?: string | null }
+/** Reserva que passou de 5 minutos sem pagamento confirmado (o ADM pode reativar). */
+export interface RifinhaExpirada { id: number; numero: number; nome: string; telefone: string; reservado_em: string; expirou_em: string }
+export type RifinhaEstado = 'pago' | 'reservado' | 'expirado' | 'livre' | 'outro'
+export const RESERVA_SEGUNDOS = 5 * 60
 export type RifinhaErro = 'nome_invalido' | 'telefone_invalido' | 'numero_invalido' | 'numero_ocupado' | 'limite_por_telefone' | 'desconhecido'
 export type RifinhaResultado =
-  | { ok: true; numeros: number[]; pix: PixConfig | null }
+  | { ok: true; numeros: number[]; pix: PixConfig | null; /** segundos que faltam para a reserva vencer */ segundos?: number }
   | { ok: false; erro: RifinhaErro; ocupados?: number[]; restantes?: number }
 
 export interface RifinhaApi {
@@ -14,8 +18,14 @@ export interface RifinhaApi {
   ocupados(): Promise<number[]>
   /** Público: reserva vários números de uma vez (tudo ou nada). */
   reservar(numeros: number[], nome: string, telefone: string): Promise<RifinhaResultado>
+  /** Público: situação dos PRÓPRIOS números (pelo telefone). null = o servidor ainda não oferece isso. */
+  status(telefone: string, numeros: number[]): Promise<{ numero: number; estado: RifinhaEstado; segundos: number | null }[] | null>
   /** ADM: lista completa. */
   listar(): Promise<RifinhaNumero[]>
+  /** ADM: reservas expiradas nas últimas 24 h. */
+  expiradas(): Promise<RifinhaExpirada[]>
+  /** ADM: devolve uma reserva expirada (marcada como paga). erro = 'numero_ocupado' | 'nao_encontrada'. */
+  reativar(id: number, pago?: boolean): Promise<{ ok: true } | { ok: false; erro: string }>
   marcarPago(numero: number, pago: boolean): Promise<void>
   /** ADM: o número volta a ficar livre. */
   liberar(numero: number): Promise<void>
@@ -45,9 +55,25 @@ export function makeRifinhaApi(sb: SupabaseClient, friendly: (m: string) => stri
       const { data, error } = await sb.rpc('rifinha_reservar', { p_numeros: numeros, p_nome: nome, p_telefone: telefone })
       if (error) throw falha(error)
       const r = (typeof data === 'string' ? JSON.parse(data) : data) as any
-      if (r?.ok) return { ok: true, numeros: (r.numeros ?? []).map(Number), pix: r.pix ?? null }
+      if (r?.ok) return { ok: true, numeros: (r.numeros ?? []).map(Number), pix: r.pix ?? null, segundos: r.segundos != null ? Number(r.segundos) : undefined }
       const erro: RifinhaErro = ERROS.includes(r?.erro) ? r.erro : 'desconhecido'
       return { ok: false, erro, ocupados: (r?.ocupados ?? []).map(Number), restantes: r?.restantes != null ? Number(r.restantes) : undefined }
+    },
+    async status(telefone, numeros) {
+      const { data, error } = await sb.rpc('rifinha_status_reserva', { p_telefone: telefone, p_numeros: numeros })
+      if (error) return null   // função ainda não existe no servidor ou sem conexão: o site usa só o relógio local
+      return ((typeof data === 'string' ? JSON.parse(data) : data) ?? []).map((x: any) => ({ numero: Number(x.numero), estado: x.estado as RifinhaEstado, segundos: x.segundos != null ? Number(x.segundos) : null }))
+    },
+    async expiradas() {
+      const { data, error } = await sb.rpc('rifinha_expiradas')
+      if (error) { if (/does not exist|schema cache|PGRST202|42883/i.test(error.message)) return []; throw falha(error) }
+      return ((data ?? []) as RifinhaExpirada[]).map((r) => ({ ...r, id: Number(r.id), numero: Number(r.numero) }))
+    },
+    async reativar(id, pago = true) {
+      const { data, error } = await sb.rpc('rifinha_reativar', { p_id: id, p_pago: pago })
+      if (error) throw falha(error)
+      const r = (typeof data === 'string' ? JSON.parse(data) : data) as any
+      return r?.ok ? { ok: true } : { ok: false, erro: String(r?.erro ?? 'desconhecido') }
     },
     async listar() {
       const { data, error } = await sb.rpc('rifinha_listar')
@@ -91,7 +117,23 @@ export function makeRifinhaApi(sb: SupabaseClient, friendly: (m: string) => stri
 /** Modo demonstração: mesmas regras, guardado só neste navegador. */
 export function makeRifinhaDemo(): RifinhaApi {
   const KEY = 'elevva-demo-rifinha'
-  const ler = (): RifinhaNumero[] => { try { return JSON.parse(localStorage.getItem(KEY) ?? '[]') } catch { return [] } }
+  const bruto = (): RifinhaNumero[] => { try { return JSON.parse(localStorage.getItem(KEY) ?? '[]') } catch { return [] } }
+  const lerExp = (): RifinhaExpirada[] => { try { return JSON.parse(localStorage.getItem(KEY + '-expiradas') ?? '[]') } catch { return [] } }
+  const gravarExp = (l: RifinhaExpirada[]) => { try { localStorage.setItem(KEY + '-expiradas', JSON.stringify(l)) } catch { /* noop */ } }
+  /** Reservas não pagas passam para "expiradas" quando o prazo acaba (igual ao banco). */
+  const ler = (): RifinhaNumero[] => {
+    const l = bruto(), agora = Date.now()
+    const vivas = l.filter((p) => p.pago || !p.expira_em || Date.parse(p.expira_em) > agora)
+    if (vivas.length !== l.length) {
+      const mortas = l.filter((p) => !vivas.includes(p))
+      const ex = lerExp(); let id = ex.reduce((m, e) => Math.max(m, e.id), 0)
+      // duas abas podem ver a mesma reserva vencida ao mesmo tempo: o mesmo número/reserva não entra duas vezes
+      const novas = mortas.filter((p) => !ex.some((e) => e.numero === p.numero && e.reservado_em === p.created_at))
+      gravarExp([...novas.map((p) => ({ id: ++id, numero: p.numero, nome: p.nome, telefone: p.telefone, reservado_em: p.created_at, expirou_em: new Date().toISOString() })), ...ex].filter((e) => Date.now() - Date.parse(e.expirou_em) < 3 * 86400_000))
+      try { localStorage.setItem(KEY, JSON.stringify(vivas)) } catch { /* noop */ }
+    }
+    return vivas
+  }
   const gravar = (l: RifinhaNumero[]) => { try { localStorage.setItem(KEY, JSON.stringify(l)) } catch { /* noop */ } }
   const lerConfig = (): PixConfig | null => { try { return JSON.parse(localStorage.getItem(KEY + '-pix') ?? 'null') } catch { return null } }
   return {
@@ -111,13 +153,37 @@ export function makeRifinhaDemo(): RifinhaApi {
       const ocup = novos.filter((x) => lista.some((p) => p.numero === x))
       if (ocup.length) return { ok: false, erro: 'numero_ocupado', ocupados: ocup }
       const agora = new Date().toISOString()
-      gravar([...lista, ...novos.map((x) => ({ numero: x, nome: n, telefone: tel, pago: false, created_at: agora }))])
-      return { ok: true, numeros: nums, pix: lerConfig() }
+      const fim = new Date(Date.now() + RESERVA_SEGUNDOS * 1000).toISOString()
+      const todos = [...lista, ...novos.map((x) => ({ numero: x, nome: n, telefone: tel, pago: false, created_at: agora, expira_em: fim }))]
+      gravar(todos)
+      const minhas = todos.filter((p) => nums.includes(p.numero) && p.telefone === tel && !p.pago && p.expira_em)
+      const seg = minhas.length ? Math.max(0, Math.ceil((Math.min(...minhas.map((p) => Date.parse(p.expira_em!))) - Date.now()) / 1000)) : undefined
+      return { ok: true, numeros: nums, pix: lerConfig(), segundos: seg }
+    },
+    async status(telefone, numeros) {
+      const tel = brPhone(telefone), l = ler(), ex = lerExp()
+      return [...new Set(numeros)].filter((x) => x >= 1 && x <= 40).slice(0, 10).sort((a, b) => a - b).map((numero) => {
+        const r = l.find((p) => p.numero === numero)
+        if (!r) return { numero, estado: (ex.some((e) => e.numero === numero && e.telefone === tel) ? 'expirado' : 'livre') as RifinhaEstado, segundos: null }
+        if (r.telefone !== tel) return { numero, estado: 'outro' as RifinhaEstado, segundos: null }
+        if (r.pago) return { numero, estado: 'pago' as RifinhaEstado, segundos: null }
+        return { numero, estado: 'reservado' as RifinhaEstado, segundos: r.expira_em ? Math.max(0, Math.ceil((Date.parse(r.expira_em) - Date.now()) / 1000)) : null }
+      })
     },
     async listar() { return ler().sort((a, b) => a.numero - b.numero) },
-    async marcarPago(numero, pago) { gravar(ler().map((p) => (p.numero === numero ? { ...p, pago } : p))) },
+    async expiradas() { ler(); return lerExp().filter((e) => Date.now() - Date.parse(e.expirou_em) < 86400_000).sort((a, b) => Date.parse(b.expirou_em) - Date.parse(a.expirou_em)) },
+    async reativar(id, pago = true) {
+      const ex = lerExp(), e = ex.find((x) => x.id === id)
+      if (!e) return { ok: false, erro: 'nao_encontrada' }
+      const l = ler()
+      if (l.some((p) => p.numero === e.numero)) return { ok: false, erro: 'numero_ocupado' }
+      gravar([...l, { numero: e.numero, nome: e.nome, telefone: e.telefone, pago, created_at: e.reservado_em, expira_em: pago ? null : new Date(Date.now() + RESERVA_SEGUNDOS * 1000).toISOString() }])
+      gravarExp(ex.filter((x) => x.id !== id))
+      return { ok: true }
+    },
+    async marcarPago(numero, pago) { gravar(ler().map((p) => (p.numero === numero ? { ...p, pago, expira_em: null } : p))) },
     async liberar(numero) { gravar(ler().filter((p) => p.numero !== numero)) },
-    async limpar() { const n = ler().length; gravar([]); return n },
+    async limpar() { const n = ler().length; gravar([]); gravarExp([]); return n },
     async configObter() { return lerConfig() },
     async configSalvar(c) {
       const atual = lerConfig()   // sem informar o contato (undefined), mantém o atual, como no banco
