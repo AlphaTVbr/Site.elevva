@@ -1,5 +1,5 @@
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { AnimatePresence, motion, useMotionValue, useSpring, useTransform } from 'framer-motion'
+import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, useTransform } from 'framer-motion'
 import { ArrowRight, ArrowUpDown, ChevronDown, Eye, Plus, Search, Sparkles } from 'lucide-react'
 import { useContent, type SiteContent } from '../../lib/content'
 import { siteIcon } from '../../components/siteIcons'
@@ -46,7 +46,7 @@ function buildOffers(products: Product[], categories: Category[]): Offer[] {
 export function HomePage() {
   const { slug } = useParams()
   const nav = useNavigate()
-  const { loaded, categories, products, reservations, error } = useCatalog()
+  const { loaded, settings, categories, products, reservations, error } = useCatalog()
   const [q, setQ] = useState('')
   const [sort, setSort] = useState<Sort>('destaque')
   const [panel, setPanel] = useState(false)
@@ -74,7 +74,8 @@ export function HomePage() {
 
   const offers = useMemo(() => buildOffers(products, categories), [products, categories])
 
-  if (!loaded) return <Spinner label="Carregando catálogo…" />
+  // a tela inicial aparece assim que os textos do site chegam; os produtos carregam logo abaixo
+  if (!loaded && !(home && settings)) return <Spinner label="Carregando catálogo…" />
   if (error) return <Empty title="Não foi possível carregar o catálogo">{error}</Empty>
   const catOf = (p: Product | null) => categories.find((c) => c.id === p?.category_id)
 
@@ -133,6 +134,7 @@ export function HomePage() {
       )}
 
       {/* CATÁLOGO */}
+      {loaded ? (
       <section id="catalogo" className="scroll-mt-24">
         <SectionTitle kicker={ct.catalogo_selo} title={<>{ct.catalogo_titulo} <span className="shimmer">{ct.catalogo_titulo_destaque}</span></>} sub={ct.catalogo_subtitulo} />
 
@@ -175,6 +177,10 @@ export function HomePage() {
           </motion.div>
         )}
       </section>
+      ) : (
+        // o topo já apareceu; os produtos chegam logo em seguida (o id mantém o "Escolher produtos" funcionando)
+        <section id="catalogo" className="scroll-mt-24 py-12"><Spinner label="Carregando produtos…" /></section>
+      )}
 
       <ProductQuickView product={detail} icon={catOf(detail)?.icone} catName={catOf(detail)?.nome}
         reservations={reservations} onClose={() => setDetail(null)} />
@@ -184,18 +190,17 @@ export function HomePage() {
 
 /* ------------------------------------------------------------------ */
 
-function Word({ children, delay, className }: { children: React.ReactNode; delay: number; className?: string }) {
-  return (
-    <motion.span initial={{ opacity: 0, y: 30, filter: 'blur(8px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-      transition={{ delay, duration: 0.7 }} className={cx('mr-3 inline-block', className)}>{children}</motion.span>
-  )
+/** Palavra do título: aparece na hora (é o maior elemento da primeira tela; esconder atrasa a leitura e o carregamento). */
+function Word({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <span className={cx('mr-3 inline-block', className)}>{children}</span>
 }
 
 function Hero({ ct }: { ct: SiteContent }) {
   const inicio = ct.hero_titulo_inicio.split(/\s+/).filter(Boolean)
   const meio = ct.hero_titulo_meio.split(/\s+/).filter(Boolean)
-  let d = 0.3
-  const next = () => (d += 0.12)
+  const reduz = useReducedMotion()
+  // entrada rápida e discreta: tudo visível em menos de meio segundo (antes o botão e o frete esperavam ~1,3 s)
+  const entra = (delay: number) => (reduz ? {} : { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, transition: { delay, duration: 0.35 } })
   const mx = useMotionValue(0), my = useMotionValue(0)
   const sx = useSpring(mx, { stiffness: 60, damping: 15 }), sy = useSpring(my, { stiffness: 60, damping: 15 })
   const orbX = useTransform(sx, (v) => v * 22), orbY = useTransform(sy, (v) => v * 22)
@@ -208,50 +213,50 @@ function Hero({ ct }: { ct: SiteContent }) {
 
   return (
     <section onPointerMove={move} onPointerLeave={() => { mx.set(0); my.set(0) }}
-      className="relative overflow-hidden rounded-[2rem] border-glow px-6 pb-10 pt-8 sm:px-12 sm:py-16"
+      className="relative overflow-hidden rounded-[2rem] border-glow px-5 pb-8 pt-7 sm:px-12 sm:py-16"
       style={{ background: 'radial-gradient(120% 90% at 80% 10%, rgba(155,48,255,.22), transparent 55%), radial-gradient(80% 60% at 0% 100%, rgba(233,185,73,.10), transparent 60%), linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,.01))' }}>
       {/* luzes de fundo */}
-      <motion.div style={{ x: glowX, y: glowY }} className="pointer-events-none absolute -right-24 -top-24 size-96 rounded-full bg-violet-600/30 blur-[100px]" />
-      <motion.div style={{ x: orbX, y: orbY }} className="pointer-events-none absolute -bottom-32 -left-20 size-80 rounded-full bg-cyan-500/15 blur-[90px]" />
+      <motion.div style={{ x: glowX, y: glowY }} className="pointer-events-none absolute -right-24 -top-24 size-64 rounded-full bg-violet-600/30 blur-[70px] md:size-96 md:blur-[100px]" />
+      <motion.div style={{ x: orbX, y: orbY }} className="pointer-events-none absolute -bottom-32 -left-20 hidden size-80 rounded-full bg-cyan-500/15 blur-[90px] md:block" />
       {/* grade em perspectiva */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 opacity-40 [mask-image:linear-gradient(to_top,black,transparent)]"
         style={{ backgroundImage: 'linear-gradient(rgba(233,185,73,.25) 1px, transparent 1px), linear-gradient(90deg, rgba(233,185,73,.25) 1px, transparent 1px)', backgroundSize: '48px 48px', transform: 'perspective(500px) rotateX(60deg)', transformOrigin: 'bottom' }} />
 
       <div className="relative grid items-center gap-8 md:grid-cols-[1.15fr_.85fr]">
         {/* orbe do logo (topo no celular, direita no desktop) */}
-        <motion.div style={{ x: orbX, y: orbY }} className="order-first mx-auto md:order-last">
-          <motion.div initial={{ scale: 0.6, opacity: 0, rotate: -20 }} animate={{ scale: 1, opacity: 1, rotate: 0 }} transition={{ duration: 1.2, ease: [0.16, 1, 0.3, 1] }}
+        <motion.div style={{ x: orbX, y: orbY }} className="order-first mx-auto hidden md:order-last md:block">
+          <motion.div initial={reduz ? false : { scale: 0.85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
             className="relative size-44 sm:size-72">
             <div className="orbit orbit-3" />
             <div className="orbit orbit-2"><span className="orbit-dot" /></div>
             <div className="orbit orbit-1"><span className="orbit-dot" /></div>
             <div className="absolute inset-[6%] rounded-full bg-gradient-to-br from-cyan-400/40 via-violet-600/40 to-fuchsia-600/40 blur-2xl" />
-            <motion.img src={ct.hero_imagem || '/elevva-512.webp'} alt="Elevva Pharma Shop"
-              animate={{ y: [0, -8, 0] }} transition={{ repeat: Infinity, duration: 6, ease: 'easeInOut' }}
+            <motion.img src={ct.hero_imagem || '/elevva-512.webp'} alt="Elevva Pharma Shop" width={288} height={288} decoding="async"
+              animate={reduz ? undefined : { y: [0, -8, 0] }} transition={{ repeat: Infinity, duration: 6, ease: 'easeInOut' }}
               className="relative size-full rounded-full object-cover gold-ring" />
           </motion.div>
         </motion.div>
 
         <div className="text-center md:text-left">
-          <motion.p initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}
+          <motion.p {...entra(0)}
             className="mb-4 inline-flex items-center gap-1.5 rounded-full bg-white/[.04] px-3 py-1.5 text-[11px] tracking-[0.2em] text-cyan-200 ring-1 ring-cyan-400/30 backdrop-blur">
             <Sparkles className="size-3.5" /> {ct.hero_selo}
           </motion.p>
           <h1 className="font-display text-[2.4rem] font-bold leading-[1.05] sm:text-6xl lg:text-7xl">
-            {inicio.map((w, i) => <Word key={'i' + i} delay={next()}>{w}</Word>)}
-            {ct.hero_titulo_destaque && <Word delay={next()} className="shimmer">{ct.hero_titulo_destaque}</Word>}
+            {inicio.map((w, i) => <Word key={'i' + i}>{w}</Word>)}
+            {ct.hero_titulo_destaque && <Word className="shimmer">{ct.hero_titulo_destaque}</Word>}
             <br className="hidden sm:block" />
-            {meio.map((w, i) => <Word key={'m' + i} delay={next()}>{w}</Word>)}
-            {ct.hero_titulo_final && <Word delay={next()} className="text-gold">{ct.hero_titulo_final}</Word>}
+            {meio.map((w, i) => <Word key={'m' + i}>{w}</Word>)}
+            {ct.hero_titulo_final && <Word className="text-gold">{ct.hero_titulo_final}</Word>}
           </h1>
           {ct.hero_subtitulo && (
-            <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.05 }}
-              className="mx-auto mt-5 max-w-md whitespace-pre-line text-[15px] leading-relaxed text-white/60 md:mx-0">
+            <motion.p {...entra(0.05)}
+              className="mx-auto mt-4 max-w-md whitespace-pre-line text-[15px] leading-relaxed text-white/60 md:mx-0">
               {ct.hero_subtitulo}
             </motion.p>
           )}
-          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.2 }}
-            className="mt-7 flex flex-wrap justify-center gap-3 md:justify-start">
+          <motion.div {...entra(0.1)}
+            className="mt-6 flex flex-wrap justify-center gap-3 md:justify-start">
             {ct.hero_botao_principal && (
               <a href="#catalogo" className="btn-neon shine group inline-flex h-12 items-center gap-2 rounded-2xl px-6 font-semibold">
                 {ct.hero_botao_principal} <ArrowRight className="size-4 transition group-hover:translate-x-1" />
@@ -259,19 +264,19 @@ function Hero({ ct }: { ct: SiteContent }) {
             )}
           </motion.div>
           {ct.hero_frete_titulo && (
-            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.3 }} className="mt-5 w-full min-w-0 px-3 md:px-0">
+            <motion.div {...entra(0.15)} className="mt-5 w-full min-w-0 px-3 md:px-0">
               <FreteRapido titulo={ct.hero_frete_titulo} />
             </motion.div>
           )}
           {ct.hero_link && (
-            <motion.a href="#catalogo" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.35 }}
-              className="mt-4 inline-block text-xs tracking-wider text-cyan-200/70 underline-offset-4 hover:underline">
+            <motion.a href="#catalogo" {...entra(0.2)}
+              className="mt-4 hidden text-xs tracking-wider text-cyan-200/70 underline-offset-4 hover:underline md:inline-block">
               {ct.hero_link}
             </motion.a>
           )}
 
           {ct.selos.length > 0 && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.45 }}
+            <motion.div {...entra(0.25)}
               className={cx('mt-8 grid gap-2 text-left', ct.selos.length >= 3 ? 'grid-cols-3' : ct.selos.length === 2 ? 'grid-cols-2' : 'grid-cols-1')}>
               {ct.selos.slice(0, 3).map((b, i) => {
                 const Icon = siteIcon(b.icone)
