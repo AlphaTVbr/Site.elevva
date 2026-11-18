@@ -144,7 +144,7 @@ export function makeRifinhaDemo(): RifinhaApi {
       if (n.length < 2 || n.length > 100) return { ok: false, erro: 'nome_invalido' }
       if (tel.length < 10 || tel.length > 11) return { ok: false, erro: 'telefone_invalido' }
       const nums = [...new Set(numeros)].sort((a, b) => a - b)
-      if (!nums.length || nums.length > 10 || nums[0] < 1 || nums[nums.length - 1] > 40) return { ok: false, erro: 'numero_invalido' }
+      if (!nums.length || nums.length > 10 || nums.some((x) => !Number.isInteger(x)) || nums[0] < 1 || nums[nums.length - 1] > 40) return { ok: false, erro: 'numero_invalido' }
       const lista = ler()
       // reservar de novo números que já são deste telefone vale como sucesso (internet caiu e a pessoa tocou de novo)
       const novos = nums.filter((x) => !lista.some((p) => p.numero === x && p.telefone === tel))

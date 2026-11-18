@@ -36,15 +36,16 @@ export function normalizarChave(tipo: string, bruto: string): string {
   const t = bruto.trim()
   const d = t.replace(/\D/g, '')
   if (tipo === 'telefone') return '+55' + (d.startsWith('55') && d.length > 11 ? d.slice(2) : d)
-  if (tipo === 'cpf' || tipo === 'cnpj') return d
+  if (tipo === 'cpf') return d
+  if (tipo === 'cnpj') return t.replace(/[^0-9a-zA-Z]/g, '').toUpperCase()   // CNPJ alfanumérico (a partir de jul/2026): 12 letras/números + 2 dígitos
   if (tipo === 'email') return t.toLowerCase()
   return t
 }
 
 export function chaveValida(tipo: string, chave: string): boolean {
-  if (tipo === 'telefone') return /^\+55\d{10,11}$/.test(chave)
+  if (tipo === 'telefone') return /^\+55\d{11}$/.test(chave)   // chave Pix de telefone é celular: DDD + 9 dígitos
   if (tipo === 'cpf') return /^\d{11}$/.test(chave)
-  if (tipo === 'cnpj') return /^\d{14}$/.test(chave)
+  if (tipo === 'cnpj') return /^[0-9A-Z]{12}\d{2}$/.test(chave)
   if (tipo === 'email') return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(chave) && chave.length <= 77
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(chave)
 }

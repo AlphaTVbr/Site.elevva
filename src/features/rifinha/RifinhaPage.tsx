@@ -9,7 +9,7 @@ import type { PixConfig } from './pix'
 import { PREMIOS_PADRAO, RIFINHA, pad2 } from './config'
 import { RESERVA_SEGUNDOS } from '../../lib/api/rifinha'
 
-type Pronto = { numeros: number[]; nome: string; zap: string | null; pix: PixConfig | null; jaPaguei?: boolean; telefone?: string; /** quando a reserva vence (ms) */ expiraEm: number; /** venceu sem pagamento: os números voltaram para a lista */ expirou?: boolean; /** a equipe confirmou o pagamento de todos os números */ confirmado?: boolean }
+type Pronto = { numeros: number[]; nome: string; zap: string | null; pix: PixConfig | null; jaPaguei?: boolean; telefone?: string; /** quando a reserva vence (ms) */ expiraEm: number; /** venceu sem pagamento: os números voltaram para a lista */ expirou?: boolean; /** a equipe confirmou o pagamento de todos os números */ confirmado?: boolean; /** a pessoa dispensou o aviso do topo, mas a reserva continua sendo acompanhada */ dispensado?: boolean }
 const CHAVE_PAGAMENTO = 'elevva-rifinha-pagamento'
 const VALIDADE_PAGAMENTO = 12 * 3600 * 1000
 /** A pessoa sai para o app do banco e o navegador do celular pode recarregar a página: a tela de pagamento volta sozinha. */
@@ -17,7 +17,7 @@ function lerPagamento(): Pronto | null {
   try {
     const v = JSON.parse(localStorage.getItem(CHAVE_PAGAMENTO) ?? 'null')
     if (!v || Date.now() - v.quando > VALIDADE_PAGAMENTO || !Array.isArray(v.numeros) || !v.numeros.length) return null
-    return { numeros: v.numeros, nome: v.nome, zap: v.zap ?? null, pix: v.pix ?? null, jaPaguei: !!v.jaPaguei, telefone: v.telefone, expiraEm: typeof v.expiraEm === 'number' ? v.expiraEm : (typeof v.inicio === 'number' ? v.inicio : v.quando) + RESERVA_SEGUNDOS * 1000, expirou: !!v.expirou, confirmado: !!v.confirmado }
+    return { numeros: v.numeros, nome: v.nome, zap: v.zap ?? null, pix: v.pix ?? null, jaPaguei: !!v.jaPaguei, telefone: v.telefone, expiraEm: typeof v.expiraEm === 'number' ? v.expiraEm : (typeof v.inicio === 'number' ? v.inicio : v.quando) + RESERVA_SEGUNDOS * 1000, expirou: !!v.expirou, confirmado: !!v.confirmado, dispensado: !!v.dispensado }
   } catch { return null }
 }
 function guardarPagamento(p: Pronto | null) {
@@ -60,7 +60,7 @@ export function RifinhaPage() {
   const [enviando, setEnviando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [pronto, setPronto] = useState<Pronto | null>(lerPagamento)
-  const [verPagamento, setVerPagamento] = useState(true)   // false = a pessoa tocou em "Voltar": a reserva continua guardada e aparece um aviso no topo
+  const [verPagamento, setVerPagamento] = useState(!pronto?.dispensado)   // false = a pessoa tocou em "Voltar": a reserva continua guardada e aparece um aviso no topo
   const trava = useRef(false)
   const reservouEm = useRef(0)   // quando a última reserva foi feita: consulta de ocupados iniciada ANTES dela não pode apagar a tela do Pix
 
@@ -77,7 +77,7 @@ export function RifinhaPage() {
         const ainda = pr.numeros.filter((n) => o.includes(n))
         if (ainda.length === pr.numeros.length) return pr
         // sumiram todos porque o prazo de 5 min acabou: mostra "Reserva expirada" (e não some a tela sem explicar)
-        const novo = ainda.length ? { ...pr, numeros: ainda } : Date.now() >= pr.expiraEm - 10_000 ? { ...pr, expirou: true } : null
+        const novo = ainda.length ? { ...pr, numeros: ainda } : Date.now() >= pr.expiraEm - 10_000 && !pr.dispensado ? { ...pr, expirou: true } : null
         guardarPagamento(novo)
         return novo
       })
@@ -106,7 +106,7 @@ export function RifinhaPage() {
         if (!novo.numeros.length) {
           // venceu: se o prazo acabou, mostra "Reserva expirada"; se foi a equipe que liberou, a tela só some
           const venceu = st.some((x) => x.estado === 'expirado') || Date.now() >= atual.expiraEm - 10_000
-          const fim = venceu ? { ...atual, expirou: true } : null
+          const fim = venceu && !atual.dispensado ? { ...atual, expirou: true } : null
           guardarPagamento(fim); return fim
         }
         guardarPagamento(novo); return novo
@@ -155,11 +155,11 @@ export function RifinhaPage() {
         if (!r.pix?.contato_whatsapp) { try { zap = waPhone((await api.getSettings()).whatsapp_loja) || null } catch { /* sem botão de WhatsApp */ } }
         // mais números com o MESMO telefone entram no mesmo pagamento; telefone diferente começa um pagamento novo
         const tel11 = brPhone(tel)
-        const junta = !!pronto && pronto.telefone === tel11
+        const junta = !!pronto && !pronto.expirou && pronto.telefone === tel11   // reserva vencida não entra na conta nova: os números dela voltaram para a lista
         const numeros = junta ? [...new Set([...pronto!.numeros, ...r.numeros])].sort((a, b) => a - b) : r.numeros
         // o relógio conta até o vencimento do servidor; com números antigos juntos, vale o que vence primeiro
         const venceEm = Date.now() + (r.segundos ?? RESERVA_SEGUNDOS) * 1000
-        const novo: Pronto = { numeros, nome: nm, zap, pix: r.pix, telefone: tel11, expiraEm: junta && !pronto!.expirou ? Math.min(pronto!.expiraEm, venceEm) : venceEm }
+        const novo: Pronto = { numeros, nome: nm, zap, pix: r.pix, telefone: tel11, expiraEm: junta ? Math.min(pronto!.expiraEm, venceEm) : venceEm, dispensado: false }
         reservouEm.current = Date.now()
         guardarPagamento(novo); setPronto(novo); setVerPagamento(true)
         setEscolhidos([])
@@ -207,7 +207,7 @@ export function RifinhaPage() {
           onVoltar={() => setVerPagamento(false)} />
       ) : (
         <>
-          {pronto && (
+          {pronto && !pronto.dispensado && (
             <div role="region" aria-label="Reserva aguardando pagamento"
               className="sticky top-3 z-30 mt-6 flex items-center gap-3 rounded-2xl bg-gradient-to-r from-[#3a2a10]/95 to-[#2a1250]/95 px-4 py-3 shadow-lg ring-1 ring-[#f5cd6b]/60 backdrop-blur">
               <div className="min-w-0 flex-1 leading-snug">
@@ -216,7 +216,7 @@ export function RifinhaPage() {
               </div>
               <Button size="sm" onClick={() => setVerPagamento(true)}>{pronto.expirou ? 'Ver' : 'Ver pagamento'}</Button>
               <button type="button" aria-label="Dispensar este aviso" title="Dispensar o aviso (a reserva vale até o fim dos 5 minutos)"
-                onClick={() => { guardarPagamento(null); setPronto(null) }}
+                onClick={() => { const novo = pronto.expirou ? null : { ...pronto, dispensado: true }; guardarPagamento(novo); setPronto(novo) }}
                 className="grid size-8 shrink-0 place-items-center rounded-full text-white/60 ring-1 ring-white/15 hover:bg-white/10 hover:text-white"><X className="size-4" /></button>
             </div>
           )}
