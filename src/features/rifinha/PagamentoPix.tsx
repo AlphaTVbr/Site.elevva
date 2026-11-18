@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { ArrowLeft, Check, CheckCircle2, ClipboardCopy, Heart, QrCode } from 'lucide-react'
+import { ArrowLeft, Check, CheckCircle2, ClipboardCopy, Clock, Heart, QrCode } from 'lucide-react'
 import { WhatsAppIcon } from '../../components/BrandIcons'
 import { brl, maskPhone } from '../../lib/format'
 import { Button, cx } from '../../components/ui'
@@ -33,7 +33,7 @@ function Qr({ payload }: { payload: string }) {
 const DURACAO_MS = 5 * 60 * 1000
 
 /** Relógio de 5 minutos em anel, contando ao vivo. É só um aviso visual: a reserva em si não é liberada por ele. */
-function Relogio({ inicio }: { inicio: number }) {
+function Relogio({ expiraEm, onFim }: { expiraEm: number; onFim: () => void }) {
   const [agora, setAgora] = useState(() => Date.now())
   useEffect(() => {
     const t = setInterval(() => setAgora(Date.now()), 250)
@@ -41,10 +41,12 @@ function Relogio({ inicio }: { inicio: number }) {
     document.addEventListener('visibilitychange', vis)
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis) }
   }, [])
-  const resta = Math.min(DURACAO_MS, Math.max(0, inicio + DURACAO_MS - agora))
+  const resta = Math.min(DURACAO_MS, Math.max(0, expiraEm - agora))
   const seg = Math.ceil(resta / 1000)
   const texto = `${String(Math.floor(seg / 60)).padStart(2, '0')}:${String(seg % 60).padStart(2, '0')}`
   const fim = resta === 0
+  // chegou a zero: pede ao servidor a situação já e a cada 5 s (a tela troca sozinha quando a reserva for liberada)
+  useEffect(() => { if (!fim) return; onFim(); const t = setInterval(onFim, 5000); return () => clearInterval(t) }, [fim, onFim])
   const urgente = !fim && seg <= 60
   const R = 42, C = 2 * Math.PI * R
   const cor = fim ? 'stroke-rose-400' : urgente ? 'stroke-amber-300' : 'stroke-emerald-300'
@@ -81,10 +83,18 @@ function BotaoVoltar({ onClick, travado }: { onClick: () => void; travado: boole
   )
 }
 
-export function PagamentoPix({ numeros, nome, pix, zap, inicio, jaPaguei, onJaPaguei, onVerPix, onVoltar }: {
+export function PagamentoPix({ numeros, nome, pix, zap, expiraEm, expirou, confirmado, onFim, onNovo, jaPaguei, onJaPaguei, onVerPix, onVoltar }: {
   numeros: number[]; nome: string; pix: PixConfig | null; zap: string | null
-  /** Momento (ms) em que a reserva foi feita: o relógio de 5 min conta a partir dele */
-  inicio: number
+  /** Momento (ms) em que a reserva vence: o relógio de 5 min conta até ele */
+  expiraEm: number
+  /** A reserva venceu sem pagamento e os números voltaram para a lista */
+  expirou: boolean
+  /** A equipe já confirmou o pagamento: não há mais prazo */
+  confirmado: boolean
+  /** O relógio chegou a zero: confirmar com o servidor */
+  onFim: () => void
+  /** Escolher números de novo (descarta esta reserva vencida) */
+  onNovo: () => void
   /** A pessoa tocou em "Já paguei": mostra o agradecimento com o botão do comprovante */
   jaPaguei: boolean; onJaPaguei: () => void
   /** "Ver o Pix de novo" (volta do agradecimento para o pagamento) */
@@ -102,7 +112,7 @@ export function PagamentoPix({ numeros, nome, pix, zap, inicio, jaPaguei, onJaPa
   // a trava liga NO MESMO instante do toque (e não só depois que a tela troca), para não sobrar janela entre os dois toques
   const trocar = (acao: () => void) => () => { setTravado(true); acao() }
   // o pagamento é o passo importante: leva a pessoa até ele (sem animação para quem prefere menos movimento)
-  useEffect(() => { topo.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }, [jaPaguei])
+  useEffect(() => { topo.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }, [jaPaguei, expirou])
   const total = numeros.length * RIFINHA.preco
   const lista = numeros.map(pad2).join(', ')
   const payload = pix ? pixPayload(pix, total) : ''
@@ -117,6 +127,32 @@ export function PagamentoPix({ numeros, nome, pix, zap, inicio, jaPaguei, onJaPa
   const msgZap = `Olá${quem ? `, ${quem}` : ''}! Paguei a Rifinha: números ${lista} (${brl(total)}). Meu nome é ${nome}. Segue o comprovante.`
 
   const linkComprovante = destino ? `https://wa.me/${destino}?text=${encodeURIComponent(msgZap)}` : null
+
+  if (expirou) {
+    const msgExp = `Olá${quem ? `, ${quem}` : ''}! Minha reserva da Rifinha expirou (números ${lista}, ${brl(total)}). Meu nome é ${nome}. ${jaPaguei ? 'Já fiz o Pix, segue o comprovante.' : 'Posso reservar de novo?'}`
+    const linkExp = destino ? `https://wa.me/${destino}?text=${encodeURIComponent(msgExp)}` : null
+    return (
+      <motion.section ref={topo} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} role="status" className="glass relative mt-6 mb-6 scroll-mt-4 rounded-3xl p-6 text-center">
+        <span className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-[#f5cd6b]/70 to-transparent" />
+        <div className="mx-auto grid size-16 place-items-center rounded-full bg-rose-500/15 ring-1 ring-rose-400/40"><Clock className="size-8 text-rose-200" aria-hidden="true" /></div>
+        <h2 className="mt-4 font-display text-2xl">Reserva expirada</h2>
+        <div className="mt-3 flex flex-wrap justify-center gap-2">
+          {numeros.map((n) => (
+            <span key={n} className="grid h-11 w-12 place-items-center rounded-xl bg-white/10 text-lg font-bold tabular-nums text-white/50 line-through">{pad2(n)}</span>
+          ))}
+        </div>
+        <p className="mt-4 text-sm leading-relaxed text-white/75">Os 5 minutos para pagar acabaram e esses números voltaram para a lista.{' '}
+          {jaPaguei ? 'Como você avisou que pagou, envie o comprovante: a gente confere e garante seus números.' : 'Se você já pagou, envie o comprovante que a gente confere.'}</p>
+        {linkExp && (
+          <a href={linkExp} target="_blank" rel="noreferrer"
+            className="mt-5 inline-flex min-h-14 w-full items-center justify-center gap-2.5 rounded-2xl bg-emerald-700 px-4 py-2 text-base font-semibold text-white shadow-lg shadow-emerald-950/50 ring-1 ring-emerald-400/40 transition hover:bg-emerald-800">
+            <WhatsAppIcon className="size-6 shrink-0" /> <span>Falar no WhatsApp</span>
+          </a>
+        )}
+        <button type="button" onClick={onNovo} className="btn-neon mt-3 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl font-semibold text-white">Escolher números de novo</button>
+      </motion.section>
+    )
+  }
 
   if (pix && jaPaguei) {
     return (
@@ -162,7 +198,9 @@ export function PagamentoPix({ numeros, nome, pix, zap, inicio, jaPaguei, onJaPa
         ))}
       </div>
 
-      {pix && <Relogio inicio={inicio} />}
+      {pix && (confirmado
+        ? <p role="status" className="mt-4 inline-flex items-center gap-2 rounded-full bg-emerald-500/20 px-4 py-2 text-sm font-semibold text-emerald-100 ring-1 ring-emerald-400/40"><CheckCircle2 className="size-5" aria-hidden="true" /> Pagamento confirmado. Obrigado!</p>
+        : <Relogio expiraEm={expiraEm} onFim={onFim} />)}
 
       <p className="mt-5 text-sm text-white/60">Agora é só pagar</p>
       <p className="text-3xl font-bold tabular-nums text-[#ffd977]">{brl(total)}</p>

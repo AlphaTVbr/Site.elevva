@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { Check, CheckCheck, CheckCircle2, ClipboardCopy, KeyRound, Pencil, Plus, RefreshCw, Trash2, Undo2, X } from 'lucide-react'
+import { Check, CheckCheck, CheckCircle2, ClipboardCopy, Clock, KeyRound, Pencil, Plus, RefreshCw, Trash2, Undo2, X } from 'lucide-react'
 import { api } from '../../lib/api'
 import { WhatsAppIcon } from '../../components/BrandIcons'
 import { useSession } from '../../lib/store'
 import { brl, brPhone, dateTime, maskPhone, phoneOk, waPhone } from '../../lib/format'
-import type { RifinhaNumero } from '../../lib/api/rifinha'
+import type { RifinhaExpirada, RifinhaNumero } from '../../lib/api/rifinha'
 import { Button, Card, Input, Select, Sheet, Spinner, cx, toast } from '../../components/ui'
 import { usePagina } from '../sorteio/usePagina'
 import { BotaoSaldo, MASCARA, useSaldoOculto } from '../../lib/saldo'
@@ -23,6 +23,15 @@ function idade(iso: string) {
 }
 const MAIS_DE_UM_DIA = 24 * 3600 * 1000
 
+/** Contagem regressiva do prazo de 5 min de uma reserva (atualiza a cada segundo). */
+function Contagem({ expira }: { expira: string }) {
+  const [agora, setAgora] = useState(() => Date.now())
+  useEffect(() => { const t = setInterval(() => setAgora(Date.now()), 1000); return () => clearInterval(t) }, [])
+  const seg = Math.max(0, Math.ceil((Date.parse(expira) - agora) / 1000))
+  const txt = seg === 0 ? 'vencendo…' : `expira em ${String(Math.floor(seg / 60)).padStart(2, '0')}:${String(seg % 60).padStart(2, '0')}`
+  return <span className={cx('ml-1.5 tabular-nums', seg <= 60 ? 'text-amber-300' : 'text-white/50')}>({txt})</span>
+}
+
 async function copiar(texto: string) {
   try { await navigator.clipboard.writeText(texto); return } catch { /* usa o jeito antigo */ }
   const ta = document.createElement('textarea')
@@ -39,6 +48,7 @@ export function RifinhaAdminPage() {
   const { profile, loading } = useSession()
   const [oculto, alternarSaldo] = useSaldoOculto()
   const [dados, setDados] = useState<RifinhaNumero[] | null>(null)
+  const [expiradas, setExpiradas] = useState<RifinhaExpirada[]>([])
   const [busy, setBusy] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [copiado, setCopiado] = useState(false)
@@ -62,19 +72,28 @@ export function RifinhaAdminPage() {
   const [pErro, setPErro] = useState<string | null>(null)
   const isAdmin = profile?.role === 'admin'
 
-  const carregar = useCallback(async () => {
-    setBusy(true); setErro(null)
+  const carregar = useCallback(async (silencioso = false) => {
+    if (!silencioso) { setBusy(true); setErro(null) }
     try {
-      const [l, c, pr] = await Promise.allSettled([api.rifinha.listar(), api.rifinha.configObter(), api.rifinha.premios()])
+      const [l, c, pr, ex] = await Promise.allSettled([api.rifinha.listar(), api.rifinha.configObter(), api.rifinha.premios(), api.rifinha.expiradas()])
       if (l.status === 'rejected') throw l.reason            // sem a lista não há o que mostrar
       setDados(l.value)
+      if (ex.status === 'fulfilled') setExpiradas(ex.value)
       if (c.status === 'fulfilled') setPix(c.value)          // Pix e prêmios são opcionais: se falharem, o resto continua
       if (pr.status === 'fulfilled') setPremios(pr.value)
     }
-    catch (e) { setErro(e instanceof Error ? e.message : String(e)) }
-    finally { setBusy(false) }
+    catch (e) { if (!silencioso) setErro(e instanceof Error ? e.message : String(e)) }
+    finally { if (!silencioso) setBusy(false) }
   }, [])
   useEffect(() => { if (isAdmin) carregar() }, [isAdmin, carregar])
+  // reservas vencem sozinhas: a lista se atualiza a cada 15 s (e ao voltar para a aba)
+  useEffect(() => {
+    if (!isAdmin) return
+    const t = setInterval(() => carregar(true), 15_000)
+    const vis = () => { if (document.visibilityState === 'visible') carregar(true) }
+    document.addEventListener('visibilitychange', vis)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis) }
+  }, [isAdmin, carregar])
 
   const dono = useMemo(() => new Map((dados ?? []).map((p) => [p.numero, p])), [dados])
   const reservados = dados?.length ?? 0
@@ -96,6 +115,15 @@ export function RifinhaAdminPage() {
     setAgindo(true)
     try { await api.rifinha.marcarPago(p.numero, !p.pago); await carregar() }
     catch (e) { toast.err(e) } finally { setAgindo(false) }
+  }
+  async function reativar(e: RifinhaExpirada) {
+    setAgindo(true)
+    try {
+      const r = await api.rifinha.reativar(e.id, true)
+      if (r.ok) toast.ok(`Número ${pad2(e.numero)} de ${e.nome.split(' ')[0]} reativado como pago`)
+      else toast.err(new Error(r.erro === 'numero_ocupado' ? `O número ${pad2(e.numero)} já foi reservado por outra pessoa.` : 'Essa reserva expirada não existe mais.'))
+      await carregar()
+    } catch (err) { toast.err(err) } finally { setAgindo(false) }
   }
   async function confirmarLiberar() {
     if (!liberar) return
@@ -196,7 +224,7 @@ export function RifinhaAdminPage() {
           <Button onClick={copiarModelo} disabled={!dados} className="flex-1">
             {copiado ? <Check className="size-4" /> : <ClipboardCopy className="size-4" />} {copiado ? 'Copiado!' : 'Copiar modelo para o grupo'}
           </Button>
-          <Button variant="ghost" onClick={carregar} loading={busy}><RefreshCw className="size-4" /> Atualizar</Button>
+          <Button variant="ghost" onClick={() => carregar()} loading={busy}><RefreshCw className="size-4" /> Atualizar</Button>
         </div>
         <div className="mt-3 flex justify-center"><BotaoSaldo oculto={oculto} onClick={alternarSaldo} /></div>
       </section>
@@ -257,7 +285,9 @@ export function RifinhaAdminPage() {
                           <div className="break-words font-medium leading-snug">{p.nome}</div>
                           <div className="whitespace-nowrap text-sm tabular-nums text-white/60">{maskPhone(p.telefone)}</div>
                           <div className="text-xs text-white/35">{dateTime(p.created_at)}
-                            {!p.pago && <span className={cx('ml-1.5', Date.now() - new Date(p.created_at).getTime() > MAIS_DE_UM_DIA ? 'text-amber-300' : 'text-white/50')}>({idade(p.created_at)} sem pagar)</span>}
+                            {!p.pago && (p.expira_em
+                              ? <Contagem expira={p.expira_em} />
+                              : <span className={cx('ml-1.5', Date.now() - new Date(p.created_at).getTime() > MAIS_DE_UM_DIA ? 'text-amber-300' : 'text-white/50')}>({idade(p.created_at)} sem pagar)</span>)}
                           </div>
                         </div>
                         <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -293,6 +323,30 @@ export function RifinhaAdminPage() {
           </Card>
         )}
       </div>
+
+      {expiradas.length > 0 && (
+        <section aria-label="Reservas expiradas" className="mt-6 rounded-2xl bg-white/[.03] p-4 ring-1 ring-white/10">
+          <h2 className="flex items-center gap-2 text-sm font-medium"><Clock className="size-4 text-rose-200" aria-hidden="true" /> Reservas expiradas (últimas 24 h)</h2>
+          <p className="mt-1 text-xs text-white/50">Passaram de 5 minutos sem pagamento confirmado e o número voltou para a lista. Se a pessoa pagou em cima da hora, reative.</p>
+          <ul className="mt-3 divide-y divide-white/5">
+            {expiradas.map((e) => (
+              <li key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
+                <span className="grid h-9 w-10 shrink-0 place-items-center rounded-lg bg-white/10 text-base font-bold tabular-nums text-white/60">{pad2(e.numero)}</span>
+                <div className="min-w-[8rem] flex-1">
+                  <div className="break-words text-sm font-medium leading-snug">{e.nome}</div>
+                  <div className="whitespace-nowrap text-xs tabular-nums text-white/55">{maskPhone(e.telefone)} · expirou {idade(e.expirou_em)}</div>
+                </div>
+                <div className="ml-auto flex shrink-0 items-center gap-2">
+                  <a href={`https://wa.me/${waPhone(e.telefone)}?text=${encodeURIComponent(`Olá, ${e.nome.split(' ')[0]}! Sua reserva do número ${pad2(e.numero)} na Rifinha expirou. Se você já pagou, me envia o comprovante que eu reativo.`)}`}
+                    target="_blank" rel="noreferrer" aria-label={`Falar com ${e.nome} no WhatsApp`}
+                    className="grid size-9 shrink-0 place-items-center rounded-full bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/40 transition hover:bg-emerald-500/30"><WhatsAppIcon className="size-4" /></a>
+                  <Button size="sm" variant="ghost" onClick={() => reativar(e)} disabled={agindo} aria-label={`Reativar o número ${pad2(e.numero)} como pago`}><Undo2 className="size-4" /> Reativar pago</Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {!!reservados && (
         <div className="mt-6 flex justify-center">
