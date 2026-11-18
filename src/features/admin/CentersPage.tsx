@@ -76,7 +76,7 @@ export function CentersPage() {
       </Card>
 
       {list.length === 0 && <p className="text-sm text-white/50">Nenhum centro cadastrado. Cadastre o do Rio de Janeiro e o de São Paulo.</p>}
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {list.map((c) => (
           <Card key={c.id} className={cx('relative', !c.ativo && 'opacity-60')}>
             <div className="flex items-start justify-between gap-2">

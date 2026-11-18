@@ -158,12 +158,12 @@ export function OrdersPage() {
       </>)}
 
       {list.length === 0 ? <Empty title={aba === 'aguardando' ? 'Nenhum pedido aguardando atendimento' : 'Nenhum pedido aqui'} /> : (
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {list.map((o, i) => {
             const sr = semResponsavel(o), sc = semContato(o), rp = reservaPerto(o)
             return (
               <motion.button key={o.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i * 0.03, 0.3) }}
-                onClick={() => setParams({ id: o.id })} className="text-left">
+                onClick={() => setParams({ id: o.id })} className="w-full min-w-0 text-left">
                 <Card className={cx('transition hover:ring-1 hover:ring-cyan-400/40', sr && 'ring-1 ring-orange-400/60', !sr && sc && 'ring-1 ring-amber-400/40')}>
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">

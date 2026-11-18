@@ -339,7 +339,7 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
             </Card>
           )}
 
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <Button variant="soft" onClick={() => nav(`/painel/pedidos?id=${pedido.id}`)}>Abrir pedido</Button>
             <Button variant="ghost" onClick={novaConsulta}><RotateCcw className="size-4" /> Novo pedido</Button>
           </div>

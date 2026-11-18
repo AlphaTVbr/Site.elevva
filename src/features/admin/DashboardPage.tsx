@@ -178,7 +178,7 @@ export function DashboardPage() {
               <Link to="/painel/arremates" className="text-xs text-cyan-300">Ver dinâmicas</Link>
             </div>
 
-            <div className="grid gap-5 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
               <ChartCard title="Total geral no período">
                 <div className="mb-4">
                   <div className="font-display text-3xl font-bold text-gold">{brl(geral)}</div>
@@ -205,7 +205,7 @@ export function DashboardPage() {
               <Kpi icon={<Receipt />} label="Média por cliente" value={brl(ticketCliente)} tone="coral" />
             </div>
 
-            <div className="grid gap-5 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
               <ChartCard title="Ações: produtos">
                 <HBars color={SERIES.violet} empty="Nenhuma ação confirmada no período."
                   rows={acoes.por_produto.map((p) => ({ label: nomeCurto(p.produto), value: p.total, sub: `${p.un} un.` }))} />
@@ -225,7 +225,7 @@ export function DashboardPage() {
         )
       })()}
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <ChartCard title="Pedidos por situação" right={<Link to="/painel/pedidos" className="text-xs text-cyan-300">Ver pedidos</Link>}>
           <Donut slices={slices} centerLabel="pedidos" />
         </ChartCard>
@@ -235,7 +235,7 @@ export function DashboardPage() {
         </ChartCard>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <ChartCard title="Vendas por vendedor">
           <HBars color={SERIES.violet} empty="Nenhuma venda no período."
             rows={sellers.slice(0, 6).map((r) => ({ label: r.nome, value: r.faturamento,
@@ -245,7 +245,7 @@ export function DashboardPage() {
           {goals.length === 0 ? (
             <p className="py-6 text-center text-sm text-white/40">Nenhuma meta ativa. <Link to="/painel/metas" className="text-cyan-300 underline">Criar meta</Link></p>
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {goals.map((g) => (
                 <GoalRing key={g.id} pct={g.pct}
                   title={`${g.vendedor || 'Loja'} · ${PERIODO_META[g.periodo] ?? g.periodo}`}
@@ -257,7 +257,7 @@ export function DashboardPage() {
       </div>
 
       {/* ATENDIMENTO (Fase 2) */}
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <ChartCard title="Tempo até o 1º contato (site, horário comercial)">
           <HBars color={SERIES.teal} empty="Nenhum pedido do site no período." format={(m) => fmtMin(m)}
             rows={(svc?.primeiro_contato ?? []).map((r) => ({

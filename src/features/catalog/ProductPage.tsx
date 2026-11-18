@@ -28,7 +28,7 @@ export function ProductPage() {
   return (
     <div className="mx-auto max-w-4xl">
       <button onClick={() => nav(-1)} className="mb-3 flex items-center gap-1 text-sm text-white/60"><ArrowLeft className="size-4" /> Voltar</button>
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <div>
           <motion.div layoutId={`img-${p.id}`} className="glass aspect-square overflow-hidden rounded-3xl">
             <ProductVisual product={p} icon={cat?.icone} index={img} />
