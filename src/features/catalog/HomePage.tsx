@@ -114,7 +114,7 @@ export function HomePage() {
           )}
 
           {/* EM DESTAQUE (carrossel de ofertas) */}
-          {offers.length > 0 && (
+          {ct.mostrar_destaques && offers.length > 0 && (
             <motion.section {...fadeUp} transition={{ duration: 0.6 }} aria-labelledby="ofertas-titulo" className="mb-16">
               <h2 id="ofertas-titulo" className="mb-5 font-display text-2xl font-bold sm:text-3xl">
                 Em <span className="shimmer">destaque</span>

@@ -21,6 +21,7 @@ export interface SiteContent {
   mostrar_faixa: boolean
   faixa_itens: string[]
   mostrar_pilares: boolean
+  mostrar_destaques: boolean
   pilares: Pillar[]
   mostrar_role: boolean
   role_texto: string
@@ -54,6 +55,7 @@ export const DEFAULT_CONTENT: SiteContent = {
   mostrar_faixa: true,
   faixa_itens: ['Autenticidade', 'Procedência', 'Pix ou cartão', 'Motoboy na região', 'Envio para todo o Brasil', 'Atendimento no WhatsApp'],
   mostrar_pilares: true,
+  mostrar_destaques: true,
   pilares: [
     { icone: 'badge', titulo: 'Verificação de autenticidade', texto: 'Conferência de segurança, apresentação e procedência para uma compra com mais confiança.' },
     { icone: 'scale', titulo: 'Transparência', texto: 'Preços claros e fixos, apresentação detalhada e resumo completo do pedido antes de confirmar.' },
