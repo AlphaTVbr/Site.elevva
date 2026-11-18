@@ -2,7 +2,7 @@ import { useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { AlertTriangle, Clock, Hand, MessageCircleOff, Package, Search, SlidersHorizontal, UserX, X } from 'lucide-react'
 import { MotoIcon } from '../../components/BrandIcons'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../lib/api'
 import { brl, dateTime, digits, ENTREGA_LABEL, STATUS_LABEL, timeLeft } from '../../lib/format'
 import { Card, Empty, Select, Spinner, StatusBadge, cx, toast } from '../../components/ui'
@@ -47,7 +47,12 @@ export function OrdersPage() {
   const [params, setParams] = useSearchParams()
   const openId = params.get('id')
 
-  const refresh = useCallback(() => api.listOrders().then(setOrders).catch(() => setOrders([])), [])
+  // falha de rede não esvazia a lista (a equipe acharia que não há pedidos); resposta antiga não sobrescreve a mais nova
+  const seq = useRef(0)
+  const refresh = useCallback(() => {
+    const eu = ++seq.current
+    return api.listOrders().then((l) => { if (eu === seq.current) setOrders(l) }).catch(() => { if (eu === seq.current) setOrders((o) => o ?? []) })
+  }, [])
   useEffect(() => {
     refresh()
     api.listStaff().then(setStaff).catch(() => {})

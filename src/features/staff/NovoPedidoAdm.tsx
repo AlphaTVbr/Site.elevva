@@ -64,6 +64,7 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
 
   // 6) concluído
   const [pedido, setPedido] = useState<Order | null>(null)
+  const [semDetalhe, setSemDetalhe] = useState<{ codigo: string } | null>(null)
 
   // CEP → cidade e cotação (só consulta: nada é gravado)
   useEffect(() => {
@@ -92,7 +93,7 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
 
   function novaConsulta() {
     setCep(''); setOpts(null); setOpcao(''); setQuoteId(null); setLines([]); setDados(null)
-    setValor(''); setFreteComb(''); setFreteMeio(''); setForma('pix'); setPedido(null); setFase('cotacao')
+    setValor(''); setFreteComb(''); setFreteMeio(''); setForma('pix'); setPedido(null); setSemDetalhe(null); setFase('cotacao')
   }
 
   // 2) Registrar pedido: grava a cotação escolhida (para o banco validar o frete) e segue para os dados
@@ -153,8 +154,10 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
       ehMotoboy ? freteMeio || null : null)
       toast.ok(`Pedido #${r.codigo} registrado · ${STATUS_LABEL[r.status] ?? r.status}`)
       load()
-      setPedido(await api.getOrder(r.id))
+      // o pedido JÁ foi criado: falha ao buscar os detalhes não pode deixar o botão de salvar liberado (criaria um segundo pedido)
+      setSemDetalhe({ codigo: String(r.codigo) })
       setFase('concluido')
+      try { setPedido(await api.getOrder(r.id)); setSemDetalhe(null) } catch { toast.err(new Error(`Pedido #${r.codigo} foi registrado, mas não consegui abrir os detalhes. Veja em Pedidos.`)) }
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (e) { toast.err(e) } finally { setSalvando(false) }
   }
@@ -302,6 +305,12 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
       )}
 
       {/* 5-6) CONCLUÍDO: etiqueta e mensagem */}
+      {fase === 'concluido' && !pedido && semDetalhe && (
+        <Card className="ring-1 ring-emerald-400/30">
+          <p className="flex items-center gap-2 font-display text-lg"><CheckCircle2 className="size-5 text-emerald-300" /> Pedido #{semDetalhe.codigo} registrado</p>
+          <p className="mt-1 text-sm text-white/60">Não consegui carregar os detalhes agora. O pedido está salvo: abra a lista de Pedidos para conferir e enviar a mensagem.</p>
+        </Card>
+      )}
       {fase === 'concluido' && pedido && (
         <div className="flex flex-col gap-4">
           <Card className="ring-1 ring-emerald-400/30">

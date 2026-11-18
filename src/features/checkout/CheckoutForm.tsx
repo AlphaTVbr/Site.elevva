@@ -205,14 +205,16 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
   useEffect(() => {
     const d = brPhone(c.telefone)
     if (!phoneOk(d)) { setLookup(null); setUsarSalvo(false); return }
+    let alive = true   // telefone editado enquanto a consulta anterior voltava: a resposta velha não vale
     const t = setTimeout(async () => {
       try {
         const r = await api.lookupCustomer(d)
+        if (!alive) return
         setLookup(r)
         setUsarSalvo(r.found)
       } catch { /* ignora */ }
     }, 400)
-    return () => clearTimeout(t)
+    return () => { alive = false; clearTimeout(t) }
   }, [c.telefone])
 
   // CEP => endereço (ViaCEP)

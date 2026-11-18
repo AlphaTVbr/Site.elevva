@@ -61,11 +61,14 @@ export function makeArrematesApi(sb: SupabaseClient, friendly: (m: string) => st
       return must(await sb.from('arremate_padroes').select('id,nome,descricao,ativo,ordem').eq('ativo', true).order('ordem')) as ArrematePadrao[]
     },
     async listDinamicas() {
-      const [ds, vs] = await Promise.all([
-        sb.from('arremate_dinamicas').select('*').order('data', { ascending: false }).order('created_at', { ascending: false }),
-        sb.from('arremate_vendas').select('dinamica_id,valor'),
-      ])
-      const vendas = must(vs) as any[]
+      // o servidor devolve no máximo 1000 linhas por consulta: busca em páginas para os totais não ficarem menores que o real
+      const vendas: any[] = []
+      for (let de = 0; ; de += 1000) {
+        const pag = must(await sb.from('arremate_vendas').select('dinamica_id,valor').order('id').range(de, de + 999)) as any[]
+        vendas.push(...pag)
+        if (pag.length < 1000) break
+      }
+      const ds = await sb.from('arremate_dinamicas').select('*').order('data', { ascending: false }).order('created_at', { ascending: false })
       return (must(ds) as any[]).map((d) => {
         const minhas = vendas.filter((v) => v.dinamica_id === d.id)
         return { ...d, linhas: minhas.length, total: n2(minhas.reduce((s, v) => s + Number(v.valor), 0)) }
