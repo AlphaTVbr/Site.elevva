@@ -5,7 +5,7 @@ import { api } from '../../lib/api'
 import { WhatsAppIcon } from '../../components/BrandIcons'
 import { useSession } from '../../lib/store'
 import { brl, brPhone, dateTime, maskPhone, phoneOk, waPhone } from '../../lib/format'
-import type { RifinhaExpirada, RifinhaNumero } from '../../lib/api/rifinha'
+import { TOTAL_MAX, TOTAL_MIN, type RifinhaExpirada, type RifinhaNumero } from '../../lib/api/rifinha'
 import { Button, Card, Input, Select, Sheet, Spinner, cx, toast } from '../../components/ui'
 import { usePagina } from '../sorteio/usePagina'
 import { BotaoSaldo, MASCARA, useSaldoOculto } from '../../lib/saldo'
@@ -66,6 +66,10 @@ export function RifinhaAdminPage() {
   const [fContatoNome, setFContatoNome] = useState('')
   const [fContatoZap, setFContatoZap] = useState('')
   const [fErro, setFErro] = useState<string | null>(null)
+  const [total, setTotal] = useState<number>(RIFINHA.total)   // quantidade de números da rifinha
+  const [totalAberto, setTotalAberto] = useState(false)
+  const [fTotal, setFTotal] = useState('')
+  const [tErro, setTErro] = useState<string | null>(null)
   const [premios, setPremios] = useState<string[] | null>(null)      // null = ainda não editados (valem os padrão)
   const [premiosAberto, setPremiosAberto] = useState(false)
   const [fPremios, setFPremios] = useState<string[]>([])
@@ -79,15 +83,16 @@ export function RifinhaAdminPage() {
     if (!silencioso) { setBusy(true); setErro(null) }
     try {
       // a atualização automática só busca o que muda sozinho (a lista e as expiradas); Pix e prêmios só no carregamento normal
-      const [l, c, pr, ex] = await Promise.allSettled(silencioso
-        ? [api.rifinha.listar(), Promise.resolve(null), Promise.resolve(null), api.rifinha.expiradas()]
-        : [api.rifinha.listar(), api.rifinha.configObter(), api.rifinha.premios(), api.rifinha.expiradas()])
+      const [l, c, pr, ex, tt] = await Promise.allSettled(silencioso
+        ? [api.rifinha.listar(), Promise.resolve(null), Promise.resolve(null), api.rifinha.expiradas(), Promise.resolve(null)]
+        : [api.rifinha.listar(), api.rifinha.configObter(), api.rifinha.premios(), api.rifinha.expiradas(), api.rifinha.total()])
       if (eu !== seq.current) return
       if (l.status === 'rejected') throw l.reason            // sem a lista não há o que mostrar
       setDados(l.value as RifinhaNumero[]); setDesatualizado(false)
       if (ex.status === 'fulfilled') setExpiradas(ex.value as RifinhaExpirada[])
       if (!silencioso && c.status === 'fulfilled') setPix(c.value as PixConfig | null)          // Pix e prêmios são opcionais: se falharem, o resto continua
       if (!silencioso && pr.status === 'fulfilled') setPremios(pr.value as string[] | null)
+      if (!silencioso && tt.status === 'fulfilled' && typeof tt.value === 'number') setTotal(tt.value)
     }
     catch (e) { if (eu !== seq.current) return; if (silencioso) setDesatualizado(true); else setErro(e instanceof Error ? e.message : String(e)) }
     finally { if (!silencioso) setBusy(false) }
@@ -113,7 +118,7 @@ export function RifinhaAdminPage() {
 
   async function copiarModelo() {
     try {
-      await copiar(modeloGrupo(dados ?? [], premiosAtuais))
+      await copiar(modeloGrupo(dados ?? [], premiosAtuais, total))
       toast.ok('Modelo copiado. É só colar no grupo.')
       setCopiado(true); setTimeout(() => setCopiado(false), 2500)
     } catch (e) { toast.err(e) }
@@ -149,6 +154,21 @@ export function RifinhaAdminPage() {
     } catch (e) { toast.err(e) } finally { setAgindo(false) }
   }
 
+  function abrirTotal() { setFTotal(String(total)); setTErro(null); setTotalAberto(true) }
+  async function salvarTotal() {
+    const n = Number(fTotal)
+    if (!Number.isInteger(n) || n < TOTAL_MIN || n > TOTAL_MAX) return setTErro(`Escolha um número inteiro de ${TOTAL_MIN} a ${TOTAL_MAX}.`)
+    setAgindo(true); setTErro(null)
+    try {
+      const r = await api.rifinha.totalSalvar(n)
+      if (!r.ok) {
+        return setTErro(r.erro === 'abaixo_do_reservado'
+          ? `O número ${pad2(r.maior ?? 0)} já está reservado. Para ter só ${n} números, libere antes os números acima de ${pad2(n)}, ou escolha pelo menos ${r.maior}.`
+          : `Escolha um número inteiro de ${TOTAL_MIN} a ${TOTAL_MAX}.`)
+      }
+      setTotal(r.total); setTotalAberto(false); toast.ok(`A rifinha agora tem ${r.total} números`); await carregar()
+    } catch (e) { setTErro(e instanceof Error ? e.message : String(e)) } finally { setAgindo(false) }
+  }
   function abrirPremios() { setFPremios([...premiosAtuais]); setPErro(null); setPremiosAberto(true) }
   async function salvarPremios() {
     const lista = fPremios.map((t) => t.trim().replace(/\s+/g, ' '))
@@ -205,7 +225,7 @@ export function RifinhaAdminPage() {
   }
 
   const stats: [string, string][] = [
-    ['Reservados', `${reservados}/${RIFINHA.total}`],
+    ['Reservados', `${reservados}/${total}`],
     ['Pagos', String(pagos)],
     ['Recebido', oculto ? MASCARA : brl(pagos * RIFINHA.preco)],
     ['A receber', oculto ? MASCARA : brl((reservados - pagos) * RIFINHA.preco)],
@@ -219,7 +239,9 @@ export function RifinhaAdminPage() {
         <img src="/elevva-512.webp" alt="" width={56} height={56} className="gold-ring size-14 shrink-0 rounded-full" />
         <div className="min-w-0">
           <h1 className="font-display text-2xl font-bold tracking-wide text-gold">Rifinha</h1>
-          <p className="text-sm text-white/55">{brl(RIFINHA.preco)} por número, {RIFINHA.total} números</p>
+          <p className="text-sm text-white/55">{brl(RIFINHA.preco)} por número, {total} números
+            <button type="button" onClick={abrirTotal} className="ml-2 rounded-full px-2 py-0.5 text-xs font-medium text-cyan-200 underline underline-offset-2 hover:text-cyan-100">Alterar quantidade</button>
+          </p>
         </div>
       </header>
 
@@ -287,7 +309,7 @@ export function RifinhaAdminPage() {
         {dados === null ? (erro ? null : <Spinner label="Carregando…" />) : (
           <Card className="p-0">
             <ol className="divide-y divide-white/5">
-              {Array.from({ length: RIFINHA.total }, (_, i) => i + 1).map((n) => {
+              {Array.from({ length: Math.max(total, (dados ?? []).reduce((m, p) => Math.max(m, p.numero), 0)) }, (_, i) => i + 1).map((n) => {
                 const p = dono.get(n)
                 return (
                   <li key={n} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
@@ -367,6 +389,27 @@ export function RifinhaAdminPage() {
           <Button variant="danger" size="sm" onClick={() => { setConfirmacao(''); setLimparAberto(true) }}><Trash2 className="size-4" /> Zerar rifinha</Button>
         </div>
       )}
+
+      <Sheet open={totalAberto} onClose={() => !agindo && setTotalAberto(false)} title="Quantidade de números">
+        <div className="flex flex-col gap-3">
+          <p className="text-sm text-white/60">Quantos números a rifinha vai ter (de {TOTAL_MIN} a {TOTAL_MAX}). Vale na hora para o site, o painel e o modelo do grupo. Não dá para ficar abaixo de um número já reservado.</p>
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-medium text-white/75">Números</span>
+            <Input inputMode="numeric" value={fTotal} onChange={(e) => setFTotal(e.target.value.replace(/\D/g, '').slice(0, 3))} disabled={agindo} aria-describedby={tErro ? 'total-erro' : undefined} />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            {[20, 30, 40, 50, 100].map((q) => (
+              <button key={q} type="button" onClick={() => setFTotal(String(q))} disabled={agindo}
+                className={cx('rounded-full px-3 py-1 text-sm ring-1 transition', fTotal === String(q) ? 'bg-cyan-400/15 text-cyan-100 ring-cyan-300' : 'bg-white/5 text-white/70 ring-white/15 hover:bg-white/10')}>{q}</button>
+            ))}
+          </div>
+          {tErro && <p id="total-erro" role="alert" className="rounded-xl bg-rose-500/15 px-3 py-2 text-sm text-rose-100 ring-1 ring-rose-400/40">{tErro}</p>}
+          <div className="flex gap-2">
+            <Button variant="ghost" className="flex-1" onClick={() => setTotalAberto(false)} disabled={agindo}>Cancelar</Button>
+            <Button className="flex-1" onClick={salvarTotal} loading={agindo}>Salvar</Button>
+          </div>
+        </div>
+      </Sheet>
 
       <Sheet open={premiosAberto} onClose={() => !agindo && setPremiosAberto(false)} title="Editar prêmios">
         <div className="flex flex-col gap-3">

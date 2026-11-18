@@ -1,0 +1,38 @@
+// Teste de navegador (Playwright), modo demonstração. Veja tests/e2e/README.md.
+const E2E_OUT = (process.env.E2E_OUT || require('os').tmpdir() + '/elevva-e2e') + '/'; require('fs').mkdirSync(E2E_OUT, { recursive: true })
+const E2E_BASE = process.env.BASE_URL || 'http://127.0.0.1:5199'
+const { chromium } = require('playwright'); const fs = require('fs'); const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8')
+const B = E2E_BASE; const R = []; const ok = (n, c, x = '') => R.push([c ? 'OK ' : 'FALHA', n, x])
+;(async () => {
+  const br = await chromium.launch(); const ctx = await br.newContext({ viewport: { width: 390, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] }); const p = await ctx.newPage()
+  const errs = []; p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()) })
+  await p.goto(B + '/login'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForSelector('text=Modo demonstração'); await p.click('button:has-text("Ana")'); await p.waitForTimeout(800)
+  await p.goto(B + '/rifinha-admin'); await p.waitForSelector('text=Reservados')
+  ok('Q01 padrão: 40 números', /40 números/.test(await p.locator('header').innerText()) && /0\/40/.test(await p.locator('section[aria-live=polite]').innerText()))
+  const alterar = async (n) => { await p.getByRole('button', { name: 'Alterar quantidade' }).click(); await p.getByLabel('Números', { exact: true }).fill(String(n)); await p.getByRole('button', { name: 'Salvar', exact: true }).click(); await p.waitForTimeout(600) }
+  await alterar(25)
+  ok('Q02 mudar para 25: painel mostra 0/25 e "25 números"', /0\/25/.test(await p.locator('section[aria-live=polite]').innerText()) && /25 números/.test(await p.locator('header').innerText()))
+  ok('Q03 a lista do painel tem 25 linhas', (await p.locator('ol.divide-y > li').count()) === 25, String(await p.locator('ol.divide-y > li').count()))
+  await p.getByRole('button', { name: /Copiar modelo/ }).click(); await p.waitForTimeout(400)
+  const modelo = await p.evaluate(() => navigator.clipboard.readText())
+  ok('Q04 modelo do grupo: "25 NÚMEROS" e vai até o 25', /25 NÚMEROS/.test(modelo) && /\n25 -/.test(modelo) && !/\n26 -/.test(modelo))
+  // público
+  await p.goto(B + '/rifinha'); await p.waitForSelector('text=Escolha seus números'); await p.waitForTimeout(800)
+  ok('Q05 site: grade com 25 números e "25 livres de 25"', (await p.locator('button[aria-label^="Número "]').count()) === 25 && /25 livres de 25/.test(await p.locator('body').innerText()))
+  await p.click('button[aria-label="Número 25, disponível"]'); await p.fill('input[autocomplete=name]', 'Bia Lima'); await p.fill('input[type=tel]', '(11) 98888-7777'); await p.getByRole('button', { name: /Reservar/ }).click(); await p.waitForSelector('text=Números reservados!')
+  ok('Q06 reservar o último número (25) funciona', true)
+  // não deixa reduzir abaixo do reservado
+  await p.goto(B + '/rifinha-admin'); await p.waitForSelector('text=Reservados'); await alterar(20)
+  const err = await p.locator('#total-erro').innerText().catch(() => '')
+  ok('Q07 baixar para 20 com o 25 reservado: recusa e explica', /número 25 já está reservado/.test(err), err.slice(0, 120))
+  await p.getByLabel('Números', { exact: true }).fill('300'); await p.getByRole('button', { name: 'Salvar', exact: true }).click(); await p.waitForTimeout(300)
+  ok('Q08 300 (acima do máximo): recusa', /de 5 a 200/.test(await p.locator('#total-erro').innerText()))
+  await p.getByLabel('Números', { exact: true }).fill('3'); await p.getByRole('button', { name: 'Salvar', exact: true }).click(); await p.waitForTimeout(300)
+  ok('Q09 3 (abaixo do mínimo): recusa', /de 5 a 200/.test(await p.locator('#total-erro').innerText()))
+  await p.evaluate(AXE); const ax = await p.evaluate(async () => (await axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] } })).violations.map((v) => v.id + '(' + v.nodes.length + ')'))
+  ok('Q10 acessibilidade da janela de quantidade', ax.length === 0, ax.join(','))
+  await p.getByRole('button', { name: 'Cancelar' }).click(); await alterar(60)
+  ok('Q11 subir para 60 com o 25 reservado: funciona', /0?1\/60/.test(await p.locator('section[aria-live=polite]').innerText()) || /1\/60/.test(await p.locator('section[aria-live=polite]').innerText()))
+  ok('Q12 sem erros de console', errs.length === 0, errs.slice(0, 2).join('|'))
+  await br.close(); console.log(R.map((r) => r.join(' | ')).join('\n')); console.log('TOTAL', R.length, 'FALHAS', R.filter((r) => r[0] === 'FALHA').length)
+})().catch((e) => { console.log(R.map((r) => r.join(' | ')).join('\n')); console.error('ERRO', e.message.split('\n').slice(0, 6).join(' | ')); process.exit(1) })
