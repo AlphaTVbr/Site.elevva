@@ -255,19 +255,15 @@ function Hero({ ct }: { ct: SiteContent }) {
               {ct.hero_subtitulo}
             </motion.p>
           )}
-          <motion.div {...entra(0.1)}
-            className="mt-6 flex flex-wrap justify-center gap-3 md:justify-start">
+          {/* os dois botões com a mesma largura, um sobre o outro: catálogo (principal) e cotação de frete (opcional) */}
+          <motion.div {...entra(0.1)} className="mx-auto mt-6 flex w-full min-w-0 max-w-sm flex-col gap-3 px-3 md:mx-0 md:px-0">
             {ct.hero_botao_principal && (
-              <a href="#catalogo" className="btn-neon shine group inline-flex h-12 items-center gap-2 rounded-2xl px-6 font-semibold">
+              <a href="#catalogo" className="btn-neon shine group inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl px-6 font-semibold">
                 {ct.hero_botao_principal} <ArrowRight className="size-4 transition group-hover:translate-x-1" />
               </a>
             )}
+            {ct.hero_frete_titulo && <FreteRapido titulo={ct.hero_frete_titulo} />}
           </motion.div>
-          {ct.hero_frete_titulo && (
-            <motion.div {...entra(0.15)} className="mt-5 w-full min-w-0 px-3 md:px-0">
-              <FreteRapido titulo={ct.hero_frete_titulo} />
-            </motion.div>
-          )}
           {ct.hero_link && (
             <motion.a href="#catalogo" {...entra(0.2)}
               className="mt-4 hidden text-xs tracking-wider text-cyan-200/70 underline-offset-4 hover:underline md:inline-block">

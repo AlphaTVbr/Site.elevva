@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Loader2, MapPin, Truck } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
+import { ChevronDown, Loader2, MapPin, Truck } from 'lucide-react'
+import { cx } from '../../components/ui'
 import { api } from '../../lib/api'
 import { useCart, useCatalog } from '../../lib/store'
 import { digits, maskCep } from '../../lib/format'
@@ -19,12 +20,16 @@ type Resultado = { cep: string; r: ShippingResult; base: 'carrinho' | 'unidade' 
 export function FreteRapido({ titulo }: { titulo: string }) {
   const lines = useCart((s) => s.lines)
   const products = useCatalog((s) => s.products)
-  const nav = useNavigate()
   const [cep, setCep] = useState('')
   const [erro, setErro] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [res, setRes] = useState<Resultado | null>(null)
   const seq = useRef(0)
+  const [aberto, setAberto] = useState(false)
+  const reduz = useReducedMotion()
+  const campo = useRef<HTMLInputElement>(null)
+  // ao abrir, o cursor já vai para o CEP (no celular abre o teclado numérico)
+  useEffect(() => { if (aberto) campo.current?.focus() }, [aberto])
 
   async function calcular(ev: React.FormEvent) {
     ev.preventDefault()
@@ -48,30 +53,37 @@ export function FreteRapido({ titulo }: { titulo: string }) {
   }
 
   const r = res?.r
-  const escolher = () => document.getElementById('catalogo')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
 
   return (
-    <section aria-label="Calcular frete" className="mx-auto w-full min-w-0 max-w-sm md:mx-0">
-      <form onSubmit={calcular} noValidate className="glass rounded-2xl p-3.5 text-left ring-1 ring-white/10">
-        <label htmlFor="frete-cep" className="mb-2 flex items-center gap-2 text-sm font-semibold text-white/90">
-          <Truck className="size-4 text-cyan-300" aria-hidden="true" /> {titulo}
-        </label>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <input id="frete-cep" inputMode="numeric" autoComplete="postal-code" placeholder="00000-000" maxLength={9}
-            value={cep} onChange={(e) => { setCep(maskCep(e.target.value)); setErro(null) }}
-            aria-invalid={!!erro} aria-describedby={erro ? 'frete-erro' : undefined}
-            className="h-12 w-full min-w-0 sm:flex-1 rounded-xl bg-white/[.06] px-3.5 text-base tabular-nums text-white placeholder:text-white/40 ring-1 ring-white/15 focus:outline-none focus:ring-2 focus:ring-cyan-400/60" />
-          <button type="submit" disabled={busy}
-            className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-white/10 px-5 font-semibold text-white ring-1 ring-[#f5cd6b]/50 transition hover:bg-white/15 hover:ring-[#f5cd6b] disabled:opacity-70 sm:w-auto">
-            {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <MapPin className="size-4" aria-hidden="true" />} {busy ? 'Calculando' : 'Calcular'}
-          </button>
-        </div>
-        {erro && <p id="frete-erro" role="alert" className="mt-2 text-sm text-rose-200">{erro}</p>}
+    <section aria-label="Calcular frete" className="w-full min-w-0">
+      {/* opcional: a cotação só abre se o cliente quiser */}
+      <button type="button" aria-expanded={aberto} aria-controls="frete-painel" onClick={() => setAberto((v) => !v)}
+        className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-white/[.05] px-6 font-semibold text-white ring-1 ring-[#f5cd6b]/45 backdrop-blur transition hover:bg-white/10 hover:ring-[#f5cd6b]">
+        <Truck className="size-4 text-[#ffd977]" aria-hidden="true" /> {titulo}
+        <ChevronDown className={cx('size-4 text-white/60 transition', aberto && 'rotate-180')} aria-hidden="true" />
+      </button>
 
-        <div aria-live="polite">
-          {res && r && <ResultadoFrete r={r} base={res.base} temCarrinho={lines.length > 0} onEscolher={escolher} onFinalizar={() => nav('/carrinho')} />}
-        </div>
-      </form>
+      {aberto && (
+        <motion.form id="frete-painel" onSubmit={calcular} noValidate initial={reduz ? false : { opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }}
+          className="glass mt-2 rounded-2xl p-3.5 text-left ring-1 ring-white/10">
+          <label htmlFor="frete-cep" className="mb-2 block text-sm font-semibold text-white/90">Digite o seu CEP</label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input ref={campo} id="frete-cep" inputMode="numeric" autoComplete="postal-code" placeholder="00000-000" maxLength={9}
+              value={cep} onChange={(e) => { setCep(maskCep(e.target.value)); setErro(null) }}
+              aria-invalid={!!erro} aria-describedby={erro ? 'frete-erro' : undefined}
+              className="h-12 w-full min-w-0 rounded-xl bg-white/[.06] px-3.5 text-base tabular-nums text-white ring-1 ring-white/15 placeholder:text-white/40 focus:outline-none focus:ring-2 focus:ring-cyan-400/60 sm:flex-1" />
+            <button type="submit" disabled={busy}
+              className="btn-neon inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-xl px-5 font-semibold disabled:opacity-70 sm:w-auto">
+              {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <MapPin className="size-4" aria-hidden="true" />} {busy ? 'Calculando' : 'Calcular'}
+            </button>
+          </div>
+          {erro && <p id="frete-erro" role="alert" className="mt-2 text-sm text-rose-200">{erro}</p>}
+
+          <div aria-live="polite">
+            {res && r && <ResultadoFrete r={r} base={res.base} />}
+          </div>
+        </motion.form>
+      )}
     </section>
   )
 }
