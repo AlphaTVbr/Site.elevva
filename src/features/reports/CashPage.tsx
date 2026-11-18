@@ -10,7 +10,13 @@ import type { CashRow } from '../../lib/types'
 export function CashPage() {
   const [day, setDay] = useState(today())
   const [rows, setRows] = useState<CashRow[] | null>(null)
-  useEffect(() => { setRows(null); api.reportCash(day).then(setRows) }, [day])
+  const [erro, setErro] = useState(false)
+  useEffect(() => {
+    let alive = true   // clicar rápido nas setas: só a resposta do dia atual vale
+    setRows(null); setErro(false)
+    api.reportCash(day).then((r) => { if (alive) setRows(r) }).catch(() => { if (alive) setErro(true) })
+    return () => { alive = false }
+  }, [day])
   const move = (n: number) => { const d = new Date(day + 'T12:00:00'); d.setDate(d.getDate() + n); setDay(d.toLocaleDateString('sv-SE')) }
 
   const total = (rows ?? []).reduce((s, r) => s + r.valor_recebido, 0)
@@ -32,7 +38,8 @@ export function CashPage() {
         <button onClick={() => move(1)} disabled={day >= today()} className="rounded-xl p-2 ring-1 ring-white/10 hover:bg-white/5 disabled:opacity-30" aria-label="Próximo dia"><ChevronRight className="size-4" /></button>
         {day !== today() && <button onClick={() => setDay(today())} className="text-xs text-cyan-300 underline">Hoje</button>}
       </div>
-      {!rows ? <Spinner /> : (
+      {erro ? <p role="alert" className="rounded-xl bg-rose-500/15 px-3 py-2 text-sm text-rose-100 ring-1 ring-rose-400/40">Não consegui carregar o caixa deste dia. Confira a conexão e tente de novo.</p>
+      : !rows ? <Spinner /> : (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             <Kpi label="Total recebido" value={brl(total)} hint={`${count} pagamento(s)`} />

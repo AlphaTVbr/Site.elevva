@@ -1,4 +1,4 @@
-import { brl, digits, maskCep, maskPhone, PAY_LABEL } from './format'
+import { brl, digits, waDigits, maskCep, maskPhone, PAY_LABEL } from './format'
 import type { CustomerData, Delivery, Order, PayMethod } from './types'
 
 export const DEFAULT_CONTACT_TEMPLATE =
@@ -92,8 +92,7 @@ export function mensagemConfirmacao(o: Order) {
 }
 
 export function waLink(phone: string, text: string) {
-  let d = digits(phone)
-  if (d && !d.startsWith('55')) d = '55' + d
+  const d = waDigits(digits(phone))
   return `https://wa.me/${d}?text=${encodeURIComponent(text)}`
 }
 

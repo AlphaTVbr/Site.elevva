@@ -61,8 +61,10 @@ export function RifinhaPage() {
   const [pronto, setPronto] = useState<Pronto | null>(lerPagamento)
   const [verPagamento, setVerPagamento] = useState(true)   // false = a pessoa tocou em "Voltar": a reserva continua guardada e aparece um aviso no topo
   const trava = useRef(false)
+  const reservouEm = useRef(0)   // quando a última reserva foi feita: consulta de ocupados iniciada ANTES dela não pode apagar a tela do Pix
 
   const atualizar = useCallback(async () => {
+    const inicio = Date.now()
     try {
       const o = await api.rifinha.ocupados()
       setOcupados(o)
@@ -70,7 +72,7 @@ export function RifinhaPage() {
       setCarregou(true); setSemConexao(false)
       // números que a equipe liberou depois saem da tela de pagamento guardada
       setPronto((pr) => {
-        if (!pr) return pr
+        if (!pr || inicio < reservouEm.current) return pr   // resposta velha: não conhece a reserva nova
         const ainda = pr.numeros.filter((n) => o.includes(n))
         if (ainda.length === pr.numeros.length) return pr
         const novo = ainda.length ? { ...pr, numeros: ainda } : null
@@ -118,6 +120,7 @@ export function RifinhaPage() {
         const junta = !!pronto && pronto.telefone === tel11
         const numeros = junta ? [...new Set([...pronto!.numeros, ...r.numeros])].sort((a, b) => a - b) : r.numeros
         const novo = { numeros, nome: nm, zap, pix: r.pix, telefone: tel11, inicio: Date.now() }
+        reservouEm.current = Date.now()
         guardarPagamento(novo); setPronto(novo); setVerPagamento(true)
         setEscolhidos([])
       } else {
