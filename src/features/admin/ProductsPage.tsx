@@ -44,7 +44,7 @@ export function ProductsPage() {
           {list.filter((p) => p.ativo && !hasDims(p)).length} produto(s) sem peso ou medidas da embalagem. Sem isso o Sedex não é cotado e o pedido entra com frete a definir.
         </div>
       )}
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {list.map((p) => {
           const margin = p.custo != null && p.preco_venda ? ((p.preco_venda - p.custo) / p.preco_venda) * 100 : null
           return (

@@ -123,7 +123,7 @@ export function ContentPage() {
       </Section>
 
       <Section title="Rodapé e redes">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Nome no rodapé" hint="1ª palavra em dourado, resto em roxo"><Input value={c.rodape_nome} onChange={(e) => up('rodape_nome', e.target.value)} /></Field>
           <Field label="Slogan"><Input value={c.rodape_slogan} onChange={(e) => up('rodape_slogan', e.target.value)} /></Field>
           <Field label="Instagram" hint="ex.: @elevvapharma — vazio = esconder"><Input value={c.instagram} onChange={(e) => up('instagram', e.target.value)} /></Field>

@@ -240,7 +240,7 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
       {isAdmin && (
         <div className="rounded-xl bg-violet-500/5 p-3 ring-1 ring-violet-400/20">
           <p className="mb-2 flex items-center gap-1 text-sm font-medium text-violet-200"><Repeat className="size-4" /> Reatribuir (só ADM)</p>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <Select value={reUser} onChange={(e) => setReUser(e.target.value)}>
               <option value="">Sem responsável</option>
               {staff.filter((s) => s.ativo && !s.removido_em).map((s) => <option key={s.id} value={s.id}>{s.nome}{s.ausente ? ' (off)' : ''}</option>)}
@@ -292,7 +292,7 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
           </div>
         </Block>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Block title="Cliente">
             <div className="text-sm">{o.cliente_nome}</div>
             <div className="text-sm text-white/70">{maskPhone(o.cliente_telefone)}</div>
