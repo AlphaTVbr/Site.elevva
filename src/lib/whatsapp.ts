@@ -2,7 +2,7 @@ import { brl, digits, waDigits, maskCep, maskPhone, PAY_LABEL } from './format'
 import type { CustomerData, Delivery, Order, PayMethod } from './types'
 
 export const DEFAULT_CONTACT_TEMPLATE =
-  'Olá, {nome}! Aqui é {atendente}, da Elevva Pharma Shop. Recebemos o seu pedido #{pedido}:\n\n{itens}\n\nProdutos: {produtos}\nFrete: {frete}\nTotal: {total}\nPagamento: {pagamento}\nEntrega: {endereco}\n\nPosso confirmar os dados para seguirmos com o pagamento?'
+  'Olá, {primeiro_nome}! Aqui é {atendente}, da Elevva Pharma Shop 💜\n\nRecebi o seu pedido *#{pedido}*:\n\n{itens}\n\nProdutos: {produtos}\nFrete: {frete}\n*Total: {total}*\nPagamento: {pagamento}\n\n📍 Entrega em:\n{endereco}\n\nEstá tudo certo com os dados? Se estiver, me responde "ok" que seguimos com o pagamento 😊'
 
 /** Variáveis aceitas no modelo da mensagem (painel ADM › Configurações). */
 export const CONTACT_VARS: [string, string][] = [
@@ -44,9 +44,10 @@ export function mensagemConfirmacao(o: Order) {
   const frete = sedex ? o.frete_sedex_valor ?? 0 : 0
   const desconto = Math.round(o.subtotal * (o.desconto_pct ?? 0)) / 100
   const forma = o.pago_forma ?? o.forma_pagamento
+  const servico = o.frete_sedex_servico ?? 'Sedex'
   const L: string[] = []
-  L.push(`Olá, ${o.cliente_nome.split(' ')[0]}! Aqui é da Elevva Pharma Shop. 💜`)
-  L.push(`Seu pedido *#${o.codigo}* está confirmado e o pagamento foi recebido. ✅`)
+  L.push(`Olá, ${o.cliente_nome.split(' ')[0]}! 💜`)
+  L.push(`Pagamento recebido: seu pedido *#${o.codigo}* está confirmado ✅`)
   L.push('')
   L.push('*Itens*')
   for (const i of o.order_items) L.push(`• ${i.qtd}x ${i.nome} — ${brl(i.preco_unit * i.qtd)}`)
@@ -56,38 +57,37 @@ export function mensagemConfirmacao(o: Order) {
   if (Math.abs(o.subtotal - desconto + frete - pago) < 0.01) {
     L.push(`Produtos: ${brl(o.subtotal)}`)
     if (desconto > 0.009) L.push(`Desconto: -${brl(desconto)}`)
-    if (sedex && frete > 0) L.push(`Frete ${o.frete_sedex_servico ?? 'Sedex'}: ${brl(frete)}`)
+    if (sedex && frete > 0) L.push(`Frete ${servico}: ${brl(frete)}`)
   }
   L.push(`*Total pago:* ${brl(o.pago_valor ?? o.total)} (${PAY_LABEL[forma]}${forma === 'credito' && o.parcelas > 1 ? ` em ${o.parcelas}x` : ''})`)
   L.push('')
-  L.push('*Entrega*')
+  L.push('📍 *Entrega*')
   L.push(`${e.logradouro ?? ''}, ${e.numero ?? ''}${e.complemento ? ` - ${e.complemento}` : ''}`)
   L.push(`${e.bairro ?? ''} — ${e.cidade ?? ''}/${e.uf ?? ''} · CEP ${maskCep(e.cep ?? '')}`)
   if (sedex) {
-    const servico = o.frete_sedex_servico ?? 'Sedex'
     L.push(`Envio: ${servico}${o.envio_centro_nome ? ` (saindo de ${o.envio_centro_nome})` : ''}`)
     L.push('')
-    L.push('*Rastreamento*')
     if (o.rastreio) {
-      L.push(`*Código de rastreio:* ${o.rastreio}`)
+      L.push(`📦 *Rastreio:* ${o.rastreio}`)
       L.push(servico === 'Jadlog'
-        ? 'Acompanhe pelo site da Jadlog (www.jadlog.com.br) informando o código acima.'
-        : 'Acompanhe pelo site dos Correios (rastreamento.correios.com.br) informando o código acima.')
-    } else L.push('Assim que a etiqueta for gerada, enviamos o código de rastreio por aqui.')
+        ? 'Acompanhe em www.jadlog.com.br com o código acima.'
+        : 'Acompanhe em rastreamento.correios.com.br com o código acima.')
+    } else L.push('📦 *Rastreio:* assim que a etiqueta for gerada, te envio o código por aqui.')
     L.push('')
-    L.push('*Prazos*')
-    L.push('Prazo de postagem: de 1 a 3 dias úteis.')
-    L.push(`Seu prazo de envio por ${servico} estimado está de 1 a 3 dias úteis.`)
-    L.push('O prazo de entrega é definido pelos Correios ou pela transportadora e pode sofrer adiantamentos ou atrasos. Acompanhe o rastreamento e aguarde a atualização do pedido.')
+    L.push('⏱️ *Prazos*')
+    L.push('• Postagem: de 1 a 3 dias úteis.')
+    L.push(`• Entrega: definida ${servico === 'Jadlog' ? 'pela transportadora' : 'pelos Correios'} e pode variar. Acompanhe pelo rastreio.`)
     L.push('')
     L.push('_Não nos responsabilizamos por extravio ou apreensão._')
   } else if (o.entrega === 'motoboy') {
-    L.push('Entrega por motoboy: vamos combinar com você o melhor horário por aqui.')
+    L.push('')
+    L.push('🛵 Vamos combinar com você o melhor horário por aqui.')
   } else {
+    L.push('')
     L.push('A forma de entrega será combinada com você por aqui.')
   }
   L.push('')
-  L.push('Qualquer dúvida, é só chamar por aqui. Obrigado pela confiança!')
+  L.push('Qualquer dúvida, é só chamar por aqui. Obrigado pela confiança! 💜')
   return L.join('\n')
 }
 
@@ -115,15 +115,16 @@ export function orderMessage(o: {
   reservadoAte?: string | null
 }) {
   const L: string[] = []
-  L.push(`*Novo pedido #${o.codigo}*`)
+  L.push(`🛒 *Novo pedido #${o.codigo}*`)
   L.push('')
   L.push('*Itens*')
   o.itens.forEach((i) => L.push(`• ${i.qtd}x ${i.nome} — ${brl(i.preco * i.qtd)}`))
   const produtos = o.totalProdutos ?? o.total
-  L.push(`*Total dos produtos: ${brl(produtos)}*`)
-  if (o.entrega === 'sedex' && o.sedex) L.push(`*Total com frete: ${brl(produtos + o.sedex.valor)}*`)
   L.push('')
-  L.push('*Cliente*')
+  L.push(`*Total dos produtos:* ${brl(produtos)}`)
+  if (o.entrega === 'sedex' && o.sedex) L.push(`*Total com frete:* ${brl(produtos + o.sedex.valor)}`)
+  L.push('')
+  L.push('👤 *Cliente*')
   L.push(`${o.cliente.nome ?? ''} · ${maskPhone(o.cliente.telefone ?? '')}`)
   if (o.enderecoSalvo) L.push(`Endereço já cadastrado: ${o.enderecoSalvo}`)
   else {
@@ -132,13 +133,13 @@ export function orderMessage(o: {
     if (o.cliente.referencia) L.push(`Referência: ${o.cliente.referencia}`)
   }
   L.push('')
-  L.push(`*Pagamento:* ${PAY_LABEL[o.forma]}${o.forma === 'credito' ? ` em ${o.parcelas}x (taxas da maquininha por conta do comprador)` : ''}`)
-  L.push(`*Vendedor:* ${o.vendedor ?? 'Não informado'}`)
-  if (o.entrega === 'a_combinar') L.push('*Frete:* a combinar pelo WhatsApp')
-  else if (o.entrega === 'motoboy') L.push(`*Frete:* Motoboy — frete a combinar${o.km != null ? ` (~${o.km} km)` : ''}`)
-  else if (o.sedex) L.push(`*Frete:* ${o.sedex.servico} — ${brl(o.sedex.valor)}${o.sedex.prazo_dias ? ` · prazo ${o.sedex.prazo_dias} ${o.sedex.prazo_dias === 1 ? 'dia útil' : 'dias úteis'}` : ''}`)
-  else L.push('*Frete:* Sedex — a combinar pelo WhatsApp')
-  if (o.centro && o.entrega !== 'a_combinar') L.push(`*Sai de:* ${o.centro}`)
-  if (o.reservadoAte) L.push(`_Produtos reservados até ${new Date(o.reservadoAte).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}_`)
+  L.push(`💳 *Pagamento:* ${PAY_LABEL[o.forma]}${o.forma === 'credito' ? ` em ${o.parcelas}x (taxas da maquininha por conta do comprador)` : ''}`)
+  L.push(`🧑‍💼 *Vendedor:* ${o.vendedor ?? 'Não informado'}`)
+  if (o.entrega === 'a_combinar') L.push('🚚 *Frete:* a combinar pelo WhatsApp')
+  else if (o.entrega === 'motoboy') L.push(`🚚 *Frete:* Motoboy — a combinar${o.km != null ? ` (~${o.km} km)` : ''}`)
+  else if (o.sedex) L.push(`🚚 *Frete:* ${o.sedex.servico} — ${brl(o.sedex.valor)}${o.sedex.prazo_dias ? ` · prazo ${o.sedex.prazo_dias} ${o.sedex.prazo_dias === 1 ? 'dia útil' : 'dias úteis'}` : ''}`)
+  else L.push('🚚 *Frete:* Sedex — a combinar pelo WhatsApp')
+  if (o.centro && o.entrega !== 'a_combinar') L.push(`📍 *Sai de:* ${o.centro}`)
+  if (o.reservadoAte) L.push(`⏱️ _Produtos reservados até ${new Date(o.reservadoAte).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}_`)
   return L.join('\n')
 }

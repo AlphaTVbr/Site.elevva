@@ -108,7 +108,7 @@ export function PublicLayout() {
         /* telas de compra: rodapé enxuto, sem vão grande depois do botão de finalizar */
         <footer className="mx-4 mt-4 flex flex-col items-center gap-3 border-t border-white/5 pb-8 pt-5 text-center safe-bottom">
           {settings?.whatsapp_loja && (
-            <a href={waLink(settings.whatsapp_loja, 'Olá! Tenho uma dúvida sobre minha compra.')} target="_blank" rel="noreferrer"
+            <a href={waLink(settings.whatsapp_loja, 'Olá! Tenho uma dúvida sobre a minha compra.')} target="_blank" rel="noreferrer"
               className="flex items-center gap-2 rounded-full px-4 py-2 text-xs text-white/60 ring-1 ring-white/10 transition hover:text-white">
               <WhatsAppIcon className="size-4 text-[#25D366]" /> Dúvidas? Fale com a loja
             </a>
@@ -130,7 +130,7 @@ export function PublicLayout() {
         {ct.rodape_texto_extra && <p className="mx-auto mt-4 max-w-md whitespace-pre-line text-xs text-white/40">{ct.rodape_texto_extra}</p>}
         <div className="mt-6 flex justify-center gap-3">
           {settings?.whatsapp_loja && (
-            <a href={waLink(settings.whatsapp_loja, 'Olá! Vim pelo site.')} target="_blank" rel="noreferrer" aria-label="WhatsApp"
+            <a href={waLink(settings.whatsapp_loja, 'Olá! Vim pelo site e gostaria de tirar uma dúvida 😊')} target="_blank" rel="noreferrer" aria-label="WhatsApp"
               className="grid size-10 place-items-center rounded-full ring-1 ring-white/15 transition hover:bg-emerald-500/15 hover:ring-emerald-400/50">
               <WhatsAppIcon className="size-4" />
             </a>

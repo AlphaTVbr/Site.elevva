@@ -8,7 +8,7 @@ import { Button } from '../../components/ui'
 import { aleatorio, reduzMovimento, sortear } from './aleatorio'
 
 const msgZap = (nome: string) =>
-  `Parabéns, ${nome.split(' ')[0]}! Você foi sorteado(a) na Lista Misteriosa da Elevva Pharma Shop. Obrigado por estar com a gente!`
+  `🎉 Parabéns, ${nome.split(' ')[0]}! 🎉\nVocê foi sorteado(a) na Lista Misteriosa da Elevva Pharma Shop 💜\n\nMe responde aqui para combinarmos o seu prêmio. Obrigado por estar com a gente!`
 
 /** Sorteador do painel: escolhe ganhadores entre os participantes da lista. O resultado fica só na tela. */
 export function Sorteador({ lista }: { lista: SorteioParticipante[] }) {

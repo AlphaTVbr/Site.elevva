@@ -65,7 +65,7 @@ export function SuccessPage() {
   // acabou de entrar nem que a reserva vale. Mostra só o número e o caminho para falar com a loja.
   if (lido && !o) {
     const wa = settings?.whatsapp_loja
-      ? `https://wa.me/${settings.whatsapp_loja.replace(/\D/g, '')}?text=${encodeURIComponent(`Olá! Quero saber do meu pedido ${codigo ?? ''}.`)}`
+      ? `https://wa.me/${settings.whatsapp_loja.replace(/\D/g, '')}?text=${encodeURIComponent(`Olá! Quero saber como está o meu pedido ${codigo ?? ''}.`)}`
       : null
     return (
       <div className="mx-auto flex max-w-md flex-col items-center gap-4 pb-12 pt-10 text-center">

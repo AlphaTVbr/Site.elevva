@@ -6,7 +6,7 @@ import { Button, cx, toast } from '../../components/ui'
 import { maskPhone, waPhone } from '../../lib/format'
 import type { RifinhaNumero } from '../../lib/api/rifinha'
 import { aleatorio, reduzMovimento, sortear } from '../sorteio/aleatorio'
-import { MEDALHAS, pad2 } from './config'
+import { MEDALHAS, RIFINHA, pad2 } from './config'
 import { resultadoGrupo } from './modelo'
 
 type Resultado = (RifinhaNumero | null)[]
@@ -87,7 +87,7 @@ export function SorteadorRifinha({ dados, premios }: { dados: RifinhaNumero[]; p
   function limpar() { guardarTudo([], []) ; guardar(null, []) }
 
   const msgGanhador = (g: RifinhaNumero, i: number) =>
-    `Parabéns, ${g.nome.split(' ')[0]}! O seu número ${pad2(g.numero)} foi sorteado na Rifinha da Elevva Pharma Shop e você ganhou o ${i + 1}º prêmio: ${premios[i]}. Obrigado por participar!`
+    `🎉 Parabéns, ${g.nome.split(' ')[0]}! 🎉\n\nO seu número *${pad2(g.numero)}* foi sorteado na Rifinha da Elevva Pharma Shop e você ganhou o ${i + 1}º prêmio:\n🏆 *${premios[i]}*\n\n📦 ${RIFINHA.frete} Me responde aqui que combinamos a entrega.\nObrigado por participar! 💜`
 
   return (
     <section className="glass relative mt-4 rounded-3xl p-5">
