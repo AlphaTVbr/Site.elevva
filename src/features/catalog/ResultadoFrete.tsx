@@ -25,7 +25,10 @@ export function ResultadoFrete({ r, base, temCarrinho, onEscolher, onFinalizar }
           {base === 'unidade' && <p className="mt-1 text-xs text-white/50">Valor para 1 produto. Pode mudar conforme os itens do pedido.</p>}
         </>
       ) : r.modalidade === 'motoboy' ? (
-        <p className="flex items-center gap-2 font-semibold text-emerald-100"><MotoIcon className="size-5 text-emerald-300" /> Entrega por motoboy</p>
+        <>
+          <p className="flex items-center gap-2 font-semibold text-emerald-100"><MotoIcon className="size-5 text-emerald-300" /> Entrega por motoboy</p>
+          <p className="mt-1 text-sm text-white/70">Esse envio é cotado no WhatsApp com o vendedor.</p>
+        </>
       ) : (
         <p className="font-semibold text-amber-100">Frete a combinar com você</p>
       )}

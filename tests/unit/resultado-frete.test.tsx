@@ -16,11 +16,12 @@ ok('Nunca mostra distância (km)', !/km/i.test(sedex) && !/km/i.test(html({ ...b
 ok('Sedex sem carrinho avisa que o valor é para 1 produto', /Valor para 1 produto/.test(sedex))
 ok('Sedex com carrinho não traz esse aviso', !/Valor para 1 produto/.test(html(sedexR, 'carrinho', true)))
 ok('Nunca aparece Jadlog no site do cliente', !/jadlog/i.test(sedex))
-ok('Não oferece WhatsApp no resultado', !/wa\.me|whatsapp/i.test(sedex))
+ok('Sedex não fala de WhatsApp (o valor já está claro)', !/wa\.me|whatsapp/i.test(sedex))
 
 const moto = html({ ...base, modalidade: 'motoboy' })
 ok('Motoboy: só o meio de envio ("Entrega por motoboy")', /Entrega por motoboy/.test(moto))
-ok('Motoboy: sem valor', !/R\$/.test(moto) && !/combinad/i.test(moto))
+ok('Motoboy: sem valor', !/R\$/.test(moto))
+ok('Motoboy: avisa que o envio é cotado no WhatsApp com o vendedor', /Esse envio é cotado no WhatsApp com o vendedor/.test(moto))
 const comb = html({ ...base, modalidade: 'a_combinar', motivo: 'x' })
 ok('A combinar: "Frete a combinar com você", sem valor', /Frete a combinar com você/.test(comb) && !/R\$/.test(comb))
 

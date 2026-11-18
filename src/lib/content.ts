@@ -43,7 +43,7 @@ export const DEFAULT_CONTENT: SiteContent = {
   hero_subtitulo: 'Autenticidade e procedência em cada escolha, com transparência e agilidade no atendimento.',
   hero_botao_principal: 'Visualizar catálogo',
   hero_botao_secundario: 'Abrir carrinho',
-  hero_frete_titulo: 'Calcule o frete para o seu CEP',
+  hero_frete_titulo: 'Cotar meu envio',
   hero_link: 'Conheça o catálogo →',
   hero_imagem: '',
   selos: [
