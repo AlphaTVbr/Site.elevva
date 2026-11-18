@@ -1,0 +1,31 @@
+-- Desfaz 20261118000049_deprecate_unused_functions.sql (fica FORA de supabase/migrations de propósito,
+-- para a CLI do Supabase não executar este arquivo sozinho).
+alter function public.center_assignee_deprecated_20261118(uuid) rename to center_assignee;
+alter function public.motivo_label_deprecated_20261118(text)    rename to motivo_label;
+
+-- Se as funções já tiverem sido APAGADAS de vez no futuro, recrie com as definições originais abaixo:
+--
+-- CREATE OR REPLACE FUNCTION public.center_assignee(p_center uuid, OUT user_id uuid, OUT motivo text)
+--  RETURNS record LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public'
+-- AS $function$
+-- declare c shipping_centers; r profiles; s profiles;
+-- begin
+--   select * into c from shipping_centers where id = p_center;
+--   if c.id is null then motivo := 'sem_responsavel'; return; end if;
+--   select * into r from profiles where id = c.responsavel_id and ativo and removido_em is null;
+--   if r.id is not null and not r.ausente then user_id := r.id; motivo := 'responsavel'; return; end if;
+--   select * into s from profiles where id = c.substituta_id and ativo and removido_em is null;
+--   if s.id is not null and not s.ausente then user_id := s.id; motivo := 'substituta_ausencia'; return; end if;
+--   motivo := 'sem_responsavel';
+-- end $function$;
+-- revoke all on function public.center_assignee(uuid) from public, anon, authenticated;   -- original: só postgres e service_role
+--
+-- CREATE OR REPLACE FUNCTION public.motivo_label(m text)
+--  RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO 'public'
+-- AS $function$
+--   select case m
+--     when 'assumiu' then 'Assumiu o pedido'
+--     when 'reatribuicao_manual' then 'Reatribuição manual'
+--     when 'vendedor_do_pedido' then 'Vendedor que lançou o pedido'
+--     else coalesce(m, '') end;
+-- $function$;
