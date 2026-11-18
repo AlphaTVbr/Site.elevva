@@ -1,6 +1,6 @@
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AnimatePresence, motion, useMotionValue, useSpring, useTransform } from 'framer-motion'
-import { ArrowRight, ArrowUpDown, ChevronDown, Eye, Plus, Search, ShoppingBag, Sparkles } from 'lucide-react'
+import { ArrowRight, ArrowUpDown, ChevronDown, Eye, Plus, Search, Sparkles } from 'lucide-react'
 import { useContent, type SiteContent } from '../../lib/content'
 import { siteIcon } from '../../components/siteIcons'
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
@@ -13,6 +13,7 @@ import { StockTag } from './StockTag'
 import { PriceTier } from './PriceTier'
 import type { Category, Product, Reservation } from '../../lib/types'
 import { OfferCarousel, type Offer } from '@/components/ui/offer-carousel'
+import { FreteRapido } from './FreteRapido'
 
 type Sort = 'destaque' | 'menor' | 'maior' | 'nome'
 const SORT_LABEL: Record<Sort, string> = { destaque: 'Mais relevantes', menor: 'Menor preço primeiro', maior: 'Maior preço primeiro', nome: 'Nome (A–Z)' }
@@ -256,12 +257,12 @@ function Hero({ ct }: { ct: SiteContent }) {
                 {ct.hero_botao_principal} <ArrowRight className="size-4 transition group-hover:translate-x-1" />
               </a>
             )}
-            {ct.hero_botao_secundario && (
-              <Link to="/carrinho" className="inline-flex h-12 items-center gap-2 rounded-2xl bg-white/[.04] px-5 ring-1 ring-white/15 backdrop-blur transition hover:bg-white/10 hover:ring-cyan-400/40">
-                <ShoppingBag className="size-4" /> {ct.hero_botao_secundario}
-              </Link>
-            )}
           </motion.div>
+          {ct.hero_frete_titulo && (
+            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.3 }} className="mt-5 w-full min-w-0 px-3 md:px-0">
+              <FreteRapido titulo={ct.hero_frete_titulo} />
+            </motion.div>
+          )}
           {ct.hero_link && (
             <motion.a href="#catalogo" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.35 }}
               className="mt-4 inline-block text-xs tracking-wider text-cyan-200/70 underline-offset-4 hover:underline">
