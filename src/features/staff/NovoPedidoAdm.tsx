@@ -290,7 +290,7 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
                     <option value="">Selecione</option>{MEIOS.map((m) => <option key={m}>{m}</option>)}
                   </Select>
                 </div>
-                <p className="mt-1 text-[11px] text-white/40">Pago direto ao entregador. Não entra no caixa. Motoboy não gera etiqueta.</p>
+                <p className="mt-1 text-[11px] text-white/40">Valor a combinar. Não entra no caixa. Motoboy não gera etiqueta.</p>
               </div>
             )}
             <Button size="lg" className="mt-4 w-full" loading={salvando} disabled={valorInvalido} onClick={salvar}>

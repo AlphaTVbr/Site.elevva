@@ -234,7 +234,7 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
           {o.frete_pendente && (
             <Button variant="ghost" size="sm" className="ml-2 mt-2" loading={busy === 'pend'} onClick={() => run('pend', () => api.resolveShippingPending(o.id), 'Frete definido')}>Marcar frete como definido</Button>
           )}
-          <p className="mt-1 text-[11px] text-white/40">Pago direto ao entregador. Não entra no caixa, faturamento, lucro, ranking nem metas.</p>
+          <p className="mt-1 text-[11px] text-white/40">Valor a combinar. Não entra no caixa, faturamento, lucro, ranking nem metas.</p>
         </div>
       )}
       {isAdmin && (

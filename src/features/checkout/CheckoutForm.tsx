@@ -638,7 +638,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
           {sedex && <div className="flex justify-between text-white/70"><span>Frete {sedex.servico}{mode === 'caixa' && ship?.centro ? ` · ${ship.centro.nome}` : ''}</span><span>{brl(sedex.valor)}</span></div>}
           <div className="flex justify-between pt-2 text-base font-semibold"><span>Total</span><span className="font-display">{brl(total)}</span></div>
           {ship && ship.modalidade !== 'sedex' && ship.modalidade !== 'invalido' && (
-            <div className="text-xs text-white/40">+ frete {ship.modalidade === 'motoboy' ? 'a combinar (pago ao motoboy)' : 'a combinar pelo WhatsApp'}</div>
+            <div className="text-xs text-white/40">+ frete a combinar pelo WhatsApp</div>
           )}
         </div>
         <AnimatePresence>
