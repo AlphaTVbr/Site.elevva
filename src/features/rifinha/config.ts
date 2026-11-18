@@ -1,4 +1,4 @@
-/** Regras da Rifinha. O número de números (1 a 40) também está fixado no banco (migração 20261116000042). */
+/** Regras da Rifinha. `total` é só o padrão: a quantidade real vem do banco (o ADM escolhe de 5 a 200 no painel). */
 export const RIFINHA = {
   total: 40,
   preco: 20,

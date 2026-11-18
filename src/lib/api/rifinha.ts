@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { brPhone } from '../format'
 import type { PixConfig } from '../../features/rifinha/pix'
 
-/** Rifinha de 40 números. Anti duplicidade garantida no banco: cada número tem no máximo um dono. */
+/** Rifinha (quantidade de números escolhida pelo ADM, padrão 40). Anti duplicidade garantida no banco: cada número tem no máximo um dono. */
 export interface RifinhaNumero { numero: number; nome: string; telefone: string; pago: boolean; created_at: string; /** fim do prazo de 5 min (nulo = pago ou sem prazo) */ expira_em?: string | null }
 /** Reserva que passou de 5 minutos sem pagamento confirmado (o ADM pode reativar). */
 export interface RifinhaExpirada { id: number; numero: number; nome: string; telefone: string; reservado_em: string; expirou_em: string }
@@ -14,6 +14,10 @@ export type RifinhaResultado =
   | { ok: false; erro: RifinhaErro; ocupados?: number[]; restantes?: number }
 
 export interface RifinhaApi {
+  /** Público: quantos números a rifinha tem agora (o ADM escolhe de 5 a 200). */
+  total(): Promise<number>
+  /** ADM: muda a quantidade. Nunca abaixo do maior número já reservado. */
+  totalSalvar(total: number): Promise<{ ok: true; total: number } | { ok: false; erro: 'fora_do_limite' | 'abaixo_do_reservado' | string; maior?: number }>
   /** Público: só os números ocupados (nunca nomes ou telefones). */
   ocupados(): Promise<number[]>
   /** Público: reserva vários números de uma vez (tudo ou nada). */
@@ -40,12 +44,27 @@ export interface RifinhaApi {
   premiosSalvar(premios: string[]): Promise<void>
 }
 
+export const TOTAL_PADRAO = 40
+export const TOTAL_MIN = 5
+export const TOTAL_MAX = 200
+
 const ERROS: RifinhaErro[] = ['nome_invalido', 'telefone_invalido', 'numero_invalido', 'numero_ocupado', 'limite_por_telefone']
 
 export function makeRifinhaApi(sb: SupabaseClient, friendly: (m: string) => string): RifinhaApi {
   const falha = (e: { message: string }) =>
     new Error(/denied|negado|permission/i.test(e.message) ? 'Acesso negado: só o ADM pode fazer isto.' : friendly(e.message))
   return {
+    async total() {
+      const { data, error } = await sb.rpc('rifinha_total')
+      if (error || data == null) return TOTAL_PADRAO   // função ainda não existe ou sem conexão: usa o padrão
+      return Number(data)
+    },
+    async totalSalvar(total) {
+      const { data, error } = await sb.rpc('rifinha_total_salvar', { p_total: total })
+      if (error) throw falha(error)
+      const r = (typeof data === 'string' ? JSON.parse(data) : data) as any
+      return r?.ok ? { ok: true, total: Number(r.total) } : { ok: false, erro: String(r?.erro ?? 'desconhecido'), maior: r?.maior != null ? Number(r.maior) : undefined }
+    },
     async ocupados() {
       const { data, error } = await sb.rpc('rifinha_ocupados')
       if (error) throw falha(error)
@@ -135,8 +154,17 @@ export function makeRifinhaDemo(): RifinhaApi {
     return vivas
   }
   const gravar = (l: RifinhaNumero[]) => { try { localStorage.setItem(KEY, JSON.stringify(l)) } catch { /* noop */ } }
+  const lerTotal = (): number => { try { const n = Number(localStorage.getItem(KEY + '-total')); return n >= TOTAL_MIN && n <= TOTAL_MAX ? n : TOTAL_PADRAO } catch { return TOTAL_PADRAO } }
   const lerConfig = (): PixConfig | null => { try { return JSON.parse(localStorage.getItem(KEY + '-pix') ?? 'null') } catch { return null } }
   return {
+    async total() { return lerTotal() },
+    async totalSalvar(total) {
+      if (!Number.isInteger(total) || total < TOTAL_MIN || total > TOTAL_MAX) return { ok: false, erro: 'fora_do_limite' }
+      const maior = ler().reduce((m, p) => Math.max(m, p.numero), 0)
+      if (total < maior) return { ok: false, erro: 'abaixo_do_reservado', maior }
+      try { localStorage.setItem(KEY + '-total', String(total)) } catch { /* noop */ }
+      return { ok: true, total }
+    },
     async ocupados() { return ler().map((p) => p.numero).sort((a, b) => a - b) },
     async reservar(numeros, nome, telefone) {
       const n = nome.trim().replace(/\s+/g, ' ')
@@ -144,7 +172,7 @@ export function makeRifinhaDemo(): RifinhaApi {
       if (n.length < 2 || n.length > 100) return { ok: false, erro: 'nome_invalido' }
       if (tel.length < 10 || tel.length > 11) return { ok: false, erro: 'telefone_invalido' }
       const nums = [...new Set(numeros)].sort((a, b) => a - b)
-      if (!nums.length || nums.length > 10 || nums.some((x) => !Number.isInteger(x)) || nums[0] < 1 || nums[nums.length - 1] > 40) return { ok: false, erro: 'numero_invalido' }
+      if (!nums.length || nums.length > 10 || nums.some((x) => !Number.isInteger(x)) || nums[0] < 1 || nums[nums.length - 1] > lerTotal()) return { ok: false, erro: 'numero_invalido' }
       const lista = ler()
       // reservar de novo números que já são deste telefone vale como sucesso (internet caiu e a pessoa tocou de novo)
       const novos = nums.filter((x) => !lista.some((p) => p.numero === x && p.telefone === tel))
@@ -162,7 +190,7 @@ export function makeRifinhaDemo(): RifinhaApi {
     },
     async status(telefone, numeros) {
       const tel = brPhone(telefone), l = ler(), ex = lerExp()
-      return [...new Set(numeros)].filter((x) => x >= 1 && x <= 40).slice(0, 10).sort((a, b) => a - b).map((numero) => {
+      return [...new Set(numeros)].filter((x) => x >= 1 && x <= lerTotal()).slice(0, 10).sort((a, b) => a - b).map((numero) => {
         const r = l.find((p) => p.numero === numero)
         if (!r) return { numero, estado: (ex.some((e) => e.numero === numero && e.telefone === tel) ? 'expirado' : 'livre') as RifinhaEstado, segundos: null }
         if (r.telefone !== tel) return { numero, estado: 'outro' as RifinhaEstado, segundos: null }

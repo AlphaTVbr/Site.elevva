@@ -55,6 +55,7 @@ export function RifinhaPage() {
   const [semConexao, setSemConexao] = useState(false)
   const [escolhidos, setEscolhidos] = useState<number[]>([])
   const [premios, setPremios] = useState<string[]>(PREMIOS_PADRAO)
+  const [qtdNumeros, setQtdNumeros] = useState<number>(RIFINHA.total)   // quantidade de números (o ADM escolhe no painel)
   const [nome, setNome] = useState('')
   const [tel, setTel] = useState('')
   const [enviando, setEnviando] = useState(false)
@@ -120,6 +121,7 @@ export function RifinhaPage() {
     return () => clearInterval(t)
   }, [pronto?.telefone, pronto?.expirou, pronto?.numeros.join(','), conferirReserva])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { api.rifinha.premios().then((p) => { if (p?.length) setPremios(p) }).catch(() => { /* mantém os padrão */ }) }, [])
+  useEffect(() => { api.rifinha.total().then(setQtdNumeros).catch(() => { /* mantém o padrão */ }) }, [])
   useEffect(() => {
     atualizar()
     const t = setInterval(atualizar, 15_000)
@@ -176,8 +178,8 @@ export function RifinhaPage() {
   }
 
   const total = escolhidos.length * RIFINHA.preco
-  const livres = RIFINHA.total - ocupados.length
-  const pct = Math.round((ocupados.length / RIFINHA.total) * 100)
+  const livres = Math.max(0, qtdNumeros - ocupados.filter((n) => n <= qtdNumeros).length)
+  const pct = Math.min(100, Math.round((ocupados.filter((n) => n <= qtdNumeros).length / qtdNumeros) * 100))
 
   return (
     <main className="mx-auto min-h-dvh w-full max-w-md px-4 py-10">
@@ -223,7 +225,7 @@ export function RifinhaPage() {
           <section aria-label="Números" className="mt-6">
             <div className="mb-2 flex items-baseline justify-between text-sm">
               <h2 className="font-display text-lg text-white">Escolha seus números</h2>
-              <span className="text-white/55" aria-live="polite">{carregou ? `${livres} livres de ${RIFINHA.total}${semConexao ? ' (desatualizado)' : ''}` : semConexao ? 'Sem conexão' : 'Carregando…'}</span>
+              <span className="text-white/55" aria-live="polite">{carregou ? `${livres} livres de ${qtdNumeros}${semConexao ? ' (desatualizado)' : ''}` : semConexao ? 'Sem conexão' : 'Carregando…'}</span>
             </div>
             {semConexao && (
               <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-500/15 px-3 py-2 text-sm text-amber-100 ring-1 ring-amber-400/40">
@@ -235,7 +237,7 @@ export function RifinhaPage() {
               <div className="h-full rounded-full bg-gradient-to-r from-[#f5cd6b] to-violet-500 transition-all" style={{ width: `${pct}%` }} />
             </div>
             <div className="grid grid-cols-5 gap-2 sm:grid-cols-8 sm:max-w-none">
-              {Array.from({ length: RIFINHA.total }, (_, i) => i + 1).map((n) => {
+              {Array.from({ length: qtdNumeros }, (_, i) => i + 1).map((n) => {
                 const ocupado = ocupados.includes(n)
                 const sel = escolhidos.includes(n)
                 return (
