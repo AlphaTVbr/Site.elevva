@@ -71,7 +71,7 @@ export function ContentPage() {
         <Field label="Texto de apoio"><Textarea value={c.hero_subtitulo} onChange={(e) => up('hero_subtitulo', e.target.value)} /></Field>
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Botão principal" hint="vazio = esconder"><Input value={c.hero_botao_principal} onChange={(e) => up('hero_botao_principal', e.target.value)} /></Field>
-          <Field label="Botão do carrinho" hint="vazio = esconder"><Input value={c.hero_botao_secundario} onChange={(e) => up('hero_botao_secundario', e.target.value)} /></Field>
+          <Field label="Título do campo de frete" hint="vazio = esconder o campo"><Input value={c.hero_frete_titulo} onChange={(e) => up('hero_frete_titulo', e.target.value)} /></Field>
           <Field label="Link pequeno" hint="vazio = esconder"><Input value={c.hero_link} onChange={(e) => up('hero_link', e.target.value)} /></Field>
         </div>
       </Section>

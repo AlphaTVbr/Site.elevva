@@ -13,7 +13,8 @@ export interface SiteContent {
   hero_titulo_final: string
   hero_subtitulo: string
   hero_botao_principal: string
-  hero_botao_secundario: string
+  hero_botao_secundario: string   // sem uso desde que o botão "Abrir carrinho" virou o campo de frete (mantido para não quebrar conteúdo salvo)
+  hero_frete_titulo: string
   hero_link: string
   hero_imagem: string // vazio = logo da marca
   selos: Badge[]
@@ -42,6 +43,7 @@ export const DEFAULT_CONTENT: SiteContent = {
   hero_subtitulo: 'Autenticidade e procedência em cada escolha, com transparência e agilidade no atendimento.',
   hero_botao_principal: 'Visualizar catálogo',
   hero_botao_secundario: 'Abrir carrinho',
+  hero_frete_titulo: 'Calcule o frete para o seu CEP',
   hero_link: 'Conheça o catálogo →',
   hero_imagem: '',
   selos: [

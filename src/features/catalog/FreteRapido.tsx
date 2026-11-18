@@ -1,0 +1,78 @@
+import { useRef, useState } from 'react'
+import { Loader2, MapPin, Truck } from 'lucide-react'
+import { api } from '../../lib/api'
+import { useCart, useCatalog } from '../../lib/store'
+import { digits, maskCep } from '../../lib/format'
+import { waLink } from '../../lib/whatsapp'
+import { hasDims, type ShippingResult } from '../../lib/types'
+import { ResultadoFrete } from './ResultadoFrete'
+
+type Resultado = { cep: string; r: ShippingResult; base: 'carrinho' | 'unidade' }
+
+/**
+ * Cotação de frete direto na tela inicial, sem checkout e sem montar pedido.
+ * Usa a MESMA cotação do site do cliente (shipping-quote, ação padrão): motoboy dentro do raio de um centro
+ * (valor combinado no WhatsApp) ou o Sedex mais barato entre os centros; nunca Jadlog (isso é só do painel).
+ * Com itens no carrinho cota o carrinho; vazio, cota 1 unidade do produto mais pesado do catálogo (estimativa conservadora).
+ */
+export function FreteRapido({ titulo }: { titulo: string }) {
+  const lines = useCart((s) => s.lines)
+  const products = useCatalog((s) => s.products)
+  const whatsapp = useCatalog((s) => s.settings?.whatsapp_loja)
+  const [cep, setCep] = useState('')
+  const [erro, setErro] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [res, setRes] = useState<Resultado | null>(null)
+  const seq = useRef(0)
+
+  async function calcular(ev: React.FormEvent) {
+    ev.preventDefault()
+    if (busy) return
+    const d = digits(cep)
+    if (d.length !== 8) { setRes(null); return setErro('Digite os 8 números do CEP.') }
+    setErro(null)
+    // carrinho com itens: cota o carrinho; vazio: 1 unidade do produto mais pesado (com medidas cadastradas)
+    const ref = [...products].filter((p) => p.ativo && hasDims(p)).sort((a, b) => Number(b.peso_g) - Number(a.peso_g))[0] ?? products.find((p) => p.ativo)
+    const itens = lines.length ? lines.map((l) => ({ product_id: l.product_id, qtd: l.qtd })) : ref ? [{ product_id: ref.id, qtd: 1 }] : []
+    if (!itens.length) return setErro('O catálogo ainda está carregando. Tente de novo em instantes.')
+    const eu = ++seq.current
+    setBusy(true)
+    try {
+      const r = await api.quoteShipping(d, itens)
+      if (eu !== seq.current) return
+      if (r.modalidade === 'invalido') { setRes(null); return setErro(r.mensagem ?? 'CEP inválido. Confira os 8 números.') }
+      setRes({ cep: d, r, base: lines.length ? 'carrinho' : 'unidade' })
+    } finally { if (eu === seq.current) setBusy(false) }
+  }
+
+  const zap = (texto: string) => (whatsapp ? waLink(whatsapp, texto) : null)
+  const r = res?.r
+  const linkZap = res && r ? zap(r.modalidade === 'motoboy'
+    ? `Olá! Quero combinar a entrega por motoboy para o CEP ${maskCep(res.cep)}.`
+    : `Olá! Quero cotar o frete para o CEP ${maskCep(res.cep)}.`) : null
+
+  return (
+    <section aria-label="Calcular frete" className="mx-auto w-full min-w-0 max-w-sm md:mx-0">
+      <form onSubmit={calcular} noValidate className="glass rounded-2xl p-3.5 text-left ring-1 ring-white/10">
+        <label htmlFor="frete-cep" className="mb-2 flex items-center gap-2 text-sm font-semibold text-white/90">
+          <Truck className="size-4 text-cyan-300" aria-hidden="true" /> {titulo}
+        </label>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input id="frete-cep" inputMode="numeric" autoComplete="postal-code" placeholder="00000-000" maxLength={9}
+            value={cep} onChange={(e) => { setCep(maskCep(e.target.value)); setErro(null) }}
+            aria-invalid={!!erro} aria-describedby={erro ? 'frete-erro' : undefined}
+            className="h-12 w-full min-w-0 sm:flex-1 rounded-xl bg-white/[.06] px-3.5 text-base tabular-nums text-white placeholder:text-white/40 ring-1 ring-white/15 focus:outline-none focus:ring-2 focus:ring-cyan-400/60" />
+          <button type="submit" disabled={busy}
+            className="btn-neon inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-xl px-5 font-semibold disabled:opacity-70 sm:w-auto">
+            {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <MapPin className="size-4" aria-hidden="true" />} {busy ? 'Calculando' : 'Calcular'}
+          </button>
+        </div>
+        {erro && <p id="frete-erro" role="alert" className="mt-2 text-sm text-rose-200">{erro}</p>}
+
+        <div aria-live="polite">
+          {res && r && <ResultadoFrete cep={res.cep} r={r} base={res.base} linkZap={linkZap} />}
+        </div>
+      </form>
+    </section>
+  )
+}
