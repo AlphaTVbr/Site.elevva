@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Roda todos os testes de navegador contra uma build de produção em modo demonstração (dados só no navegador).
+# Uso: bash tests/e2e/rodar.sh            (todos)
+#      bash tests/e2e/rodar.sh relogio    (só os que têm "relogio" no nome)
+set -u
+cd "$(dirname "$0")/../.."
+PORT="${PORT:-5199}"
+export BASE_URL="http://127.0.0.1:${PORT}"
+export E2E_OUT="${E2E_OUT:-${TMPDIR:-/tmp}/elevva-e2e}"
+mkdir -p "$E2E_OUT"
+if ! node -e "require.resolve('playwright');require.resolve('axe-core/axe.min.js')" 2>/dev/null; then
+  echo "Falta instalar as ferramentas de teste (sem mexer no package.json):  npm install --no-save playwright axe-core"; exit 2
+fi
+# o modo demonstração é o que roda sem as chaves do Supabase
+env -u VITE_SUPABASE_URL -u VITE_SUPABASE_ANON_KEY npx vite build --outDir "$E2E_OUT/dist" --emptyOutDir >/dev/null 2>&1 || { echo "A build falhou."; exit 2; }
+npx vite preview --outDir "$E2E_OUT/dist" --port "$PORT" --host 127.0.0.1 >"$E2E_OUT/preview.log" 2>&1 &
+PID=$!; trap 'kill $PID 2>/dev/null' EXIT
+for i in $(seq 1 30); do curl -sf "$BASE_URL/" >/dev/null 2>&1 && break; sleep 1; done
+total=0; falhas=0
+for f in tests/e2e/*${1:-}*.test.cjs; do
+  nome=$(basename "$f" .test.cjs)
+  timeout 170 node "$f" >"$E2E_OUT/$nome.out" 2>&1
+  r=$(grep -h "^TOTAL" "$E2E_OUT/$nome.out" | tail -1); n=$(grep -c '^FALHA' "$E2E_OUT/$nome.out"); e=$(grep -c '^ERRO' "$E2E_OUT/$nome.out")
+  printf "%-34s %s | %s falha(s) %s erro(s)\n" "$nome" "${r:-sem total}" "$n" "$e"; total=$((total+1)); [ "$n" != 0 ] || [ "$e" != 0 ] && falhas=$((falhas+1))
+done
+echo "---- $total arquivos, $falhas com problema. Saídas em $E2E_OUT"
+[ "$falhas" = 0 ]

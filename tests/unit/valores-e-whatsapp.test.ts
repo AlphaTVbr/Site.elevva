@@ -1,0 +1,6 @@
+import { parseBRL } from '../../src/features/arremates/money'
+import { waPhone, waDigits } from '../../src/lib/format'
+let f=0; const eq=(n:string,a:any,b:any)=>{ const ok=Object.is(a,b)||(Number.isNaN(a)&&Number.isNaN(b)); if(!ok){f++} console.log(ok?'OK ':'FALHA',n,JSON.stringify(a),ok?'':'esperado '+JSON.stringify(b)) }
+eq('1.500 = 1500',parseBRL('1.500'),1500); eq('1.200 = 1200',parseBRL('1.200'),1200); eq('1.234,56',parseBRL('1.234,56'),1234.56); eq('370.5',parseBRL('370.5'),370.5); eq('370.00',parseBRL('370.00'),370); eq('849,9',parseBRL('849,9'),849.9); eq('1234.56',parseBRL('1234.56'),1234.56); eq('R$ 20',parseBRL('R$ 20'),20); eq('1.234.567',parseBRL('1.234.567'),1234567); eq('vazio',parseBRL(''),NaN); eq('1,500',parseBRL('1,500'),1.5)
+eq('wa 11987654321',waPhone('(11) 98765-4321'),'5511987654321'); eq('wa DDD55 11 dígitos',waPhone('55991234567'),'5555991234567'); eq('wa DDD55 mascarado',waPhone('(55) 99123-4567'),'5555991234567'); eq('wa já com país',waPhone('5511987654321'),'5511987654321'); eq('wa DDD55 já com país',waPhone('5555991234567'),'5555991234567'); eq('wa fixo 10',waPhone('1133334444'),'551133334444'); eq('wa fixo com país 12',waPhone('551133334444'),'551133334444'); eq('wa vazio',waPhone(''),''); eq('wa +55 contato',waDigits('5511959138332'),'5511959138332')
+console.log(f?'FALHAS '+f:'TUDO OK'); process.exit(f?1:0)
