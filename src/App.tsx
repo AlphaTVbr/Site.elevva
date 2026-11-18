@@ -39,6 +39,21 @@ const RifinhaAdminPage = load(() => import('./features/rifinha/RifinhaAdminPage'
 const SorteioAdminPage = load(() => import('./features/sorteio/SorteioAdminPage'), 'SorteioAdminPage')
 const DinamicaPage = load(() => import('./features/arremates/DinamicaPage'), 'DinamicaPage')
 
+/** Endereço que não existe: antes ia sempre para a loja. Agora parecidos com as dinâmicas (/rifa, /rifinha. ,
+ *  /Rifinha!, /lista…) levam para a página certa; o resto continua indo para a loja. */
+const APELIDOS: [RegExp, string][] = [
+  [/^\/(rifinha|rifa|rifas|rifinhas)$/, '/rifinha'],
+  [/^\/(sorteio|sorteios|lista|listamisteriosa|lista-misteriosa)$/, '/sorteio'],
+]
+function RotaDesconhecida() {
+  const { pathname, search } = useLocation()
+  let p = pathname
+  try { p = decodeURIComponent(pathname) } catch { /* mantém */ }
+  p = p.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9/-]+$/g, '').replace(/\/+$/, '')
+  const alvo = APELIDOS.find(([re]) => re.test(p))?.[1]
+  return <Navigate to={alvo ? alvo + search : '/'} replace />
+}
+
 function ScrollTop() {
   const { pathname } = useLocation()
   useEffect(() => { window.scrollTo(0, 0) }, [pathname])
@@ -89,7 +104,7 @@ export default function App() {
             <Route path="arremates/:id" element={<DinamicaPage />} />
           </Route>
           <Route path="admin/*" element={<Navigate to="/painel/dashboard" replace />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<RotaDesconhecida />} />
         </Routes>
       </Suspense>
     </>
