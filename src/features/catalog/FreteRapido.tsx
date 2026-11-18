@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
-import { useNavigate } from 'react-router-dom'
 import { ChevronDown, Loader2, MapPin, Truck } from 'lucide-react'
 import { cx } from '../../components/ui'
 import { api } from '../../lib/api'
@@ -21,7 +20,6 @@ type Resultado = { cep: string; r: ShippingResult; base: 'carrinho' | 'unidade' 
 export function FreteRapido({ titulo }: { titulo: string }) {
   const lines = useCart((s) => s.lines)
   const products = useCatalog((s) => s.products)
-  const nav = useNavigate()
   const [cep, setCep] = useState('')
   const [erro, setErro] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -55,7 +53,6 @@ export function FreteRapido({ titulo }: { titulo: string }) {
   }
 
   const r = res?.r
-  const escolher = () => document.getElementById('catalogo')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
 
   return (
     <section aria-label="Calcular frete" className="w-full min-w-0">
@@ -83,7 +80,7 @@ export function FreteRapido({ titulo }: { titulo: string }) {
           {erro && <p id="frete-erro" role="alert" className="mt-2 text-sm text-rose-200">{erro}</p>}
 
           <div aria-live="polite">
-            {res && r && <ResultadoFrete r={r} base={res.base} temCarrinho={lines.length > 0} onEscolher={escolher} onFinalizar={() => nav('/carrinho')} />}
+            {res && r && <ResultadoFrete r={r} base={res.base} />}
           </div>
         </motion.form>
       )}
