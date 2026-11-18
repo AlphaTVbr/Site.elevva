@@ -76,7 +76,7 @@ export function mensagemConfirmacao(o: Order) {
     L.push('')
     L.push('⏱️ *Prazos*')
     L.push('• Postagem: de 1 a 3 dias úteis.')
-    L.push(`• Entrega: definida ${servico === 'Jadlog' ? 'pela transportadora' : 'pelos Correios'} e pode variar. Acompanhe pelo rastreio.`)
+    L.push(`• Entrega: definida ${/sedex|pac|correios/i.test(servico) ? 'pelos Correios' : 'pela transportadora'} e pode variar. Acompanhe pelo rastreio.`)
     L.push('')
     L.push('_Não nos responsabilizamos por extravio ou apreensão._')
   } else if (o.entrega === 'motoboy') {

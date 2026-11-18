@@ -186,7 +186,13 @@ export function RifinhaAdminPage() {
     const nums = dela.map((x) => pad2(x.numero)).join(', ')
     const linhas = [`Olá, ${p.nome.split(' ')[0]}! 💜 Seus números da Rifinha estão reservados:`, '', `🎟️ ${nums}, total *${brl(total)}*`]
     if (pix) linhas.push('', '*Para pagar por Pix*', `Chave (${rotuloTipo(pix.tipo).toLowerCase()}): ${pix.chave}`, `Em nome de ${pix.recebedor}${pix.banco ? ` (${pix.banco})` : ''}`, '', 'Ou use o Pix copia e cola (o valor já vem preenchido):', pixPayload(pix, total))
-    linhas.push('', '⏱️ A reserva vale por 5 minutos desde que foi feita, então pague logo para não perder seus números.', '', pix?.contato_whatsapp
+    // prazo real: o que vence primeiro entre os números dela (reservas antigas, sem prazo, não recebem o aviso)
+    const vencem = dela.map((x) => (x.expira_em ? Date.parse(x.expira_em) : NaN)).filter((t) => Number.isFinite(t))
+    if (vencem.length) {
+      const min = Math.max(1, Math.ceil((Math.min(...vencem) - Date.now()) / 60000))
+      linhas.push('', `⏱️ A reserva vence em ${min} ${min === 1 ? 'minuto' : 'minutos'}, então pague logo para não perder seus números.`)
+    }
+    linhas.push('', pix?.contato_whatsapp
       ? `Depois de pagar, envie o comprovante para ${pix.contato_nome || 'nosso atendimento'}: https://wa.me/${pix.contato_whatsapp}`
       : 'Depois de pagar, me envia o comprovante por aqui, combinado?')
     return `https://wa.me/${waPhone(p.telefone)}?text=${encodeURIComponent(linhas.join('\n').replace(/\u00a0/g, ' '))}`
