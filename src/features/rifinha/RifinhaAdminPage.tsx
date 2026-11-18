@@ -184,11 +184,11 @@ export function RifinhaAdminPage() {
     const dela = (dados ?? []).filter((x) => x.telefone === p.telefone && !x.pago)
     const total = dela.length * RIFINHA.preco
     const nums = dela.map((x) => pad2(x.numero)).join(', ')
-    const linhas = [`Olá, ${p.nome.split(' ')[0]}! Seus números da Rifinha (${nums}) estão reservados: ${brl(total)}.`]
-    if (pix) linhas.push('', `Pix (${rotuloTipo(pix.tipo).toLowerCase()}): ${pix.chave}`, `Em nome de ${pix.recebedor}${pix.banco ? `, ${pix.banco}` : ''}`, '', 'Pix copia e cola (valor já preenchido):', pixPayload(pix, total))
-    linhas.push('', pix?.contato_whatsapp
-      ? `Assim que pagar, envie o comprovante para ${pix.contato_nome || 'nosso atendimento'}: https://wa.me/${pix.contato_whatsapp}`
-      : 'Assim que pagar, me envia o comprovante por aqui, combinado?')
+    const linhas = [`Olá, ${p.nome.split(' ')[0]}! 💜 Seus números da Rifinha estão reservados:`, '', `🎟️ ${nums}, total *${brl(total)}*`]
+    if (pix) linhas.push('', '*Para pagar por Pix*', `Chave (${rotuloTipo(pix.tipo).toLowerCase()}): ${pix.chave}`, `Em nome de ${pix.recebedor}${pix.banco ? ` (${pix.banco})` : ''}`, '', 'Ou use o Pix copia e cola (o valor já vem preenchido):', pixPayload(pix, total))
+    linhas.push('', '⏱️ A reserva vale por 5 minutos desde que foi feita, então pague logo para não perder seus números.', '', pix?.contato_whatsapp
+      ? `Depois de pagar, envie o comprovante para ${pix.contato_nome || 'nosso atendimento'}: https://wa.me/${pix.contato_whatsapp}`
+      : 'Depois de pagar, me envia o comprovante por aqui, combinado?')
     return `https://wa.me/${waPhone(p.telefone)}?text=${encodeURIComponent(linhas.join('\n').replace(/\u00a0/g, ' '))}`
   }
   async function pagarTodos(p: RifinhaNumero) {
@@ -345,7 +345,7 @@ export function RifinhaAdminPage() {
                   <div className="whitespace-nowrap text-xs tabular-nums text-white/55">{maskPhone(e.telefone)} · expirou {idade(e.expirou_em)}</div>
                 </div>
                 <div className="ml-auto flex shrink-0 items-center gap-2">
-                  <a href={`https://wa.me/${waPhone(e.telefone)}?text=${encodeURIComponent(`Olá, ${e.nome.split(' ')[0]}! Sua reserva do número ${pad2(e.numero)} na Rifinha expirou. Se você já pagou, me envia o comprovante que eu reativo.`)}`}
+                  <a href={`https://wa.me/${waPhone(e.telefone)}?text=${encodeURIComponent(`Olá, ${e.nome.split(' ')[0]}! Sua reserva do número ${pad2(e.numero)} na Rifinha expirou ⏱️\nSe você já fez o Pix, me envia o comprovante que eu reativo agora. Se ainda quer participar, é só reservar de novo no site 😊`)}`}
                     target="_blank" rel="noreferrer" aria-label={`Falar com ${e.nome} no WhatsApp`}
                     className="grid size-9 shrink-0 place-items-center rounded-full bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/40 transition hover:bg-emerald-500/30"><WhatsAppIcon className="size-4" /></a>
                   <Button size="sm" variant="ghost" onClick={() => reativar(e)} disabled={agindo} aria-label={`Reativar o número ${pad2(e.numero)} como pago`}><Undo2 className="size-4" /> Reativar pago</Button>

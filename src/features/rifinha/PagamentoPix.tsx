@@ -124,12 +124,12 @@ export function PagamentoPix({ numeros, nome, pix, zap, expiraEm, expirou, confi
   // o comprovante vai para o contato definido pelo ADM; sem contato, para o WhatsApp da loja
   const destino = pix?.contato_whatsapp || zap
   const quem = pix?.contato_nome?.trim() || ''
-  const msgZap = `Olá${quem ? `, ${quem}` : ''}! Paguei a Rifinha: números ${lista} (${brl(total)}). Meu nome é ${nome}. Segue o comprovante.`
+  const msgZap = `Olá${quem ? `, ${quem}` : ''}! 💜 Fiz o Pix da Rifinha.\n\n🎟️ Números: ${lista}\n💰 Valor: ${brl(total)}\n👤 Nome: ${nome}\n\nSegue o comprovante 👇`
 
   const linkComprovante = destino ? `https://wa.me/${destino}?text=${encodeURIComponent(msgZap)}` : null
 
   if (expirou) {
-    const msgExp = `Olá${quem ? `, ${quem}` : ''}! Minha reserva da Rifinha expirou (números ${lista}, ${brl(total)}). Meu nome é ${nome}. ${jaPaguei ? 'Já fiz o Pix, segue o comprovante.' : 'Posso reservar de novo?'}`
+    const msgExp = `Olá${quem ? `, ${quem}` : ''}! A minha reserva da Rifinha expirou ⏱️\n\n🎟️ Números: ${lista} (${brl(total)})\n👤 Nome: ${nome}\n\n${jaPaguei ? 'Já fiz o Pix, segue o comprovante 👇' : 'Ainda quero participar! Dá para reservar de novo?'}`
     const linkExp = destino ? `https://wa.me/${destino}?text=${encodeURIComponent(msgExp)}` : null
     return (
       <motion.section ref={topo} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} role="status" className="glass relative mt-6 mb-6 scroll-mt-4 rounded-3xl p-6 text-center">
@@ -243,7 +243,7 @@ export function PagamentoPix({ numeros, nome, pix, zap, expiraEm, expirou, confi
           <Check className="size-5" /> Já paguei
         </button>
       ) : destino && (
-        <a href={`https://wa.me/${destino}?text=${encodeURIComponent(`Olá! Reservei na Rifinha os números ${lista} (${brl(total)}). Meu nome é ${nome}.`)}`}
+        <a href={`https://wa.me/${destino}?text=${encodeURIComponent(`Olá! Reservei na Rifinha os números ${lista} (${brl(total)}). Meu nome é ${nome}. Pode me ajudar a finalizar? 😊`)}`}
           target="_blank" rel="noreferrer"
           className="btn-neon mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl font-semibold text-white">
           <WhatsAppIcon className="size-5" /> Falar no WhatsApp

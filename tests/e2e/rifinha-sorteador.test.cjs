@@ -26,7 +26,7 @@ const base=()=>[{numero:3,nome:'Ana Souza',telefone:'11912345678',pago:true},{nu
  ok('S05 duplo clique gera 1 sorteio: 3 prêmios, 3 números DIFERENTES', n1.length===3 && new Set(n1).size===3, n1.join(','));
  ok('S06 só números PAGOS ganham (03, 07, 12, 21)', n1.every(n=>[3,7,12,21].includes(n)), n1.join(','));
  const li=(await ganhadores(p)).first(); const zap=decodeURIComponent(await li.locator('a[aria-label^="Avisar"]').getAttribute('href'));
- ok('S07 ganhador tem nome, telefone mascarado e WhatsApp com o prêmio certo', /wa\.me\/55(11|21)\d{9}/.test(zap) && zap.includes('1º prêmio: a gente seleciona no site') && zap.includes(`número ${String(n1[0]).padStart(2,'0')}`) && /\(\d\d\) 9\d{4}-\d{4}/.test(await li.innerText()), zap.slice(0,110));
+ ok('S07 ganhador tem nome, telefone mascarado e WhatsApp com o prêmio certo', /wa\.me\/55(11|21)\d{9}/.test(zap) && zap.includes('1º prêmio:') && zap.includes('a gente seleciona no site') && zap.includes(`número *${String(n1[0]).padStart(2,'0')}*`) && zap.includes('Frete por conta do ganhador') && /\(\d\d\) 9\d{4}-\d{4}/.test(await li.innerText()), zap.slice(0,110));
  await p.screenshot({path:E2E_OUT+'sr_res.png'});
  // ---- sortear só um prêmio
  await p.locator('button[aria-label="Sortear de novo o 2º prêmio"]').click(); await p.waitForTimeout(3600); const n2=await nums(p);
