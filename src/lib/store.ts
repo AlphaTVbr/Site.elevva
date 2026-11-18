@@ -44,8 +44,11 @@ export const useCatalog = create<CatalogState>((set) => ({
   loaded: false, settings: null, categories: [], products: [], reservations: [], error: null,
   load: async () => {
     try {
+      // os textos do site chegam primeiro e já liberam o topo da tela inicial; o resto vem em paralelo
+      const pSettings = api.getSettings()
+      pSettings.then((settings) => set((st) => (st.loaded ? {} : { settings }))).catch(() => { /* o erro aparece pelo Promise.all */ })
       const [settings, categories, products, reservations] = await Promise.all([
-        api.getSettings(), api.listCategories(), api.listProducts(), api.listReservations(),
+        pSettings, api.listCategories(), api.listProducts(), api.listReservations(),
       ])
       set({ settings, categories, products, reservations, loaded: true, error: null })
     } catch (e: any) {

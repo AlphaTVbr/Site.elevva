@@ -62,7 +62,7 @@ export function FreteRapido({ titulo }: { titulo: string }) {
             aria-invalid={!!erro} aria-describedby={erro ? 'frete-erro' : undefined}
             className="h-12 w-full min-w-0 sm:flex-1 rounded-xl bg-white/[.06] px-3.5 text-base tabular-nums text-white placeholder:text-white/40 ring-1 ring-white/15 focus:outline-none focus:ring-2 focus:ring-cyan-400/60" />
           <button type="submit" disabled={busy}
-            className="btn-neon inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-xl px-5 font-semibold disabled:opacity-70 sm:w-auto">
+            className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-white/10 px-5 font-semibold text-white ring-1 ring-[#f5cd6b]/50 transition hover:bg-white/15 hover:ring-[#f5cd6b] disabled:opacity-70 sm:w-auto">
             {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <MapPin className="size-4" aria-hidden="true" />} {busy ? 'Calculando' : 'Calcular'}
           </button>
         </div>
