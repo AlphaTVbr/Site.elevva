@@ -2,6 +2,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useCart, useCatalog } from '../../lib/store'
 import { Empty, Spinner } from '../../components/ui'
 import { CheckoutForm, type CheckoutResult } from './CheckoutForm'
+import { lerCepCotado } from '../../lib/cepCotado'
 
 export const LAST_ORDER_KEY = 'nexus-last-order'
 
@@ -23,6 +24,7 @@ export function CheckoutPage() {
       <CheckoutForm
         lines={lines}
         mode="site"
+        cep={lerCepCotado()}
         onCreated={(r) => {
           saveLastOrder(r)
           clear()

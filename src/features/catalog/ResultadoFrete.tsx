@@ -1,42 +1,55 @@
 import { motion } from 'framer-motion'
-import { Package } from 'lucide-react'
-import { MotoIcon, WhatsAppIcon } from '../../components/BrandIcons'
-import { brl, maskCep } from '../../lib/format'
+import { ArrowRight, Package } from 'lucide-react'
+import { MotoIcon } from '../../components/BrandIcons'
+import { brl } from '../../lib/format'
 import type { ShippingResult } from '../../lib/types'
 
-/** Resultado da cotação de frete da tela inicial: Sedex (valor e prazo), motoboy (valor combinado no WhatsApp) ou "a combinar". */
-export function ResultadoFrete({ cep, r, base, linkZap }: { cep: string; r: ShippingResult; base: 'carrinho' | 'unidade'; linkZap: string | null }) {
+/**
+ * Resultado da cotação de frete da tela inicial. Mostra só o meio de envio e o valor, quando existe
+ * (Sedex: valor; motoboy e "a combinar": sem valor). Sem distância e sem prazo. Em seguida, convida a continuar comprando.
+ */
+export function ResultadoFrete({ r, base, temCarrinho, onEscolher, onFinalizar }: {
+  r: ShippingResult; base: 'carrinho' | 'unidade'; temCarrinho: boolean
+  /** leva à lista de produtos da própria tela inicial */
+  onEscolher: () => void
+  /** leva ao carrinho (só aparece quando há itens) */
+  onFinalizar: () => void
+}) {
   const sedex = r.modalidade === 'sedex' && r.sedex ? r.sedex : null
   return (
     <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mt-3 rounded-xl bg-white/[.04] p-3 ring-1 ring-white/10">
       {sedex ? (
         <>
-          <p className="flex items-center gap-2 text-sm text-white/65"><Package className="size-4 text-cyan-300" aria-hidden="true" /> {sedex.servico} para {maskCep(cep)}</p>
+          <p className="flex items-center gap-2 font-semibold text-white"><Package className="size-5 text-cyan-300" aria-hidden="true" /> {sedex.servico}</p>
           <p className="mt-0.5 font-display text-2xl font-bold tabular-nums text-gold">{brl(sedex.valor)}</p>
-          {sedex.prazo_dias > 0 && (
-            <p className="text-sm text-white/70">Chega em até <b className="text-white">{sedex.prazo_dias} {sedex.prazo_dias === 1 ? 'dia útil' : 'dias úteis'}</b> após o envio.</p>
-          )}
-          <p className="mt-2 text-xs leading-relaxed text-white/50">
-            {base === 'carrinho' ? 'Calculado com os itens do seu carrinho.' : 'Valor estimado para 1 produto. O frete final é calculado com os itens do seu pedido.'}
-          </p>
+          {base === 'unidade' && <p className="mt-1 text-xs text-white/50">Valor para 1 produto. Pode mudar conforme os itens do pedido.</p>}
         </>
       ) : r.modalidade === 'motoboy' ? (
-        <>
-          <p className="flex items-center gap-2 font-semibold text-emerald-100"><MotoIcon className="size-5 text-emerald-300" /> Motoboy disponível na sua região</p>
-          <p className="mt-1 text-sm text-white/70">{r.distancia_km != null ? `Cerca de ${r.distancia_km} km. ` : ''}O valor da entrega é combinado no WhatsApp.</p>
-        </>
+        <p className="flex items-center gap-2 font-semibold text-emerald-100"><MotoIcon className="size-5 text-emerald-300" /> Entrega por motoboy</p>
       ) : (
-        <>
-          <p className="font-semibold text-amber-100">Vamos combinar o frete com você</p>
-          <p className="mt-1 text-sm text-white/70">Não conseguimos calcular agora. Fale com a gente no WhatsApp que combinamos a entrega.</p>
-        </>
+        <p className="font-semibold text-amber-100">Frete a combinar com você</p>
       )}
-      {!sedex && linkZap && (
-        <a href={linkZap} target="_blank" rel="noreferrer"
-          className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white ring-1 ring-emerald-400/40 transition hover:bg-emerald-800">
-          <WhatsAppIcon className="size-5" /> Falar no WhatsApp
-        </a>
-      )}
+
+      <div className="mt-3 border-t border-white/10 pt-3">
+        {temCarrinho ? (
+          <>
+            <p className="text-sm font-medium text-white/90">Seu carrinho está esperando. Que tal finalizar o pedido agora?</p>
+            <button type="button" onClick={onFinalizar}
+              className="btn-neon mt-2.5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl font-semibold">
+              Finalizar pedido <ArrowRight className="size-4" aria-hidden="true" />
+            </button>
+            <button type="button" onClick={onEscolher} className="mt-1 w-full rounded-lg py-2 text-sm text-cyan-200 underline-offset-4 hover:underline">Continuar escolhendo</button>
+          </>
+        ) : (
+          <>
+            <p className="text-sm font-medium text-white/90">Gostou? Que tal escolher seus produtos agora?</p>
+            <button type="button" onClick={onEscolher}
+              className="btn-neon mt-2.5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl font-semibold">
+              Escolher produtos <ArrowRight className="size-4" aria-hidden="true" />
+            </button>
+          </>
+        )}
+      </div>
     </motion.div>
   )
 }

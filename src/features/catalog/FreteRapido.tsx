@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Loader2, MapPin, Truck } from 'lucide-react'
 import { api } from '../../lib/api'
 import { useCart, useCatalog } from '../../lib/store'
 import { digits, maskCep } from '../../lib/format'
-import { waLink } from '../../lib/whatsapp'
+import { guardarCepCotado } from '../../lib/cepCotado'
 import { hasDims, type ShippingResult } from '../../lib/types'
 import { ResultadoFrete } from './ResultadoFrete'
 
@@ -12,13 +13,13 @@ type Resultado = { cep: string; r: ShippingResult; base: 'carrinho' | 'unidade' 
 /**
  * Cotação de frete direto na tela inicial, sem checkout e sem montar pedido.
  * Usa a MESMA cotação do site do cliente (shipping-quote, ação padrão): motoboy dentro do raio de um centro
- * (valor combinado no WhatsApp) ou o Sedex mais barato entre os centros; nunca Jadlog (isso é só do painel).
+ * ou o Sedex mais barato entre os centros; nunca Jadlog (isso é só do painel). Mostra só meio de envio e valor.
  * Com itens no carrinho cota o carrinho; vazio, cota 1 unidade do produto mais pesado do catálogo (estimativa conservadora).
  */
 export function FreteRapido({ titulo }: { titulo: string }) {
   const lines = useCart((s) => s.lines)
   const products = useCatalog((s) => s.products)
-  const whatsapp = useCatalog((s) => s.settings?.whatsapp_loja)
+  const nav = useNavigate()
   const [cep, setCep] = useState('')
   const [erro, setErro] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -41,15 +42,13 @@ export function FreteRapido({ titulo }: { titulo: string }) {
       const r = await api.quoteShipping(d, itens)
       if (eu !== seq.current) return
       if (r.modalidade === 'invalido') { setRes(null); return setErro(r.mensagem ?? 'CEP inválido. Confira os 8 números.') }
+      guardarCepCotado(d)   // o checkout abre com este CEP já preenchido
       setRes({ cep: d, r, base: lines.length ? 'carrinho' : 'unidade' })
     } finally { if (eu === seq.current) setBusy(false) }
   }
 
-  const zap = (texto: string) => (whatsapp ? waLink(whatsapp, texto) : null)
   const r = res?.r
-  const linkZap = res && r ? zap(r.modalidade === 'motoboy'
-    ? `Olá! Quero combinar a entrega por motoboy para o CEP ${maskCep(res.cep)}.`
-    : `Olá! Quero cotar o frete para o CEP ${maskCep(res.cep)}.`) : null
+  const escolher = () => document.getElementById('catalogo')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
 
   return (
     <section aria-label="Calcular frete" className="mx-auto w-full min-w-0 max-w-sm md:mx-0">
@@ -70,7 +69,7 @@ export function FreteRapido({ titulo }: { titulo: string }) {
         {erro && <p id="frete-erro" role="alert" className="mt-2 text-sm text-rose-200">{erro}</p>}
 
         <div aria-live="polite">
-          {res && r && <ResultadoFrete cep={res.cep} r={r} base={res.base} linkZap={linkZap} />}
+          {res && r && <ResultadoFrete r={r} base={res.base} temCarrinho={lines.length > 0} onEscolher={escolher} onFinalizar={() => nav('/carrinho')} />}
         </div>
       </form>
     </section>

@@ -3,27 +3,31 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { ResultadoFrete } from '../../src/features/catalog/ResultadoFrete'
 let f = 0
 const ok = (n: string, c: boolean, x = '') => { if (!c) f++; console.log(c ? 'OK ' : 'FALHA', n, c ? '' : x) }
-const base = { quote_id: 'q', centro: null, distancia_km: null, sedex: null } as any
-const html = (r: any, b: 'carrinho' | 'unidade' = 'unidade', zap: string | null = 'https://wa.me/5511999990000?text=x') => renderToStaticMarkup(<ResultadoFrete cep="20040020" r={r} base={b} linkZap={zap} />)
+const base = { quote_id: 'q', centro: null, distancia_km: 12.4, sedex: null } as any
+const nb = (s: string) => s.replace(/&nbsp;| /g, ' ')
+const html = (r: any, b: 'carrinho' | 'unidade' = 'unidade', carrinho = false) =>
+  nb(renderToStaticMarkup(<ResultadoFrete r={r} base={b} temCarrinho={carrinho} onEscolher={() => {}} onFinalizar={() => {}} />))
 
-const sedex = html({ ...base, modalidade: 'sedex', sedex: { servico: 'Sedex', valor: 38.9, prazo_dias: 3, provedor: 'superfrete' } })
-ok('Sedex mostra o valor em reais', /R\$\s?38,90/.test(sedex.replace(/&nbsp;| /g, ' ')), sedex)
-ok('Sedex mostra o prazo em dias úteis', /3 dias úteis/.test(sedex))
-ok('Sedex com 1 dia usa o singular', /1 dia útil/.test(html({ ...base, modalidade: 'sedex', sedex: { servico: 'Sedex', valor: 20, prazo_dias: 1 } })))
-ok('Sedex sem prazo não mostra "0 dias"', !/0 dias/.test(html({ ...base, modalidade: 'sedex', sedex: { servico: 'Sedex', valor: 20, prazo_dias: 0 } })))
-ok('CEP aparece com máscara', /20040-020/.test(sedex))
-ok('Sedex sem carrinho avisa que é estimativa de 1 produto', /estimado para 1 produto/.test(sedex))
-ok('Sedex com carrinho avisa que usa os itens do carrinho', /itens do seu carrinho/.test(html({ ...base, modalidade: 'sedex', sedex: { servico: 'Sedex', valor: 20, prazo_dias: 2 } }, 'carrinho')))
-ok('Sedex não oferece botão de WhatsApp (o valor já está claro)', !/wa\.me/.test(sedex))
+const sedexR = { ...base, modalidade: 'sedex', sedex: { servico: 'Sedex', valor: 38.9, prazo_dias: 3, provedor: 'superfrete' } }
+const sedex = html(sedexR)
+ok('Sedex mostra o meio de envio e o valor em reais', /Sedex/.test(sedex) && /R\$\s?38,90/.test(sedex), sedex)
+ok('Sedex NÃO mostra prazo', !/dias? úteis?|prazo/i.test(sedex))
+ok('Nunca mostra distância (km)', !/km/i.test(sedex) && !/km/i.test(html({ ...base, modalidade: 'motoboy' })))
+ok('Sedex sem carrinho avisa que o valor é para 1 produto', /Valor para 1 produto/.test(sedex))
+ok('Sedex com carrinho não traz esse aviso', !/Valor para 1 produto/.test(html(sedexR, 'carrinho', true)))
 ok('Nunca aparece Jadlog no site do cliente', !/jadlog/i.test(sedex))
+ok('Não oferece WhatsApp no resultado', !/wa\.me|whatsapp/i.test(sedex))
 
-const moto = html({ ...base, modalidade: 'motoboy', distancia_km: 12.4 })
-ok('Motoboy: "disponível na sua região"', /Motoboy disponível na sua região/.test(moto))
-ok('Motoboy: valor combinado no WhatsApp e SEM preço', /combinado no WhatsApp/.test(moto) && !/R\$/.test(moto.replace(/&nbsp;/g, ' ')))
-ok('Motoboy mostra a distância', /12\.4 km/.test(moto))
-ok('Motoboy traz o botão de WhatsApp', /wa\.me/.test(moto))
-ok('Motoboy sem WhatsApp configurado não quebra', !/wa\.me/.test(html({ ...base, modalidade: 'motoboy' }, 'unidade', null)))
-
+const moto = html({ ...base, modalidade: 'motoboy' })
+ok('Motoboy: só o meio de envio ("Entrega por motoboy")', /Entrega por motoboy/.test(moto))
+ok('Motoboy: sem valor', !/R\$/.test(moto) && !/combinad/i.test(moto))
 const comb = html({ ...base, modalidade: 'a_combinar', motivo: 'x' })
-ok('A combinar: explica e leva ao WhatsApp', /Vamos combinar o frete/.test(comb) && /wa\.me/.test(comb))
+ok('A combinar: "Frete a combinar com você", sem valor', /Frete a combinar com você/.test(comb) && !/R\$/.test(comb))
+
+ok('Sem carrinho: pergunta motivadora e botão "Escolher produtos"', /Gostou\? Que tal escolher seus produtos agora\?/.test(sedex) && /Escolher produtos/.test(sedex))
+ok('Sem carrinho: não oferece "Finalizar pedido"', !/Finalizar pedido/.test(sedex))
+const comCarrinho = html(sedexR, 'carrinho', true)
+ok('Com carrinho: pergunta sobre finalizar e botão "Finalizar pedido"', /Que tal finalizar o pedido agora\?/.test(comCarrinho) && /Finalizar pedido/.test(comCarrinho))
+ok('Com carrinho: também deixa "Continuar escolhendo"', /Continuar escolhendo/.test(comCarrinho))
+ok('A pergunta aparece em todos os casos (motoboy e a combinar)', /Que tal escolher seus produtos/.test(moto) && /Que tal escolher seus produtos/.test(comb))
 console.log(f ? 'FALHAS ' + f : 'TUDO OK'); process.exit(f ? 1 : 0)
