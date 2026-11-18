@@ -50,6 +50,12 @@ export function SorteadorRifinha({ dados, premios }: { dados: RifinhaNumero[]; p
 
   const elegiveis = useMemo(() => dados.filter((p) => incluirNaoPagos || p.pago), [dados, incluirNaoPagos])
   const qtd = premios.length
+  /** O resultado guardado é só a lista de ganhadores: o "pago" e a reserva vêm sempre dos dados atuais. */
+  const vivo = useMemo(() => resultado.map((r) => {
+    if (!r) return null
+    const atual = dados.find((d) => d.numero === r.numero && d.telefone === r.telefone)
+    return atual ? { ...atual, perdeu: false } : { ...r, perdeu: true }   // perdeu = a reserva venceu ou foi liberada depois do sorteio
+  }), [resultado, dados])
   const haResultado = resultado.some(Boolean)
 
   /** Suspense de ~3 s com os números passando e depois aplica o resultado (pulado para quem prefere menos movimento). */
@@ -75,7 +81,7 @@ export function SorteadorRifinha({ dados, premios }: { dados: RifinhaNumero[]; p
     girar(() => guardarTudo(Array.from({ length: qtd }, (_, k) => (k === i ? novo : resultado[k] ?? null)), [...sorteados, novo.numero]))
   }
   async function copiarResultado() {
-    try { await copiar(resultadoGrupo(Array.from({ length: qtd }, (_, i) => resultado[i] ?? null), premios)); toast.ok('Resultado copiado. É só colar no grupo.'); setCopiado(true); setTimeout(() => setCopiado(false), 2500) }
+    try { await copiar(resultadoGrupo(Array.from({ length: qtd }, (_, i) => (vivo[i] && !vivo[i]!.perdeu ? vivo[i] : null)), premios)); toast.ok('Resultado copiado. É só colar no grupo.'); setCopiado(true); setTimeout(() => setCopiado(false), 2500) }
     catch (e) { toast.err(e) }
   }
   function limpar() { guardarTudo([], []) ; guardar(null, []) }
@@ -111,7 +117,7 @@ export function SorteadorRifinha({ dados, premios }: { dados: RifinhaNumero[]; p
             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mt-6">
               <ol className="flex flex-col gap-3">
                 {premios.map((texto, i) => {
-                  const g = resultado[i] ?? null
+                  const g = vivo[i] ?? null
                   return (
                     <li key={i} className={cx('rounded-2xl px-4 py-3 ring-1', g ? 'bg-[#f5cd6b]/10 ring-[#f5cd6b]/40' : 'bg-white/[.03] ring-white/10')}>
                       <div className="flex items-start gap-2 text-sm text-white/70"><span aria-hidden="true">{MEDALHAS[i] ?? '🏅'}</span><span><strong className="font-medium text-white">{i + 1}º prêmio:</strong> {texto}</span></div>
@@ -120,11 +126,13 @@ export function SorteadorRifinha({ dados, premios }: { dados: RifinhaNumero[]; p
                           <span className="grid h-11 w-12 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#f5cd6b] to-[#e9b949] text-lg font-bold tabular-nums text-[#1f0f24]">{pad2(g.numero)}</span>
                           <div className="min-w-[8rem] flex-1">
                             <div className="break-words text-lg font-semibold leading-snug">{g.nome}</div>
-                            <div className="text-sm tabular-nums text-white/60">{maskPhone(g.telefone)} {!g.pago && <span className="ml-1 text-amber-300">(ainda sem pagar)</span>}</div>
+                            <div className="text-sm tabular-nums text-white/60">{maskPhone(g.telefone)} {g.perdeu ? <span className="ml-1 text-rose-300">(reserva liberada: sorteie de novo)</span> : !g.pago && <span className="ml-1 text-amber-300">(ainda sem pagar)</span>}</div>
                           </div>
                           <div className="ml-auto flex shrink-0 items-center gap-2">
+                            {!g.perdeu && (
                             <a href={`https://wa.me/${waPhone(g.telefone)}?text=${encodeURIComponent(msgGanhador(g, i))}`} target="_blank" rel="noreferrer" aria-label={`Avisar ${g.nome} no WhatsApp`} title="Avisar o ganhador no WhatsApp"
                               className="grid size-10 place-items-center rounded-full bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/40 transition hover:bg-emerald-500/30"><WhatsAppIcon className="size-5" /></a>
+                            )}
                             <button type="button" onClick={() => sortearUm(i)} disabled={girando} aria-label={`Sortear de novo o ${i + 1}º prêmio`} title="Sortear só este prêmio de novo (ex.: o ganhador não apareceu)"
                               className="grid size-10 place-items-center rounded-full text-white/60 ring-1 ring-white/15 transition hover:bg-white/10 hover:text-white disabled:opacity-50"><RefreshCw className="size-4" /></button>
                           </div>

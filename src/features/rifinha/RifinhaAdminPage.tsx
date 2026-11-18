@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { Check, CheckCheck, CheckCircle2, ClipboardCopy, Clock, KeyRound, Pencil, Plus, RefreshCw, Trash2, Undo2, X } from 'lucide-react'
 import { api } from '../../lib/api'
@@ -72,17 +72,24 @@ export function RifinhaAdminPage() {
   const [pErro, setPErro] = useState<string | null>(null)
   const isAdmin = profile?.role === 'admin'
 
+  const seq = useRef(0)
+  const [desatualizado, setDesatualizado] = useState(false)
   const carregar = useCallback(async (silencioso = false) => {
+    const eu = ++seq.current   // resposta antiga não sobrescreve a mais nova
     if (!silencioso) { setBusy(true); setErro(null) }
     try {
-      const [l, c, pr, ex] = await Promise.allSettled([api.rifinha.listar(), api.rifinha.configObter(), api.rifinha.premios(), api.rifinha.expiradas()])
+      // a atualização automática só busca o que muda sozinho (a lista e as expiradas); Pix e prêmios só no carregamento normal
+      const [l, c, pr, ex] = await Promise.allSettled(silencioso
+        ? [api.rifinha.listar(), Promise.resolve(null), Promise.resolve(null), api.rifinha.expiradas()]
+        : [api.rifinha.listar(), api.rifinha.configObter(), api.rifinha.premios(), api.rifinha.expiradas()])
+      if (eu !== seq.current) return
       if (l.status === 'rejected') throw l.reason            // sem a lista não há o que mostrar
-      setDados(l.value)
-      if (ex.status === 'fulfilled') setExpiradas(ex.value)
-      if (c.status === 'fulfilled') setPix(c.value)          // Pix e prêmios são opcionais: se falharem, o resto continua
-      if (pr.status === 'fulfilled') setPremios(pr.value)
+      setDados(l.value as RifinhaNumero[]); setDesatualizado(false)
+      if (ex.status === 'fulfilled') setExpiradas(ex.value as RifinhaExpirada[])
+      if (!silencioso && c.status === 'fulfilled') setPix(c.value as PixConfig | null)          // Pix e prêmios são opcionais: se falharem, o resto continua
+      if (!silencioso && pr.status === 'fulfilled') setPremios(pr.value as string[] | null)
     }
-    catch (e) { if (!silencioso) setErro(e instanceof Error ? e.message : String(e)) }
+    catch (e) { if (eu !== seq.current) return; if (silencioso) setDesatualizado(true); else setErro(e instanceof Error ? e.message : String(e)) }
     finally { if (!silencioso) setBusy(false) }
   }, [])
   useEffect(() => { if (isAdmin) carregar() }, [isAdmin, carregar])
@@ -267,6 +274,7 @@ export function RifinhaAdminPage() {
 
       {dados && reservados > 0 && <SorteadorRifinha dados={dados} premios={premiosAtuais} />}
 
+      {desatualizado && !erro && <p role="status" className="mt-4 rounded-xl bg-amber-500/15 px-3 py-2 text-sm text-amber-100 ring-1 ring-amber-400/40">Sem conexão: a lista pode estar desatualizada. Tentando de novo…</p>}
       {erro && <p role="alert" className="mt-4 rounded-xl bg-rose-500/15 px-3 py-2 text-sm text-rose-100 ring-1 ring-rose-400/40">{erro}</p>}
 
       <div className="mt-4">
