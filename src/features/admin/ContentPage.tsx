@@ -105,6 +105,10 @@ export function ContentPage() {
           )} />
       </Section>
 
+      <Section title="Em destaque (carrossel de produtos)" toggle={{ on: c.mostrar_destaques, set: (v) => up('mostrar_destaques', v) }}>
+        <p className="text-sm text-white/55">Mostra na tela inicial os produtos marcados como destaque (ou com preço por quantidade).</p>
+      </Section>
+
       <Section title="Chamada para rolar" toggle={{ on: c.mostrar_role, set: (v) => up('mostrar_role', v) }}>
         <Input value={c.role_texto} onChange={(e) => up('role_texto', e.target.value)} />
       </Section>
