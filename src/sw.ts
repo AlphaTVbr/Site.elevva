@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { precacheAndRoute, cleanupOutdatedCaches, createHandlerBoundToURL } from 'workbox-precaching'
+import { precacheAndRoute, cleanupOutdatedCaches, matchPrecache } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { clientsClaim } from 'workbox-core'
 
@@ -11,12 +11,22 @@ cleanupOutdatedCaches()
 precacheAndRoute(self.__WB_MANIFEST)
 
 // SPA: /login e /painel/* abrem painel.html (app "Elevva Painel"); o resto abre index.html (loja).
-// Funciona offline depois da 1ª visita.
+// Rede primeiro: com internet o cliente sempre recebe a versão mais nova do site. Antes a página guardada no
+// aparelho abria primeiro, e quem tinha uma versão antiga (sem /rifinha, por exemplo) caía na loja.
+// Sem internet (ou rede muito lenta), usa a página guardada: o site continua abrindo offline.
 const PANEL = [/^\/login(\/|$)/, /^\/painel(\/|$)/]
-try {
-  registerRoute(new NavigationRoute(createHandlerBoundToURL('painel.html'), { allowlist: PANEL }))
-  registerRoute(new NavigationRoute(createHandlerBoundToURL('index.html'), { denylist: PANEL }))
-} catch { /* em dev as páginas podem não estar no precache */ }
+const redePrimeiro = (pagina: string) => async ({ request }: { request: Request }) => {
+  try {
+    const ctrl = new AbortController()
+    const t = setTimeout(() => ctrl.abort(), 4000)
+    const r = await fetch(request, { signal: ctrl.signal })
+    clearTimeout(t)
+    if (r.ok) return r
+  } catch { /* sem rede: usa a página guardada */ }
+  return (await matchPrecache(pagina)) ?? Response.error()
+}
+registerRoute(new NavigationRoute(redePrimeiro('painel.html'), { allowlist: PANEL }))
+registerRoute(new NavigationRoute(redePrimeiro('index.html'), { denylist: PANEL }))
 
 // ---------- Push (somente ADM com o PWA instalado) ----------
 self.addEventListener('push', (event) => {
