@@ -1,7 +1,7 @@
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, useTransform } from 'framer-motion'
-import { ArrowRight, ArrowUpDown, ChevronDown, Eye, Plus, Search, Sparkles } from 'lucide-react'
-import { useContent, type SiteContent } from '../../lib/content'
+import { ArrowRight, ArrowUpDown, ChevronDown, ChevronRight, Eye, Plus, Search, Sparkles } from 'lucide-react'
+import { useContent, type SiteContent, type Badge } from '../../lib/content'
 import { siteIcon } from '../../components/siteIcons'
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { useCart, useCatalog, stockState } from '../../lib/store'
@@ -14,6 +14,7 @@ import { PriceTier } from './PriceTier'
 import type { Category, Product, Reservation } from '../../lib/types'
 import { OfferCarousel, type Offer } from '@/components/ui/offer-carousel'
 import { FreteRapido } from './FreteRapido'
+import { FreteProduto } from './FreteProduto'
 
 type Sort = 'destaque' | 'menor' | 'maior' | 'nome'
 const SORT_LABEL: Record<Sort, string> = { destaque: 'Mais relevantes', menor: 'Menor preço primeiro', maior: 'Maior preço primeiro', nome: 'Nome (A–Z)' }
@@ -195,10 +196,17 @@ function Word({ children, className }: { children: React.ReactNode; className?: 
   return <span className={cx('mr-3 inline-block', className)}>{children}</span>
 }
 
+/** Selo que fala de entrega/envio/frete (ícone de caminhão ou o texto): vira atalho para a cotação de frete. */
+const seloDeEntrega = (b: Badge) => b.icone === 'truck' || /entreg|envio|frete/i.test(b.titulo + ' ' + b.sub)
+
 function Hero({ ct }: { ct: SiteContent }) {
   const inicio = ct.hero_titulo_inicio.split(/\s+/).filter(Boolean)
   const meio = ct.hero_titulo_meio.split(/\s+/).filter(Boolean)
   const reduz = useReducedMotion()
+  // cotação de frete: aberta pelo botão ou pelo selo de entregas (pedido conta os toques no selo, para rolar e focar)
+  const [freteAberto, setFreteAberto] = useState(false)
+  const [fretePedido, setFretePedido] = useState(0)
+  const abrirFrete = () => { setFreteAberto(true); setFretePedido((n) => n + 1) }
   // entrada rápida e discreta: tudo visível em menos de meio segundo (antes o botão e o frete esperavam ~1,3 s)
   const entra = (delay: number) => (reduz ? {} : { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, transition: { delay, duration: 0.35 } })
   const mx = useMotionValue(0), my = useMotionValue(0)
@@ -262,7 +270,7 @@ function Hero({ ct }: { ct: SiteContent }) {
                 {ct.hero_botao_principal} <ArrowRight className="size-4 transition group-hover:translate-x-1" />
               </a>
             )}
-            {ct.hero_frete_titulo && <FreteRapido titulo={ct.hero_frete_titulo} />}
+            {ct.hero_frete_titulo && <FreteRapido titulo={ct.hero_frete_titulo} aberto={freteAberto} setAberto={setFreteAberto} pedido={fretePedido} />}
           </motion.div>
           {ct.hero_link && (
             <motion.a href="#catalogo" {...entra(0.2)}
@@ -276,13 +284,21 @@ function Hero({ ct }: { ct: SiteContent }) {
               className={cx('mt-8 grid gap-2 text-left', ct.selos.length >= 3 ? 'grid-cols-3' : ct.selos.length === 2 ? 'grid-cols-2' : 'grid-cols-1')}>
               {ct.selos.slice(0, 3).map((b, i) => {
                 const Icon = siteIcon(b.icone)
-                return (
-                  <div key={i} className="rounded-2xl bg-white/[.03] p-3 ring-1 ring-white/10 backdrop-blur">
-                    <Icon className="mb-1.5 size-4 text-cyan-300" />
-                    <div className="text-xs font-semibold">{b.titulo}</div>
-                    <div className="text-[10px] text-white/45">{b.sub}</div>
-                  </div>
-                )
+                const corpo = (<>
+                  <Icon className="mb-1.5 size-4 text-cyan-300" />
+                  <div className="text-xs font-semibold">{b.titulo}</div>
+                  <div className="text-[10px] text-white/45">{b.sub}</div>
+                </>)
+                // o selo de entregas também abre a cotação de frete (o cliente procura o frete ali)
+                if (ct.hero_frete_titulo && seloDeEntrega(b))
+                  return (
+                    <button key={i} type="button" onClick={abrirFrete} aria-label={`${b.titulo} ${b.sub}: ver o frete pelo CEP`}
+                      className="rounded-2xl bg-white/[.03] p-3 text-left ring-1 ring-[#f5cd6b]/30 backdrop-blur transition hover:bg-white/[.07] hover:ring-[#f5cd6b]/70">
+                      {corpo}
+                      <div className="mt-1 flex items-center gap-0.5 text-[10px] font-semibold text-gold">Ver frete <ChevronRight className="size-3" aria-hidden="true" /></div>
+                    </button>
+                  )
+                return <div key={i} className="rounded-2xl bg-white/[.03] p-3 ring-1 ring-white/10 backdrop-blur">{corpo}</div>
               })}
             </motion.div>
           )}
@@ -403,6 +419,7 @@ function QuickViewBody({ p, icon, catName, reservations, onClose }: { p: Product
         <div className="col-span-2"><PriceTier p={p} /></div>
       </div>
       <StockTag product={p} reservations={reservations} full />
+      <FreteProduto productId={p.id} qtd={1} />
       <p className="whitespace-pre-line text-sm leading-relaxed text-white/70">{p.descricao}</p>
       <Button size="lg" className="shine" disabled={!canAdd} onClick={() => { add(); onClose() }}>Adicionar à seleção</Button>
       <Link to={`/p/${p.slug}`} onClick={onClose} className="text-center text-xs text-white/50 underline-offset-4 hover:underline">Abrir página do produto</Link>

@@ -5,7 +5,8 @@ let f = 0
 const ok = (n: string, c: boolean, x = '') => { if (!c) f++; console.log(c ? 'OK ' : 'FALHA', n, c ? '' : x) }
 const base = { quote_id: 'q', centro: null, distancia_km: 12.4, sedex: null } as any
 const nb = (s: string) => s.replace(/&nbsp;| /g, ' ')
-const html = (r: any, b: 'carrinho' | 'unidade' = 'unidade') => nb(renderToStaticMarkup(<ResultadoFrete r={r} base={b} />))
+const NOTA = 'Valor para 1 produto. Pode mudar conforme os itens do pedido.'
+const html = (r: any, nota: string | null = NOTA) => nb(renderToStaticMarkup(<ResultadoFrete r={r} nota={nota} />))
 
 const sedexR = { ...base, modalidade: 'sedex', sedex: { servico: 'Sedex', valor: 38.9, prazo_dias: 3, provedor: 'superfrete' } }
 const sedex = html(sedexR)
@@ -13,7 +14,7 @@ ok('Sedex mostra o meio de envio e o valor em reais', /Sedex/.test(sedex) && /R\
 ok('Sedex NÃO mostra prazo', !/dias? úteis?|prazo/i.test(sedex))
 ok('Nunca mostra distância (km)', !/km/i.test(sedex) && !/km/i.test(html({ ...base, modalidade: 'motoboy' })))
 ok('Sedex sem carrinho avisa que o valor é para 1 produto', /Valor para 1 produto/.test(sedex))
-ok('Sedex com carrinho não traz esse aviso', !/Valor para 1 produto/.test(html(sedexR, 'carrinho')))
+ok('Sedex com carrinho não traz esse aviso', !/Valor para 1 produto/.test(html(sedexR, null)))
 ok('Nunca aparece Jadlog no site do cliente', !/jadlog/i.test(sedex))
 ok('Sedex não fala de WhatsApp (o valor já está claro)', !/wa\.me|whatsapp/i.test(sedex))
 

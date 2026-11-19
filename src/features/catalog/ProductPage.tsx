@@ -8,6 +8,7 @@ import { ProductVisual } from '../../components/ProductVisual'
 import { Button, Empty, Spinner, cx, toast } from '../../components/ui'
 import { StockTag } from './StockTag'
 import { PriceTier } from './PriceTier'
+import { FreteProduto } from './FreteProduto'
 
 export function ProductPage() {
   const { slug } = useParams()
@@ -50,6 +51,7 @@ export function ProductPage() {
           <div className="font-display text-3xl font-black text-gradient">{brl(p.preco_venda)}</div>
           <PriceTier p={p} />
           <StockTag product={p} reservations={reservations} full />
+          <FreteProduto productId={p.id} qtd={qtd} />
           <p className="whitespace-pre-line leading-relaxed text-white/70">{p.descricao}</p>
 
           {st.disponivel > 0 && (
