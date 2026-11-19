@@ -6,7 +6,7 @@ import type { ShippingResult } from '../../lib/types'
 
 /**
  * Resultado da cotação de frete (tela inicial, produto e carrinho). Mostra só o meio de envio e o valor, quando existe
- * (Sedex: valor; motoboy e "a combinar": sem valor). Sem distância, sem prazo e sem botões: só a informação.
+ * (Sedex: valor e prazo; motoboy e "a combinar": sem valor). Sem distância e sem botões: só a informação.
  */
 export function ResultadoFrete({ r }: { r: ShippingResult }) {
   const sedex = r.modalidade === 'sedex' && r.sedex ? r.sedex : null
@@ -16,6 +16,7 @@ export function ResultadoFrete({ r }: { r: ShippingResult }) {
         <>
           <p className="flex items-center gap-2 font-semibold text-white"><Package className="size-5 text-cyan-300" aria-hidden="true" /> {sedex.servico}</p>
           <p className="mt-0.5 font-display text-2xl font-bold tabular-nums text-gold">{brl(sedex.valor)}</p>
+          {sedex.prazo_dias > 0 && <p className="mt-0.5 text-sm text-white/75">Prazo: até {textoPrazo(sedex.prazo_dias)}</p>}
         </>
       ) : r.modalidade === 'motoboy' ? (
         <>
@@ -28,3 +29,6 @@ export function ResultadoFrete({ r }: { r: ShippingResult }) {
     </motion.div>
   )
 }
+
+/** "1 dia útil" / "3 dias úteis" (prazo da transportadora; 0 ou vazio = não mostra). */
+export const textoPrazo = (d: number) => `${d} ${d === 1 ? 'dia útil' : 'dias úteis'}`
