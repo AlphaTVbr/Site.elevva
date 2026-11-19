@@ -18,12 +18,11 @@ export type ItemFrete = { product_id: string; qtd: number }
  */
 export const CalcularFrete = forwardRef<HTMLInputElement, {
   itens: ItemFrete[]
-  nota?: string | null          // aviso abaixo do valor do Sedex (ex.: "Valor para 1 produto…")
   rotulo?: string
   linha?: boolean               // campo e botão lado a lado também no celular
   className?: string
   prefixo?: string              // ids fixos (ex.: "frete-" → #frete-cep); sem ele, ids únicos automáticos
-}>(function CalcularFrete({ itens, nota, rotulo = 'Digite o seu CEP', linha, className, prefixo }, ref) {
+}>(function CalcularFrete({ itens, rotulo = 'Digite o seu CEP', linha, className, prefixo }, ref) {
   const auto = useId()
   const id = prefixo ?? auto
   const [cep, setCep] = useState(() => maskCep(lerCepCotado()))
@@ -70,7 +69,7 @@ export const CalcularFrete = forwardRef<HTMLInputElement, {
         </button>
       </div>
       {erro && <p id={id + 'erro'} role="alert" className="mt-2 text-sm text-rose-200">{erro}</p>}
-      <div aria-live="polite">{r && <ResultadoFrete r={r} nota={nota} />}</div>
+      <div aria-live="polite">{r && <ResultadoFrete r={r} />}</div>
     </form>
   )
 })

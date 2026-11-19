@@ -45,7 +45,7 @@ const COORD = { '20040020': { latitude: -22.9035, longitude: -43.1729 }, '690100
   await regDlg.getByText('Entrega por motoboy').waitFor({ timeout: 10000 })
   const tq = await regDlg.innerText()
   ok('P10 janela rápida: mostra o meio de envio (motoboy) e o aviso do WhatsApp', /Entrega por motoboy/.test(tq) && /cotado no WhatsApp/.test(tq))
-  ok('P11 sem distância nem prazo', !/km/i.test(tq) && !/dias úteis/i.test(tq))
+  ok('P11 sem distância nem prazo e nada sobre produto', !/km/i.test(tq) && !/dias úteis/i.test(tq) && !/Valor para|unidade|itens do pedido/i.test(tq))
   await p.screenshot({ path: E2E_OUT + 'frete_janela_produto.png' })
   await p.keyboard.press('Escape'); await p.waitForTimeout(400)
 
@@ -77,7 +77,7 @@ const COORD = { '20040020': { latitude: -22.9035, longitude: -43.1729 }, '690100
   await regC.getByLabel('Calcular frete pelo CEP').fill('69010000'); await regC.getByRole('button', { name: 'Calcular', exact: true }).click()
   await regC.getByText('Frete a combinar com você').waitFor({ timeout: 10000 })
   ok('P21 carrinho: CEP longe → "Frete a combinar com você"', true)
-  ok('P22 carrinho: sem o aviso de "1 produto" (cota o carrinho todo)', !/Valor para 1/.test(await regC.innerText()))
+  ok('P22 carrinho: só a cotação, nada sobre produto', !/Valor para|unidade|itens do pedido/i.test(await regC.innerText()))
   await p.getByRole('button', { name: 'Aumentar quantidade' }).first().click().catch(() => {}); await p.waitForTimeout(300)
   ok('P23 mudar o carrinho apaga o valor antigo', !/Frete a combinar/.test(await regC.innerText()) || !(await p.getByRole('button', { name: 'Aumentar quantidade' }).first().isEnabled()))
   ok('P24 "Finalizar pedido" continua no carrinho', (await p.getByRole('button', { name: 'Finalizar pedido' }).count()) === 1)

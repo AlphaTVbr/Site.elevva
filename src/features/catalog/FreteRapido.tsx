@@ -45,8 +45,7 @@ export function FreteRapido({ titulo, aberto, setAberto, pedido = 0 }: {
       {aberto && (
         <motion.div id="frete-painel" initial={reduz ? false : { opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }}
           className="glass mt-2 rounded-2xl p-3.5 ring-1 ring-white/10">
-          <CalcularFrete ref={campo} prefixo="frete-" itens={itens}
-            nota={lines.length ? null : 'Valor para 1 produto. Pode mudar conforme os itens do pedido.'} />
+          <CalcularFrete ref={campo} prefixo="frete-" itens={itens} />
         </motion.div>
       )}
     </section>
