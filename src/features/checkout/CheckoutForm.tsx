@@ -1,3 +1,4 @@
+import { curta } from '../../lib/avisoCurto'
 import { motion, AnimatePresence } from 'framer-motion'
 import { AlertCircle, Check, ChevronRight, CreditCard, Loader2, MapPin, Package, QrCode, UserCheck, UserRound } from 'lucide-react'
 import { MotoIcon, WhatsAppIcon } from '../../components/BrandIcons'
@@ -162,6 +163,8 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
   function renderBar(key: string) {
     const f = FIELDS.find((x) => x.key === key)
     if (!f) return null
+    // tudo obrigatório preenchido: não precisa mais guiar campo a campo (sobra só o "Finalizar pedido")
+    if (required.length > 0 && doneCount >= required.length) return null
     const list = inputs()
     const last = !list[list.findIndex((el) => el.dataset.ck === key) + 1]
     const segura = (e: React.SyntheticEvent) => e.preventDefault() // não tira o foco do campo (teclado continua aberto)
@@ -171,7 +174,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
           <div className="h-1 overflow-hidden rounded-full bg-white/10">
             <div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-300 transition-[width]" style={{ width: `${(doneCount / Math.max(1, required.length)) * 100}%` }} />
           </div>
-          <div className="mt-1 truncate text-[11px] text-white/50">{doneCount} de {required.length} obrigatórios ok</div>
+          <div className="mt-1 truncate text-[11px] text-white/50">{doneCount}/{required.length} ok</div>
         </div>
         <button type="button" onClick={() => go(1)}
           className={cx('flex h-9 shrink-0 items-center gap-1 rounded-lg px-3 text-sm font-semibold', f.ok || f.optional ? 'btn-neon' : 'bg-white/10 text-white/80 ring-1 ring-white/15')}>
@@ -453,8 +456,8 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
             {(c.cidade || digits(c.cep).length === 8) && (
               <>
                 <Field label="Rua" className="col-span-6"><CkInput ok={okOf('logradouro')} {...ck('logradouro')} value={c.logradouro} onChange={(e) => up('logradouro', e.target.value)} /></Field>
-                <Field label="Bairro" className="col-span-3"><CkInput ok={okOf('bairro')} {...ck('bairro')} value={c.bairro} onChange={(e) => up('bairro', e.target.value)} /></Field>
-                <Field label="Cidade / UF" className="col-span-3"><Input value={c.cidade ? `${c.cidade}/${c.uf}` : ''} readOnly tabIndex={-1} placeholder="pelo CEP" /></Field>
+                <Field label="Bairro" className="col-span-6 sm:col-span-3"><CkInput ok={okOf('bairro')} {...ck('bairro')} value={c.bairro} onChange={(e) => up('bairro', e.target.value)} /></Field>
+                <Field label="Cidade / UF" className="col-span-6 sm:col-span-3"><Input value={c.cidade ? `${c.cidade}/${c.uf}` : ''} readOnly tabIndex={-1} placeholder="pelo CEP" /></Field>
                 <Field label="Complemento (opcional)" className="col-span-6"><CkInput ok={okOf('complemento')} {...ck('complemento')} value={c.complemento} placeholder="Apto, bloco…" onChange={(e) => up('complemento', e.target.value)} /></Field>
               </>
             )}
@@ -664,7 +667,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
           <div className="mx-auto flex max-w-xl items-center gap-3">
             <div className="min-w-0 flex-1">
               <div className={cx('truncate text-[11px]', submitErr ? 'text-rose-300' : pendente ? 'text-amber-200/80' : 'text-emerald-300')}>
-                {submitErr ?? (pendente ? `Falta: ${pendente.msg.replace(/\.$/, '')}` : 'Tudo pronto ✓')}
+                {submitErr ?? (pendente ? curta(pendente.msg) : 'Tudo pronto ✓')}
               </div>
               <div className="font-display text-lg leading-tight">{brl(total)}</div>
             </div>
@@ -741,3 +744,4 @@ function PayOption({ active, disabled, onClick, icon, label }: { active: boolean
     </button>
   )
 }
+

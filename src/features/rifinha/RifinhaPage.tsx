@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Medal, Package, X } from 'lucide-react'
+import { ChevronDown, Medal, Package, X } from 'lucide-react'
 import { api } from '../../lib/api'
 import { brl, brPhone, maskPhone, phoneOk, waPhone } from '../../lib/format'
 import { Button, Input, cx } from '../../components/ui'
@@ -178,6 +178,23 @@ export function RifinhaPage() {
   }
 
   const total = escolhidos.length * RIFINHA.preco
+  // barra fixa "Continuar": no celular o formulário fica abaixo da grade e quem escolhe lá em cima não vê o próximo passo.
+  // Some quando o formulário já está (quase) na tela.
+  const formRef = useRef<HTMLFormElement>(null)
+  const [formVisivel, setFormVisivel] = useState(false)
+  useEffect(() => {
+    const el = formRef.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver(([e]) => setFormVisivel(e.isIntersecting), { rootMargin: '0px 0px 140px 0px' })
+    io.observe(el)
+    return () => io.disconnect()
+  })
+  const irParaFormulario = () => {
+    const f = formRef.current; if (!f) return
+    f.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })
+    const campo = [...f.querySelectorAll('input')].find((i) => !i.value) ?? f.querySelector('input')
+    campo?.focus({ preventScroll: true })
+  }
   const livres = Math.max(0, qtdNumeros - ocupados.filter((n) => n <= qtdNumeros).length)
   const pct = Math.min(100, Math.round((ocupados.filter((n) => n <= qtdNumeros).length / qtdNumeros) * 100))
 
@@ -255,7 +272,19 @@ export function RifinhaPage() {
             <p className="mt-3 text-xs text-white/60">Números riscados já foram reservados.</p>
           </section>
 
-          <form onSubmit={enviar} noValidate className="glass relative mt-6 flex flex-col gap-4 rounded-3xl p-6">
+          {escolhidos.length > 0 && !formVisivel && !enviando && (
+            <div role="region" aria-label="Números escolhidos" className="fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(12px,env(safe-area-inset-bottom))]">
+              <div className="mx-auto flex max-w-md items-center gap-3 rounded-2xl bg-gradient-to-r from-[#3a2a10]/95 to-[#2a1250]/95 px-4 py-3 shadow-[0_-10px_40px_-10px_rgba(0,0,0,.8)] ring-1 ring-[#f5cd6b]/60 backdrop-blur">
+                <div className="min-w-0 flex-1 leading-snug">
+                  <div className="truncate text-sm font-semibold tabular-nums text-[#ffd977]">{escolhidos.length} {escolhidos.length === 1 ? 'número' : 'números'} · {brl(total)}</div>
+                  <div className="truncate text-xs text-white/75">{lista(escolhidos)}</div>
+                </div>
+                <Button size="sm" onClick={irParaFormulario}>Continuar <ChevronDown className="size-4" aria-hidden="true" /></Button>
+              </div>
+            </div>
+          )}
+
+          <form ref={formRef} onSubmit={enviar} noValidate className="glass relative mt-6 flex flex-col gap-4 rounded-3xl p-6">
             <span className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-[#f5cd6b]/70 to-transparent" />
             <div aria-live="polite" className="text-center">
               {escolhidos.length ? (
