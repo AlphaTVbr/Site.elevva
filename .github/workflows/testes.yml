@@ -1,0 +1,44 @@
+# Testes automáticos: rodam a cada mudança enviada ao GitHub e em cada pull request.
+# Se algo quebrar, o GitHub mostra um X vermelho no PR ANTES de mesclar (o site no ar não muda).
+# Não precisa de nenhuma chave: tudo roda no modo demonstração (dados só no navegador do teste).
+name: testes
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Tipos (TypeScript)
+        run: npx tsc --noEmit
+      - name: Testes de unidade (valores, WhatsApp, Pix, frete)
+        run: bash tests/unit/rodar.sh
+      - name: Build de produção
+        run: npm run build
+      - name: Instalar navegador de teste
+        run: |
+          npm install --no-save playwright axe-core
+          npx playwright install --with-deps chromium
+      - name: Jornadas principais no navegador (loja, pedido, frete, Rifinha, Lista, painel)
+        env:
+          E2E_OUT: ${{ runner.temp }}/elevva-e2e
+        run: bash tests/e2e/rodar.sh site-publico pedido-completo frete jornadas painel-abre rifinha-reserva rifinha-pagos rifinha-quantidade sorteio-qa
+      - name: Guardar telas e saídas se falhar
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: saidas-dos-testes
+          path: ${{ runner.temp }}/elevva-e2e
+          retention-days: 7

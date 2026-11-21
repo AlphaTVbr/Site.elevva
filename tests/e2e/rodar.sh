@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Roda todos os testes de navegador contra uma build de produção em modo demonstração (dados só no navegador).
-# Uso: bash tests/e2e/rodar.sh            (todos)
-#      bash tests/e2e/rodar.sh relogio    (só os que têm "relogio" no nome)
+# Uso: bash tests/e2e/rodar.sh                 (todos)
+#      bash tests/e2e/rodar.sh relogio         (só os que têm "relogio" no nome)
+#      bash tests/e2e/rodar.sh frete rifinha   (vários filtros: uma build só)
 set -u
 cd "$(dirname "$0")/../.."
 PORT="${PORT:-5199}"
@@ -17,7 +18,11 @@ npx vite preview --outDir "$E2E_OUT/dist" --port "$PORT" --host 127.0.0.1 >"$E2E
 PID=$!; trap 'kill $PID 2>/dev/null' EXIT
 for i in $(seq 1 30); do curl -sf "$BASE_URL/" >/dev/null 2>&1 && break; sleep 1; done
 total=0; falhas=0
-for f in tests/e2e/*${1:-}*.test.cjs; do
+arquivos=()
+if [ $# -eq 0 ]; then arquivos=(tests/e2e/*.test.cjs)
+else for a in "$@"; do for f in tests/e2e/*"$a"*.test.cjs; do [ -e "$f" ] && [[ " ${arquivos[*]} " != *" $f "* ]] && arquivos+=("$f"); done; done; fi
+[ ${#arquivos[@]} -gt 0 ] || { echo "Nenhum teste com esse nome."; exit 2; }
+for f in "${arquivos[@]}"; do
   nome=$(basename "$f" .test.cjs)
   timeout 170 node "$f" >"$E2E_OUT/$nome.out" 2>&1
   r=$(grep -h "^TOTAL" "$E2E_OUT/$nome.out" | tail -1); n=$(grep -c '^FALHA' "$E2E_OUT/$nome.out"); e=$(grep -c '^ERRO' "$E2E_OUT/$nome.out")
