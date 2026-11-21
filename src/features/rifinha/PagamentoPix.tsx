@@ -83,7 +83,7 @@ function BotaoVoltar({ onClick, travado }: { onClick: () => void; travado: boole
   )
 }
 
-export function PagamentoPix({ numeros, nome, pix, zap, expiraEm, expirou, confirmado, onFim, onNovo, jaPaguei, onJaPaguei, onVerPix, onVoltar }: {
+export function PagamentoPix({ numeros, nome, pix, zap, expiraEm, expirou, confirmado, pagos = [], onFim, onNovo, jaPaguei, onJaPaguei, onVerPix, onVoltar }: {
   numeros: number[]; nome: string; pix: PixConfig | null; zap: string | null
   /** Momento (ms) em que a reserva vence: o relógio de 5 min conta até ele */
   expiraEm: number
@@ -91,6 +91,8 @@ export function PagamentoPix({ numeros, nome, pix, zap, expiraEm, expirou, confi
   expirou: boolean
   /** A equipe já confirmou o pagamento: não há mais prazo */
   confirmado: boolean
+  /** Números desta tela que a equipe já marcou como pagos: aparecem com ✓ e não entram no valor */
+  pagos?: number[]
   /** O relógio chegou a zero: confirmar com o servidor */
   onFim: () => void
   /** Escolher números de novo (descarta esta reserva vencida) */
@@ -113,8 +115,10 @@ export function PagamentoPix({ numeros, nome, pix, zap, expiraEm, expirou, confi
   const trocar = (acao: () => void) => () => { setTravado(true); acao() }
   // o pagamento é o passo importante: leva a pessoa até ele (sem animação para quem prefere menos movimento)
   useEffect(() => { topo.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }, [jaPaguei, expirou])
-  const total = numeros.length * RIFINHA.preco
-  const lista = numeros.map(pad2).join(', ')
+  // valor e mensagens só com o que falta pagar (número já confirmado pela equipe não é cobrado de novo)
+  const devidos = confirmado ? numeros : numeros.filter((n) => !pagos.includes(n))
+  const total = devidos.length * RIFINHA.preco
+  const lista = devidos.map(pad2).join(', ')
   const payload = pix ? pixPayload(pix, total) : ''
   const chaveExibida = pix?.tipo === 'telefone' ? maskPhone(pix.chave.replace(/^\+55/, '')) : pix?.chave
 
@@ -193,10 +197,11 @@ export function PagamentoPix({ numeros, nome, pix, zap, expiraEm, expirou, confi
       <CheckCircle2 className="mx-auto size-12 text-emerald-300" aria-hidden="true" />
       <h2 className="mt-2 font-display text-2xl">Números reservados!</h2>
       <div className="mt-3 flex flex-wrap justify-center gap-2">
-        {numeros.map((n) => (
-          <span key={n} className="grid h-11 w-12 place-items-center rounded-xl bg-gradient-to-br from-[#f5cd6b] to-[#e9b949] text-lg font-bold tabular-nums text-[#1f0f24]">{pad2(n)}</span>
-        ))}
+        {numeros.map((n) => pagos.includes(n) && !confirmado
+          ? <span key={n} title="Já pago" className="relative grid h-11 w-12 place-items-center rounded-xl bg-emerald-500/20 text-lg font-bold tabular-nums text-emerald-100 ring-1 ring-emerald-400/50">{pad2(n)}<Check className="absolute -right-1.5 -top-1.5 size-4 rounded-full bg-emerald-500 p-0.5 text-white" aria-label="já pago" /></span>
+          : <span key={n} className="grid h-11 w-12 place-items-center rounded-xl bg-gradient-to-br from-[#f5cd6b] to-[#e9b949] text-lg font-bold tabular-nums text-[#1f0f24]">{pad2(n)}</span>)}
       </div>
+      {!confirmado && devidos.length < numeros.length && <p className="mt-2 text-xs text-emerald-200">✓ {numeros.length - devidos.length === 1 ? 'Um número já está pago' : 'Números com ✓ já estão pagos'}. Falta só {devidos.length === 1 ? 'o' : 'os'} {lista}.</p>}
 
       {pix && (confirmado
         ? <p role="status" className="mt-4 inline-flex items-center gap-2 rounded-full bg-emerald-500/20 px-4 py-2 text-sm font-semibold text-emerald-100 ring-1 ring-emerald-400/40"><CheckCircle2 className="size-5" aria-hidden="true" /> Pagamento confirmado. Obrigado!</p>
