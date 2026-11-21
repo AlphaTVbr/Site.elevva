@@ -34,6 +34,7 @@ jobs:
       - name: Jornadas principais no navegador (loja, pedido, frete, Rifinha, Lista, painel)
         env:
           E2E_OUT: ${{ runner.temp }}/elevva-e2e
+          E2E_REPETIR: 1
         run: bash tests/e2e/rodar.sh site-publico pedido-completo frete jornadas painel-abre rifinha-reserva rifinha-pagos rifinha-quantidade sorteio-qa
       - name: Guardar telas e saídas se falhar
         if: failure()
