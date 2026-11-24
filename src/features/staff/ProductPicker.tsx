@@ -18,7 +18,7 @@ export function ProductPicker({ lines, onChange }: { lines: CartLine[]; onChange
           const disp = stockState(p, reservations).disponivel
           return (
             <div key={p.id} className="flex items-center gap-3 py-2">
-              <div className="size-10 shrink-0 overflow-hidden rounded-lg"><ProductVisual product={p} icon={categories.find((c) => c.id === p.category_id)?.icone} /></div>
+              <div className="size-10 shrink-0 overflow-hidden rounded-lg"><ProductVisual product={p} icon={categories.find((c) => c.id === p.category_id)?.icone} sizes="40px" /></div>
               <div className="flex-1 text-sm"><div className="leading-tight">{p.nome}</div><div className="text-xs text-white/50">{brl(p.preco_venda)} · estoque {disp}</div></div>
               <div className="flex items-center rounded-lg bg-white/5 ring-1 ring-white/10">
                 <button className="p-2" onClick={() => setQ(p.id, q - 1)} disabled={q === 0}><Minus className="size-3.5" /></button>

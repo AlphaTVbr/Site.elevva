@@ -3,8 +3,9 @@
  * Redimensiona (lado maior até `max` px) e converte para JPEG (ou PNG se tiver transparência e for pequena).
  * Se o navegador não conseguir abrir o arquivo, devolve o original (o servidor decide).
  */
-export async function prepareImage(file: File, max = 1600, quality = 0.85): Promise<File> {
-  const leve = file.size < 900_000 && /^image\/(jpeg|png|webp)$/.test(file.type)
+// 1200 px e 0,8 bastam para a tela (o site ainda serve versões menores pela Vercel); arquivo menor = menos tráfego no Supabase
+export async function prepareImage(file: File, max = 1200, quality = 0.8): Promise<File> {
+  const leve = file.size < 300_000 && /^image\/(jpeg|png|webp)$/.test(file.type)
   const src = URL.createObjectURL(file)
   try {
     const img = await new Promise<HTMLImageElement>((ok, err) => {

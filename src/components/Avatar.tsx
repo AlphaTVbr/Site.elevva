@@ -1,4 +1,5 @@
 import { cx } from './ui'
+import { Foto } from './Foto'
 
 /** Foto de perfil da equipe; sem foto, mostra a inicial do nome. */
 export function Avatar({ nome, url, size = 36, className }: { nome: string; url?: string | null; size?: number; className?: string }) {
@@ -6,7 +7,7 @@ export function Avatar({ nome, url, size = 36, className }: { nome: string; url?
   return (
     <span className={cx('relative inline-grid shrink-0 place-items-center overflow-hidden rounded-full bg-gradient-to-br from-[#f5cd6b] to-[#9b30ff] font-display font-bold text-white ring-2 ring-white/10', className)}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.42) }} aria-label={nome} title={nome}>
-      {url ? <img src={url} alt="" className="size-full object-cover" draggable={false} /> : inicial}
+      {url ? <Foto src={url} largura={size * 2} alt="" className="size-full object-cover" draggable={false} /> : inicial}
     </span>
   )
 }

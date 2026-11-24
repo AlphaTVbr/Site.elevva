@@ -32,6 +32,8 @@ const PT: [RegExp, string][] = [
   [/violates foreign key constraint/i, 'Não é possível excluir: este item está em uso'],
 ]
 function friendly(msg: string) {
+  // serviço do banco suspenso (limite do plano / cobrança): o cliente não precisa ver o texto técnico em inglês
+  if (/restricted due to|exceed_\w*quota|upgrade their plan|spend cap/i.test(msg)) return 'O site está em manutenção rápida. Tente de novo em alguns minutos.'
   if (msg.includes('ESTOQUE_INSUFICIENTE')) return msg.replace('ESTOQUE_INSUFICIENTE:', 'Estoque insuficiente:')
   for (const [re, pt] of PT) {
     const m = msg.match(re)
