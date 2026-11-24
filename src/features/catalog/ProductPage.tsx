@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { useCart, useCatalog, stockState } from '../../lib/store'
 import { brl } from '../../lib/format'
 import { ProductVisual } from '../../components/ProductVisual'
+import { Foto } from '../../components/Foto'
 import { Button, Empty, Spinner, cx, toast } from '../../components/ui'
 import { StockTag } from './StockTag'
 import { PriceTier } from './PriceTier'
@@ -32,13 +33,13 @@ export function ProductPage() {
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <div>
           <motion.div layoutId={`img-${p.id}`} className="glass aspect-square overflow-hidden rounded-3xl">
-            <ProductVisual product={p} icon={cat?.icone} index={img} />
+            <ProductVisual product={p} icon={cat?.icone} index={img} sizes="(max-width: 768px) 100vw, 448px" />
           </motion.div>
           {p.images.length > 1 && (
             <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">
               {p.images.map((im, i) => (
                 <button key={im.id} onClick={() => setImg(i)} className={cx('size-16 shrink-0 overflow-hidden rounded-xl ring-2', i === img ? 'ring-cyan-400' : 'ring-transparent opacity-60')}>
-                  <img src={im.url} alt="" className="h-full w-full object-cover" />
+                  <Foto src={im.url} largura={128} sizes="64px" max={256} alt="" className="h-full w-full object-cover" />
                 </button>
               ))}
             </div>

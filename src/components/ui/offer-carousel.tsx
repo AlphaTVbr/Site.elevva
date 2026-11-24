@@ -2,6 +2,7 @@ import * as React from "react";
 import { motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, ArrowRight, Tag } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Foto } from '../Foto'
 
 // Uma oferta do carrossel
 export interface Offer {
@@ -43,8 +44,10 @@ const OfferCard = React.forwardRef<HTMLAnchorElement, OfferCardProps>(({ offer, 
       {offer.media ? (
         <div className="h-full w-full transition-transform duration-500 group-hover:scale-110">{offer.media}</div>
       ) : (
-        <img
+        <Foto
           src={offer.imageSrc}
+          largura={640}
+          sizes="(max-width: 640px) 80vw, 320px"
           alt={offer.imageAlt}
           loading="lazy"
           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
