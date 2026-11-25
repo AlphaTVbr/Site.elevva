@@ -24,6 +24,12 @@ const VALIDO_PARA_PEDIDO_MIN = 120
 type Centro = Pick<Doc<'shipping_centers'>, 'nome' | 'cep' | 'cidade' | 'uf' | 'lat' | 'lng' | 'ordem' | 'raio_motoboy_km' | 'jadlog_painel' | 'updated_at'> & { id: string }
 type Cot = { valor: number; prazo_dias: number; servico: string; provedor: string }
 type Item = { product_id: string; qtd: number }
+type Dados = {
+  cfg: { fator_rota: number; cotacao_cache_min: number; frete_provedor: string; frete_simular_falha: string; frete_preco_teste: boolean; updated_at: string
+    pacote: { peso_g: number; altura_cm: number; largura_cm: number; comprimento_cm: number } }
+  centros: Centro[]
+  produtos: { id: string; nome: string; peso_g?: number | null; altura_cm?: number | null; largura_cm?: number | null; comprimento_cm?: number | null }[]
+}
 type Pacote = { quantity: number; height: number; width: number; length: number; weight: number }
 
 function comTempo<T>(p: Promise<T>, ms = TIMEOUT_MS): Promise<T> {
@@ -236,13 +242,13 @@ export const cotar = internalAction({
     const log = (etapa: string, mensagem: string, extra: { centro_id?: string; provedor?: string; detalhe?: unknown } = {}) =>
       ctx.runMutation(internal.frete.registrarErro, { etapa, mensagem, cep, ...extra }).catch(() => undefined)
 
-    const d = await ctx.runQuery(internal.frete.dados, { produtos: items.map((i) => i.product_id) })
+    const d: Dados = await ctx.runQuery(internal.frete.dados, { produtos: items.map((i) => i.product_id) })
     const { cfg, centros } = d
     const versao = [cfg.updated_at, ...centros.map((c) => c.updated_at)].join('|')
     const chave = `${cep}|${itensChave}|${versao}`
 
     if (cfg.frete_simular_falha === 'nenhuma') {
-      const hit = await ctx.runQuery(internal.frete.cotacaoEmCache, { chave })
+      const hit: { id: string; resultado: any } | null = await ctx.runQuery(internal.frete.cotacaoEmCache, { chave })
       if (hit) {
         await ctx.runMutation(internal.frete.salvarCotacao, { id: hit.id, chave, cep, itens_chave: itensChave, resultado: hit.resultado, cache_min: cfg.cotacao_cache_min })
         return { quote_id: hit.id, ...hit.resultado, cache: true }
@@ -250,7 +256,7 @@ export const cotar = internalAction({
     }
     const salvar = async (resultado: Record<string, unknown>) => {
       try {
-        const id = await ctx.runMutation(internal.frete.salvarCotacao, { chave, cep, itens_chave: itensChave, resultado, cache_min: cfg.cotacao_cache_min })
+        const id: string = await ctx.runMutation(internal.frete.salvarCotacao, { chave, cep, itens_chave: itensChave, resultado, cache_min: cfg.cotacao_cache_min })
         return { quote_id: id, ...resultado }
       } catch (e) {
         await log('cotacao', `Falha ao guardar cotação: ${String(e)}`)
@@ -348,7 +354,7 @@ export const opcoes = action({
     pacote: v.optional(v.string()), salvar: v.optional(v.boolean()),
   },
   handler: async (ctx, a): Promise<Record<string, unknown>> => {
-    const eu = await ctx.runQuery(internal.frete.quemSou, {})
+    const eu: { equipe: boolean; admin: boolean } = await ctx.runQuery(internal.frete.quemSou, {})
     if (!eu.equipe) return { erro: 'sem_permissao', mensagem: 'Apenas a equipe.' }
     const pacoteFixo = a.pacote === 'padrao'
     const salvar = a.salvar !== false
@@ -358,7 +364,7 @@ export const opcoes = action({
     const items = normalizarItens(a.items)
     if (!items.length && !pacoteFixo) return vazio('Carrinho vazio.')
     const itensChave = pacoteFixo ? 'pacote-fixo' : chaveItens(items)
-    const d = await ctx.runQuery(internal.frete.dados, { produtos: items.map((i) => i.product_id) })
+    const d: Dados = await ctx.runQuery(internal.frete.dados, { produtos: items.map((i) => i.product_id) })
     const { cfg, centros } = d
     const temJadlog = (c: Centro) => c.jadlog_painel === true
 
@@ -420,7 +426,7 @@ export const opcoes = action({
     const resultado = { modalidade: 'opcoes', opcoes: lista, motoboy, erros, ...(pacoteFixo ? { pacote_fixo: true } : {}),
       cotacoes: lista.map((o) => ({ centro: o.centro.nome, centro_id: o.centro.id, servico: o.servico, valor: o.valor, prazo_dias: o.prazo_dias, distancia_km: o.distancia_km })) }
     if (!salvar) return { quote_id: null, ...resultado }
-    const id = await ctx.runMutation(internal.frete.salvarCotacao, {
+    const id: string = await ctx.runMutation(internal.frete.salvarCotacao, {
       chave: `painel|${cep}|${itensChave}|${Date.now()}`, cep, itens_chave: itensChave, resultado, cache_min: 0,
     })
     return { quote_id: id, ...resultado }
@@ -448,9 +454,9 @@ export const centroPorId = internalQuery({
 export const coordenadasCentro = action({
   args: { centroId: v.string() },
   handler: async (ctx, a): Promise<{ ok: true; lat: number; lng: number; fonte: string } | { ok: false; mensagem: string }> => {
-    const eu = await ctx.runQuery(internal.frete.quemSou, {})
+    const eu: { equipe: boolean; admin: boolean } = await ctx.runQuery(internal.frete.quemSou, {})
     if (!eu.admin) return { ok: false, mensagem: 'Apenas o ADM.' }
-    const c = await ctx.runQuery(internal.frete.centroPorId, { id: a.centroId })
+    const c: { id: Id<'shipping_centers'>; cep: string; nome: string } | null = await ctx.runQuery(internal.frete.centroPorId, { id: a.centroId })
     if (!c) return { ok: false, mensagem: 'Centro não encontrado.' }
     const g = await localizar(digitos(c.cep)).catch(() => null)
     if (!g) {

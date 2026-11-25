@@ -12,6 +12,7 @@ import type { Category, Product, Profile, Settings } from '../types'
 import { prepareImage } from '../image'
 import { TOTAL_PADRAO, type RifinhaApi } from './rifinha'
 import type { SorteioApi } from './sorteio'
+import type { ArrematesApi } from './arremates'
 
 /** Traduz mensagens técnicas para português (mesmas regras da v1, adaptadas ao Convex). */
 const PT: [RegExp, string][] = [
@@ -282,8 +283,79 @@ export function createConvexApi(url: string, siteUrl: string): Api {
     },
   }
 
-  const naoMigrado = (nome: string) => new Proxy({}, { get: (_t, k) => pendente(`${nome}.${String(k)}`) })
-  const completo = { arremates: naoMigrado('arremates'), sorteio, rifinha, ...impl }
+  const sha256 = async (file: Blob) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())))
+    .map((b) => b.toString(16).padStart(2, '0')).join('')
+  const toBase64 = (blob: Blob) => new Promise<string>((ok, err) => {
+    const r = new FileReader()
+    r.onload = () => ok(String(r.result).split(',')[1] ?? '')
+    r.onerror = () => err(new Error('Não consegui preparar a imagem.'))
+    r.readAsDataURL(blob)
+  })
+  const ehHeic = (f: File) => /heic|heif/i.test(f.type) || /\.(heic|heif)$/i.test(f.name)
+
+  const arremates: ArrematesApi = {
+    async resumo(from, to) { return q(fn.arremates.resumo, { de: from, ate: to }) },
+    async listPadroes() { return q(fn.arremates.padroes) },
+    async listDinamicas() { return q(fn.arremates.dinamicas) },
+    async getDinamica(id) { return q(fn.arremates.detalhe, { id }) },
+    async saveDinamica(d) {
+      return m(fn.arremates.salvarDinamica, { ...(d.id ? { id: d.id } : {}), nome: d.nome, data: d.data, status: d.status,
+        ...(d.padrao_id !== undefined ? { padrao_id: d.padrao_id } : {}) })
+    },
+    async deleteDinamica(id) { await m(fn.arremates.excluirDinamica, { id }) },
+    async saveItem(i) {
+      await m(fn.arremates.salvarItem, { ...(i.id ? { id: i.id } : {}), dinamica_id: i.dinamica_id, product_id: i.product_id ?? null, nome: i.nome,
+        apelidos: i.apelidos ?? [], qtd_disponivel: i.qtd_disponivel, preco: i.preco, ordem: i.ordem ?? 0 })
+    },
+    async deleteItem(id) { await m(fn.arremates.excluirItem, { id }) },
+    async enviarFoto(dinamicaId, file) {
+      const hash = await sha256(file)
+      if (await q<boolean>(fn.arremates.fotoJaEnviada, { hash })) throw new Error('Esta foto já foi enviada antes. A mesma folha não pode ser registrada duas vezes.')
+      const tipo = file.type || (ehHeic(file) ? 'image/heic' : 'image/jpeg')
+      const storageId = await enviarArquivo(await m<string>(fn.arremates.urlEnvio), new Blob([file], { type: tipo }))
+      return m(fn.arremates.registrarFoto, { dinamicaId, storageId, hash, tipo })
+    },
+    async criarFolhaManual(dinamicaId) { return m(fn.arremates.criarFolhaManual, { dinamicaId }) },
+    async lerFolha(folha, file) {
+      // o modelo lê JPEG/PNG/WebP: o celular converte (HEIC do iPhone vira JPEG aqui); a foto original já está guardada
+      const img = await prepareImage(file, 2000, 0.9)
+      if (!/^image\/(jpeg|png|webp)$/.test(img.type)) throw new Error('Este navegador não abre fotos HEIC. Envie a foto em JPG/PNG ou digite as linhas.')
+      const r = await a<any>(fn.leitura.lerFolha, { folhaId: folha.id, mediaType: img.type, imagemBase64: await toBase64(img) })
+      if (!r.ok) throw new Error(r.mensagem || 'Não consegui ler a folha. Digite as linhas.')
+      return r.leitura
+    },
+    async urlFoto(path) { return q(fn.arremates.urlFoto, { path }) },
+    async confirmarFolha(folhaId, linhas) {
+      const payload = linhas.filter((l) => !l.ignorar).map((l) => ({
+        ref: l.ref, item_id: l.livre ? null : l.item_id, cliente: l.cliente, qtd: l.qtd, grupo: l.grupo ?? '', obs: l.obs ?? '',
+        valor: l.livre ? l.valor ?? null : null, produto_lido: l.livre ? l.produto_lido ?? '' : '',
+      }))
+      return m(fn.arremates.confirmar, { folhaId, linhas: payload })
+    },
+    async descartarFolha(folha) { await m(fn.arremates.descartarFolha, { id: folha.id }) },
+    async excluirVenda(id) { await m(fn.arremates.excluirVenda, { id }) },
+  }
+
+  const relatorios: Partial<Api> = {
+    async reportSummary(from, to, sellerId) { return q(fn.relatorios.resumo, { de: from, ate: to, vendedor: sellerId ?? null }) },
+    async reportProducts(from, to, sellerId) { return q(fn.relatorios.produtos, { de: from, ate: to, vendedor: sellerId ?? null }) },
+    async reportSellers(from, to) { return q(fn.relatorios.vendedores, { de: from, ate: to }) },
+    async reportCash(day) { return q(fn.relatorios.caixa, { dia: day }) },
+    async goalsProgress(onlyCurrent = true) { return q(fn.relatorios.progressoMetas, { soAtuais: onlyCurrent }) },
+    async saveGoal(g) {
+      await m(fn.relatorios.salvarMeta, { ...(g.id ? { id: g.id } : {}), seller_id: g.seller_id, periodo: g.periodo, metrica: g.metrica,
+        inicio: g.inicio, valor_meta: g.valor_meta, ativo: g.ativo })
+    },
+    async deleteGoal(id) { await m(fn.relatorios.excluirMeta, { id }) },
+    async etiqueta(acao: any, orderId: string, extra?: any) {
+      const r = await a<any>(fn.etiqueta.executar, { acao, orderId, ...(extra?.documento ? { documento: extra.documento } : {}),
+        ...(extra?.motivo ? { motivo: extra.motivo } : {}) })
+      if (r?.erro) throw new Error(r.mensagem ?? 'Não foi possível falar com o SuperFrete agora. Tente de novo.')
+      return r
+    },
+  }
+
+  const completo = { arremates, sorteio, rifinha, ...impl, ...relatorios }
   return new Proxy(completo, {
     get: (t, k) => (k in t ? (t as any)[k] : typeof k === 'string' ? pendente(k) : undefined),
   }) as Api

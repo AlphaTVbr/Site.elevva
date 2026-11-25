@@ -9,12 +9,17 @@
  */
 
 import type * as admin from "../admin.js";
+import type * as arremates from "../arremates.js";
 import type * as auth from "../auth.js";
+import type * as avisos from "../avisos.js";
+import type * as avisosFila from "../avisosFila.js";
 import type * as crons from "../crons.js";
 import type * as dev from "../dev.js";
 import type * as equipe from "../equipe.js";
+import type * as etiqueta from "../etiqueta.js";
 import type * as frete from "../frete.js";
 import type * as http from "../http.js";
+import type * as leitura from "../leitura.js";
 import type * as lib_acesso from "../lib/acesso.js";
 import type * as lib_base from "../lib/base.js";
 import type * as lib_doc from "../lib/doc.js";
@@ -22,7 +27,9 @@ import type * as lib_regras from "../lib/regras.js";
 import type * as lib_vendas from "../lib/vendas.js";
 import type * as loja from "../loja.js";
 import type * as pedidos from "../pedidos.js";
+import type * as relatorios from "../relatorios.js";
 import type * as rifinha from "../rifinha.js";
+import type * as rotinas from "../rotinas.js";
 import type * as sorteio from "../sorteio.js";
 
 import type {
@@ -33,12 +40,17 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   admin: typeof admin;
+  arremates: typeof arremates;
   auth: typeof auth;
+  avisos: typeof avisos;
+  avisosFila: typeof avisosFila;
   crons: typeof crons;
   dev: typeof dev;
   equipe: typeof equipe;
+  etiqueta: typeof etiqueta;
   frete: typeof frete;
   http: typeof http;
+  leitura: typeof leitura;
   "lib/acesso": typeof lib_acesso;
   "lib/base": typeof lib_base;
   "lib/doc": typeof lib_doc;
@@ -46,7 +58,9 @@ declare const fullApi: ApiFromModules<{
   "lib/vendas": typeof lib_vendas;
   loja: typeof loja;
   pedidos: typeof pedidos;
+  relatorios: typeof relatorios;
   rifinha: typeof rifinha;
+  rotinas: typeof rotinas;
   sorteio: typeof sorteio;
 }>;
 

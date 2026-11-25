@@ -1,4 +1,5 @@
 import type { MutationCtx, QueryCtx } from '../_generated/server'
+import { internal } from '../_generated/api'
 import type { Doc, Id } from '../_generated/dataModel'
 import type { Expediente } from './regras'
 
@@ -47,6 +48,9 @@ export async function avisar(ctx: MutationCtx, a: {
     destinatario_id: a.destinatario_id ?? null, excluir_id: a.excluir_id ?? null, enviar_apos: a.enviar_apos ?? null,
     enviado_em: null, erro: null, created_at: new Date().toISOString(),
   })
+  // envia logo (ou no horário marcado); o agendador de 1 minuto é só a reserva
+  const espera = a.enviar_apos ? Math.max(0, Date.parse(a.enviar_apos) - Date.now()) : 0
+  await ctx.scheduler.runAfter(espera, internal.avisos.enviar, {})
 }
 
 /**

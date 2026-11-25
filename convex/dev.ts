@@ -2,7 +2,20 @@
  * Só desenvolvimento: dados de exemplo para testar no Convex local. Interno (não pode ser chamado pelo site).
  * `npx convex run dev:semear`
  */
+import { v } from 'convex/values'
 import { internalMutation } from './_generated/server'
+
+/** Teste: faz um pedido parecer antigo (criado há `minutos`) e com a reserva vencendo em `venceEmMin` (negativo = já venceu). */
+export const envelhecerPedido = internalMutation({
+  args: { codigo: v.string(), minutos: v.number(), venceEmMin: v.number() },
+  handler: async (ctx, a) => {
+    const o = await ctx.db.query('orders').withIndex('por_codigo', (q) => q.eq('codigo', a.codigo)).first()
+    if (!o) return 'não achei'
+    await ctx.db.patch(o._id, { created_at: new Date(Date.now() - a.minutos * 60_000).toISOString(),
+      reservado_ate: new Date(Date.now() + a.venceEmMin * 60_000).toISOString() })
+    return 'ok'
+  },
+})
 import { agora } from './lib/acesso'
 import { CONFIG_PADRAO } from './lib/base'
 
