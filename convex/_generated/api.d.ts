@@ -10,6 +10,7 @@
 
 import type * as admin from "../admin.js";
 import type * as auth from "../auth.js";
+import type * as crons from "../crons.js";
 import type * as dev from "../dev.js";
 import type * as equipe from "../equipe.js";
 import type * as frete from "../frete.js";
@@ -21,6 +22,8 @@ import type * as lib_regras from "../lib/regras.js";
 import type * as lib_vendas from "../lib/vendas.js";
 import type * as loja from "../loja.js";
 import type * as pedidos from "../pedidos.js";
+import type * as rifinha from "../rifinha.js";
+import type * as sorteio from "../sorteio.js";
 
 import type {
   ApiFromModules,
@@ -31,6 +34,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   admin: typeof admin;
   auth: typeof auth;
+  crons: typeof crons;
   dev: typeof dev;
   equipe: typeof equipe;
   frete: typeof frete;
@@ -42,6 +46,8 @@ declare const fullApi: ApiFromModules<{
   "lib/vendas": typeof lib_vendas;
   loja: typeof loja;
   pedidos: typeof pedidos;
+  rifinha: typeof rifinha;
+  sorteio: typeof sorteio;
 }>;
 
 /**

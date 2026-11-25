@@ -10,6 +10,8 @@ import { api as fn } from '../../../convex/_generated/api'
 import type { Api } from './types'
 import type { Category, Product, Profile, Settings } from '../types'
 import { prepareImage } from '../image'
+import { TOTAL_PADRAO, type RifinhaApi } from './rifinha'
+import type { SorteioApi } from './sorteio'
 
 /** Traduz mensagens técnicas para português (mesmas regras da v1, adaptadas ao Convex). */
 const PT: [RegExp, string][] = [
@@ -233,8 +235,55 @@ export function createConvexApi(url: string, siteUrl: string): Api {
     },
   }
 
+  const adm = (e: unknown) => {
+    const msg = (e as Error)?.message ?? String(e)
+    return new Error(/Sem permissão/i.test(msg) ? 'Acesso negado: só o ADM pode fazer isto.' : msg)
+  }
+  const soAdm = async <T>(p: Promise<T>) => { try { return await p } catch (e) { throw adm(e) } }
+
+  const rifinha: RifinhaApi = {
+    async total() { try { return await q<number>(fn.rifinha.total) } catch { return TOTAL_PADRAO } },
+    async totalSalvar(total) { return soAdm(m(fn.rifinha.totalSalvar, { total })) },
+    async ocupados() { return q(fn.rifinha.ocupados) },
+    async reservar(numeros, nome, telefone) {
+      const r = await m<any>(fn.rifinha.reservar, { numeros, nome, telefone })
+      if (r.ok) return { ok: true, numeros: r.numeros, pix: r.pix ?? null, segundos: r.segundos ?? undefined }
+      const ERROS = ['nome_invalido', 'telefone_invalido', 'numero_invalido', 'numero_ocupado', 'limite_por_telefone']
+      return { ok: false, erro: ERROS.includes(r.erro) ? r.erro : 'desconhecido', ocupados: r.ocupados ?? [], restantes: r.restantes }
+    },
+    async status(telefone, numeros) { try { return await q(fn.rifinha.status, { telefone, numeros }) } catch { return null } },
+    async listar() { return soAdm(m(fn.rifinha.listar)) },
+    async expiradas() { return soAdm(m(fn.rifinha.expiradas)) },
+    async reativar(id, pago = true) { return soAdm(m(fn.rifinha.reativar, { id: String(id), pago })) },
+    async marcarPago(numero, pago) { await soAdm(m(fn.rifinha.marcarPago, { numero, pago })) },
+    async liberar(numero) { await soAdm(m(fn.rifinha.liberar, { numero })) },
+    async limpar() { return soAdm(m(fn.rifinha.limpar)) },
+    async configObter() { return soAdm(q(fn.rifinha.configObter)) },
+    async configSalvar(c) {
+      await soAdm(m(fn.rifinha.configSalvar, { tipo: c.tipo, chave: c.chave, recebedor: c.recebedor, cidade: c.cidade, banco: c.banco ?? null,
+        ...(c.contato_nome === undefined ? {} : { contato_nome: c.contato_nome ?? '' }),
+        ...(c.contato_whatsapp === undefined ? {} : { contato_whatsapp: c.contato_whatsapp ?? '' }) }))
+    },
+    async premios() { return q(fn.rifinha.premios) },
+    async premiosSalvar(premios) { await soAdm(m(fn.rifinha.premiosSalvar, { premios })) },
+  }
+
+  const sorteio: SorteioApi = {
+    async inscrever(nome, telefone) {
+      const r = await m<any>(fn.sorteio.inscrever, { nome, telefone })
+      if (r.ok) return { ok: true }
+      return { ok: false, erro: ['nome_invalido', 'telefone_invalido', 'ja_cadastrado'].includes(r.erro) ? r.erro : 'desconhecido' }
+    },
+    async listar() {
+      try { return await q(fn.sorteio.listar) } catch (e) { throw /Sem permissão/.test((e as Error).message) ? new Error('Acesso negado: só o ADM pode ver esta lista.') : e }
+    },
+    async limpar() {
+      try { return await m(fn.sorteio.limpar) } catch (e) { throw /Sem permissão/.test((e as Error).message) ? new Error('Acesso negado: só o ADM pode limpar a lista.') : e }
+    },
+  }
+
   const naoMigrado = (nome: string) => new Proxy({}, { get: (_t, k) => pendente(`${nome}.${String(k)}`) })
-  const completo = { arremates: naoMigrado('arremates'), sorteio: naoMigrado('sorteio'), rifinha: naoMigrado('rifinha'), ...impl }
+  const completo = { arremates: naoMigrado('arremates'), sorteio, rifinha, ...impl }
   return new Proxy(completo, {
     get: (t, k) => (k in t ? (t as any)[k] : typeof k === 'string' ? pendente(k) : undefined),
   }) as Api
