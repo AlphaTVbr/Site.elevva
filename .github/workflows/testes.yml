@@ -25,6 +25,8 @@ jobs:
         run: npx tsc --noEmit
       - name: Testes de unidade (valores, WhatsApp, Pix, frete)
         run: bash tests/unit/rodar.sh
+      - name: Testes do servidor novo (Convex, sem conta)
+        run: npm run test:servidor
       - name: Build de produção
         run: npm run build
       - name: Instalar navegador de teste
