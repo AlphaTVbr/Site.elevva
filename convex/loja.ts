@@ -1,0 +1,350 @@
+/**
+ * Loja (público): configurações, catálogo, reservas, horário, link de pedido, cliente recorrente e criação do pedido.
+ * `criarPedido` e `consultarCliente` são internas: o site chama pelas rotas HTTP (convex/http.ts), que conhecem o IP
+ * e aplicam o limite anti-abuso.
+ */
+import { v } from 'convex/values'
+import { internalMutation, mutation, query, type MutationCtx } from './_generated/server'
+import type { Doc, Id } from './_generated/dataModel'
+import { agora, ehAdmin, perfilLogado } from './lib/acesso'
+import { avisar, config, CONFIG_PADRAO, dentroDoLimite, expediente } from './lib/base'
+import { saida } from './lib/doc'
+import {
+  abertoEm, brl, brPhone, chaveCarrinho, digitos, estaAberto, precoUnitario, primeiroNome, proximaAbertura, somarMinutosUteis,
+  STATUS_ABERTOS,
+} from './lib/regras'
+
+const COLUNAS_PUBLICAS = ['nome_loja', 'whatsapp_loja', 'horario_comercial', 'max_parcelas', 'reserva_horas', 'raio_motoboy_km',
+  'conteudo', 'mensagem_contato', 'updated_at'] as const
+
+/** Configurações. Visitante só recebe as colunas públicas (origem, frete e rotinas internas ficam com a equipe). */
+export const configuracoes = query({
+  args: {},
+  handler: async (ctx) => {
+    const s = await config(ctx)
+    const { _id, _creationTime, ...tudo } = s
+    void _id; void _creationTime
+    if (await perfilLogado(ctx)) return tudo
+    return Object.fromEntries(COLUNAS_PUBLICAS.map((k) => [k, tudo[k] ?? null]))
+  },
+})
+
+/** Cria o documento de configurações (banco novo). Não faz nada se já existir. */
+export const iniciarConfig = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    if (await ctx.db.query('settings').first()) return 'já existe'
+    await ctx.db.insert('settings', { ...CONFIG_PADRAO, updated_at: agora() })
+    return 'criado'
+  },
+})
+
+export const categorias = query({
+  args: { incluirInativas: v.optional(v.boolean()) },
+  handler: async (ctx, a) => {
+    const todas = await ctx.db.query('categories').withIndex('por_ordem').collect()
+    return todas.filter((c) => a.incluirInativas || c.ativo).map(saida)
+  },
+})
+
+/** Produtos com fotos. Com `incluirInativos` (painel) e ADM logado, inclui o custo. */
+export const produtos = query({
+  args: { incluirInativos: v.optional(v.boolean()) },
+  handler: async (ctx, a) => {
+    const todos = await ctx.db.query('products').withIndex('por_ordem').collect()
+    const lista = todos.filter((p) => a.incluirInativos || p.ativo)
+    const adm = a.incluirInativos && ehAdmin(await perfilLogado(ctx))
+    return await Promise.all(lista.map(async (p) => {
+      const fotos = await ctx.db.query('product_images').withIndex('por_produto', (q) => q.eq('product_id', p._id)).collect()
+      const out: Record<string, unknown> = {
+        ...saida(p),
+        images: fotos.map((f) => ({ id: f._id as string, url: f.url, storage_path: f.storage_path ?? null, ordem: f.ordem })),
+      }
+      if (adm) {
+        const c = await ctx.db.query('product_costs').withIndex('por_produto', (q) => q.eq('product_id', p._id)).first()
+        if (c) out.custo = c.custo
+      }
+      return out
+    }))
+  },
+})
+
+/** Unidades presas em pedidos abertos com reserva valendo: "Última unidade, reservada por outro cliente". */
+export const reservas = query({
+  args: {},
+  handler: async (ctx) => {
+    const agoraIso = agora()
+    const porProduto = new Map<string, { qtd: number; libera_em: string }>()
+    for (const st of STATUS_ABERTOS) {
+      const pedidos = await ctx.db.query('orders').withIndex('por_status', (q) => q.eq('status', st)).collect()
+      for (const o of pedidos) {
+        if (!o.reservado_ate || o.reservado_ate <= agoraIso) continue
+        for (const it of await ctx.db.query('order_items').withIndex('por_pedido', (q) => q.eq('order_id', o._id)).collect()) {
+          if (!it.product_id) continue
+          const r = porProduto.get(it.product_id) ?? { qtd: 0, libera_em: o.reservado_ate }
+          r.qtd += it.qtd
+          if (o.reservado_ate < r.libera_em) r.libera_em = o.reservado_ate
+          porProduto.set(it.product_id, r)
+        }
+      }
+    }
+    return [...porProduto].map(([product_id, r]) => ({ product_id, ...r }))
+  },
+})
+
+export const horario = query({
+  args: {},
+  handler: async (ctx) => {
+    const e = await expediente(ctx)
+    const ms = Date.now()
+    return { aberto: abertoEm(e, ms), proxima_abertura: new Date(proximaAbertura(e, ms)).toISOString() }
+  },
+})
+
+export const linkPedido = query({
+  args: { token: v.string() },
+  handler: async (ctx, a) => {
+    const l = await ctx.db.query('order_links').withIndex('por_token', (q) => q.eq('token', a.token)).first()
+    if (!l) return { valid: false, motivo: 'Link não encontrado' }
+    if (l.usado_em) return { valid: false, motivo: 'Este link já foi usado' }
+    if (l.expira_em < agora()) return { valid: false, motivo: 'Este link expirou (vale 24 horas)' }
+    const s = await ctx.db.get(l.seller_id)
+    return {
+      valid: true, token: l.token, seller_id: l.seller_id as string, seller_nome: s?.nome, seller_whatsapp: s?.whatsapp ?? null,
+      itens: l.itens_prefill ?? null, forma_pagamento: l.forma_pagamento_prefill ?? null, parcelas: l.parcelas_prefill ?? null,
+      expira_em: l.expira_em,
+    }
+  },
+})
+
+/** Cliente recorrente: só o primeiro nome e o endereço mascarado (privacidade). Limite de 30 consultas/10 min por IP. */
+export const consultarCliente = internalMutation({
+  args: { telefone: v.string(), ip: v.string() },
+  handler: async (ctx, a) => {
+    if (!(await perfilLogado(ctx)) && !(await dentroDoLimite(ctx, 'lookup:' + a.ip, 30, 600))) return { found: false }
+    const c = await ctx.db.query('customers').withIndex('por_telefone', (q) => q.eq('telefone', brPhone(a.telefone))).first()
+    if (!c) return { found: false }
+    return {
+      found: true, nome: primeiroNome(c.nome),
+      endereco: `${c.bairro || 'Endereço salvo'}, ${c.cidade ?? ''}/${c.uf ?? ''} — CEP ${(c.cep ?? '').slice(0, 3)}••-•••`,
+      cep: c.cep ?? null, cidade: c.cidade ?? null, uf: c.uf ?? null,
+    }
+  },
+})
+
+// ───────────── criação do pedido ─────────────
+
+const vItem = v.object({ product_id: v.string(), qtd: v.number() })
+export const vPedidoEntrada = v.object({
+  items: v.array(vItem),
+  cliente: v.object({
+    nome: v.optional(v.string()), telefone: v.string(), cep: v.optional(v.string()), logradouro: v.optional(v.string()),
+    bairro: v.optional(v.string()), cidade: v.optional(v.string()), uf: v.optional(v.string()), numero: v.optional(v.string()),
+    complemento: v.optional(v.string()), referencia: v.optional(v.string()), documento: v.optional(v.string()),
+  }),
+  usar_endereco_salvo: v.optional(v.boolean()),
+  forma_pagamento: v.union(v.literal('pix'), v.literal('credito')),
+  parcelas: v.optional(v.number()),
+  seller_id: v.optional(v.union(v.string(), v.null())),
+  frete_cotacao_id: v.optional(v.union(v.string(), v.null())),
+  frete_opcao: v.optional(v.union(v.string(), v.null())),
+  link_token: v.optional(v.union(v.string(), v.null())),
+  canal: v.optional(v.string()),
+  observacao: v.optional(v.union(v.string(), v.null())),
+})
+type PedidoEntrada = typeof vPedidoEntrada.type
+
+const corta = (t: string | undefined | null, n: number) => (t == null ? null : String(t).slice(0, n))
+
+async function novoCodigo(ctx: MutationCtx) {
+  for (;;) {
+    const bytes = crypto.getRandomValues(new Uint8Array(3))
+    const c = Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase()
+    if (!(await ctx.db.query('orders').withIndex('por_codigo', (q) => q.eq('codigo', c)).first())) return c
+  }
+}
+
+type Frete = {
+  entrega: 'motoboy' | 'sedex' | 'a_combinar'; valor: number | null; prazo: number | null; servico: string | null; provedor: string | null
+  km: number | null; centro: Id<'shipping_centers'> | null; pendente: boolean; motivo: string | null
+}
+
+/** Decide o frete do pedido SÓ a partir da cotação guardada no servidor (o valor nunca vem do navegador). */
+function freteDaCotacao(q: Doc<'shipping_quotes'> | null, cep: string, itens: { product_id: string; qtd: number }[],
+  canal: string, opcao: string | null | undefined, normCentro: (id: unknown) => Id<'shipping_centers'> | null): Frete {
+  const f: Frete = { entrega: 'a_combinar', valor: null, prazo: null, servico: null, provedor: null, km: null, centro: null, pendente: false, motivo: null }
+  const pend = (motivo: string) => ({ ...f, pendente: true, motivo })
+  const r = q?.resultado as any
+  if (!q) return pend('Pedido sem cotação de frete')
+  if (q.valido_ate && q.valido_ate < agora()) return pend('Cotação de frete vencida')
+  if (q.cep_destino !== cep) return pend('CEP do pedido diferente do CEP cotado')
+  if (r?.pacote_fixo !== true && q.itens_chave !== chaveCarrinho(itens)) return pend('Carrinho mudou depois da cotação')
+  if (r?.modalidade === 'opcoes') {
+    if (canal !== 'vendedor') return pend('Cotação do painel usada fora do painel')
+    if (opcao === 'motoboy' && r.motoboy && typeof r.motoboy === 'object') {
+      return { ...f, entrega: 'motoboy', centro: normCentro(r.motoboy.centro?.id), km: Number(r.motoboy.distancia_km) }
+    }
+    const o = (r.opcoes ?? []).find((x: any) => x.key === opcao)
+    if (!o) return pend('Frete a combinar (escolhido no painel)')
+    return { ...f, entrega: 'sedex', valor: Number(o.valor), prazo: Number(o.prazo_dias), servico: o.servico, provedor: o.provedor,
+      km: o.distancia_km == null ? null : Number(o.distancia_km), centro: normCentro(o.centro?.id) }
+  }
+  const modalidade = r?.modalidade === 'motoboy' || r?.modalidade === 'sedex' ? r.modalidade : 'a_combinar'
+  const km = r?.distancia_km == null ? null : Number(r.distancia_km)
+  if (modalidade === 'motoboy') return { ...f, entrega: 'motoboy', km, centro: normCentro(r.centro?.id) }
+  if (modalidade === 'sedex') return { ...f, entrega: 'sedex', km, valor: Number(r.sedex?.valor), prazo: Number(r.sedex?.prazo_dias),
+    servico: r.sedex?.servico ?? null, provedor: r.sedex?.provedor ?? null }
+  return { ...pend(r?.motivo || 'Frete a definir'), km }
+}
+
+/** Regras da função create_order da v1. Usada pelo site (via HTTP) e pelo painel (convex/pedidos.ts). */
+export async function criarPedidoInterno(ctx: MutationCtx, p: PedidoEntrada, ip: string | null) {
+  const eu = await perfilLogado(ctx)
+  let itens = p.items
+  let canal: 'site' | 'vendedor' | 'link' = 'site'
+  let status: Doc<'orders'>['status'] = 'aguardando_atendimento'
+  let seller: Id<'profiles'> | null = null
+  let link: Doc<'order_links'> | null = null
+  let forma = p.forma_pagamento
+  let parcelas = Math.max(1, Math.floor(p.parcelas ?? 1))
+  const tel = brPhone(p.cliente.telefone)
+
+  if (!itens?.length) throw new Error('Carrinho vazio')
+  if (tel.length < 10 || tel.length > 13) throw new Error('Telefone inválido')
+
+  if (p.canal === 'vendedor' && eu) {
+    canal = 'vendedor'; status = 'aguardando_pagamento'
+    seller = (eu.role === 'admin' && p.seller_id && ctx.db.normalizeId('profiles', p.seller_id)) || eu._id
+  } else if (p.link_token) {
+    link = await ctx.db.query('order_links').withIndex('por_token', (q) => q.eq('token', p.link_token!)).first()
+    if (!link || link.usado_em || link.expira_em < agora()) throw new Error('Link de pedido inválido ou expirado')
+    canal = 'link'; status = 'recebido'; seller = link.seller_id
+    if (link.itens_prefill) itens = link.itens_prefill
+    if (link.forma_pagamento_prefill) forma = link.forma_pagamento_prefill
+    if (link.parcelas_prefill) parcelas = link.parcelas_prefill
+  }
+  if (forma === 'pix') parcelas = 1
+
+  // proteção do site público: no máximo 3 pedidos em aberto por telefone e 20 pedidos/hora por IP
+  if (canal !== 'vendedor' && !eu) {
+    const abertos = (await ctx.db.query('orders').withIndex('por_telefone', (q) => q.eq('cliente_telefone', tel)).collect())
+      .filter((o) => estaAberto(o.status)).length
+    if (abertos >= 3) throw new Error('Você já tem pedidos em aberto com este telefone. Fale com a loja pelo WhatsApp para finalizar.')
+    if (!(await dentroDoLimite(ctx, 'pedido:' + (ip ?? 'desconhecido'), 20, 3600))) {
+      throw new Error('Muitos pedidos em pouco tempo. Tente de novo em alguns minutos ou fale com a loja pelo WhatsApp.')
+    }
+  }
+
+  // cliente: reaproveita o endereço salvo ou grava/atualiza o informado
+  const c = p.cliente
+  let cliente = await ctx.db.query('customers').withIndex('por_telefone', (q) => q.eq('telefone', tel)).first()
+  if (!(cliente && p.usar_endereco_salvo)) {
+    const nome = (c.nome ?? '').trim()
+    if (nome.length < 2) throw new Error('Informe o nome')
+    const dados = {
+      nome: nome.slice(0, 120), cep: digitos(c.cep), logradouro: corta(c.logradouro, 200), bairro: corta(c.bairro, 120),
+      cidade: corta(c.cidade, 120), uf: corta(c.uf, 2), numero: corta(c.numero, 30), complemento: corta(c.complemento, 200),
+      referencia: corta(c.referencia, 300), updated_at: agora(),
+    }
+    if (cliente) { await ctx.db.patch(cliente._id, dados); cliente = (await ctx.db.get(cliente._id))! }
+    else cliente = (await ctx.db.get(await ctx.db.insert('customers', { telefone: tel, documento: null, created_at: agora(), ...dados })))!
+  }
+
+  // frete
+  const cotId = p.frete_cotacao_id ? ctx.db.normalizeId('shipping_quotes', p.frete_cotacao_id) : null
+  const cot = cotId ? await ctx.db.get(cotId) : null
+  const fr = freteDaCotacao(cot, digitos(cliente.cep), itens, canal, p.frete_opcao,
+    (id) => (typeof id === 'string' ? ctx.db.normalizeId('shipping_centers', id) : null))
+  if (fr.pendente) { fr.entrega = 'a_combinar'; fr.valor = null; fr.centro = null }
+  const centro = fr.centro ? await ctx.db.get(fr.centro) : null
+
+  const s = await config(ctx)
+  const exp = await expediente(ctx, s)
+  const ms = Date.now()
+  const resp = canal === 'site' ? null : seller
+  const codigo = await novoCodigo(ctx)
+  const endereco = { cep: cliente.cep, logradouro: cliente.logradouro, bairro: cliente.bairro, cidade: cliente.cidade, uf: cliente.uf,
+    numero: cliente.numero, complemento: cliente.complemento, referencia: cliente.referencia }
+
+  const orderId = await ctx.db.insert('orders', {
+    codigo, customer_id: cliente._id, cliente_nome: cliente.nome, cliente_telefone: tel, endereco,
+    seller_id: canal === 'site' ? null : seller, canal, link_token: link?.token ?? null, status, forma_pagamento: forma, parcelas,
+    subtotal: 0, desconto_pct: 0, total: 0, entrega: fr.entrega, distancia_km: fr.km,
+    frete_sedex_valor: fr.valor, frete_sedex_servico: fr.servico, frete_sedex_prazo_dias: fr.prazo, frete_provedor: fr.provedor,
+    frete_cotacao_id: cot?._id ?? null, frete_cotacao: cot?.resultado ?? null,
+    envio_centro_id: centro?._id ?? null, envio_centro_nome: centro?.nome ?? null, frete_pendente: fr.pendente, frete_pendente_motivo: fr.motivo,
+    responsavel_id: resp, atribuicao_motivo: resp ? 'vendedor_do_pedido' : null, atribuido_em: resp ? agora() : null,
+    reservado_ate: new Date(somarMinutosUteis(exp, ms, s.reserva_horas * 60)).toISOString(),
+    observacao: corta(p.observacao, 1000), created_at: agora(), updated_at: agora(),
+  })
+
+  // itens: confere estoque, aplica o preço do banco (nunca o da tela) e reserva
+  let sub = 0
+  const nomes: string[] = []
+  for (const it of itens) {
+    const qtd = Math.floor(Number(it.qtd))
+    if (!(qtd >= 1)) throw new Error('Quantidade inválida')
+    const pid = ctx.db.normalizeId('products', it.product_id)
+    const pr = pid && (await ctx.db.get(pid))
+    if (!pr || !pr.ativo) throw new Error('Produto indisponível')
+    if (pr.estoque < qtd) throw new Error(`Estoque insuficiente: ${pr.nome} (disponível: ${pr.estoque})`)
+    const preco = precoUnitario(pr, qtd)
+    const custo = (await ctx.db.query('product_costs').withIndex('por_produto', (q) => q.eq('product_id', pr._id)).first())?.custo ?? null
+    await ctx.db.patch(pr._id, { estoque: pr.estoque - qtd })
+    await ctx.db.insert('stock_movements', { product_id: pr._id, delta: -qtd, motivo: 'reserva', custo_unitario: custo, order_id: orderId,
+      user_id: eu?._id ?? null, center_id: null, created_at: agora() })
+    await ctx.db.insert('order_items', { order_id: orderId, product_id: pr._id, nome: pr.nome, qtd, preco_unit: preco, custo_unit: custo ?? 0 })
+    sub += preco * qtd
+    nomes.push(`${qtd}x ${pr.nome}`)
+  }
+  sub = Math.round(sub * 100) / 100
+  const total = Math.round((sub + (fr.valor ?? 0)) * 100) / 100
+  await ctx.db.patch(orderId, { subtotal: sub, total })
+  await ctx.db.insert('order_status_history', { order_id: orderId, de: null, para: status, user_id: eu?._id ?? null, nota: canal, created_at: agora() })
+  if (fr.pendente) {
+    await ctx.db.insert('shipping_errors', { etapa: 'pedido', cep: digitos(cliente.cep), centro_id: null, provedor: null,
+      mensagem: 'Pedido com frete a definir: ' + fr.motivo, detalhe: { codigo, cotacao_id: cot?._id ?? null }, order_id: orderId, created_at: agora() })
+  }
+  if (link) await ctx.db.patch(link._id, { usado_em: agora(), order_id: orderId })
+
+  // aviso para as ADMs (fora do horário comercial, espera a próxima abertura se assim configurado)
+  const entregaTxt = fr.entrega === 'sedex' ? 'Sedex' : fr.entrega === 'motoboy' ? 'Motoboy' : 'Frete a definir'
+  const apos = !abertoEm(exp, ms) && !s.push_fora_horario ? new Date(proximaAbertura(exp, ms)).toISOString() : null
+  if (canal === 'site') {
+    await avisar(ctx, { tipo: 'novo_pedido', titulo: `🛒 Novo pedido no site · ${brl(total)}`,
+      corpo: `Aguardando atendimento · ${entregaTxt} · ${forma === 'pix' ? 'Pix' : 'Crédito'}\n${nomes.join(', ')}`,
+      url: `/painel/pedidos?id=${orderId}`, payload: { order_id: orderId }, enviar_apos: apos })
+  } else {
+    const vend = seller ? await ctx.db.get(seller) : null
+    await avisar(ctx, { tipo: 'novo_pedido', titulo: `💰 Nova venda · ${primeiroNome(cliente.nome)}`,
+      corpo: `${vend?.nome ?? 'Sem vendedor'} · ${nomes.join(', ')} · ${brl(total)} · ${entregaTxt}`,
+      url: `/painel/pedidos?id=${orderId}`, payload: { order_id: orderId }, enviar_apos: apos })
+  }
+
+  const o = (await ctx.db.get(orderId))!
+  return {
+    id: orderId as string, codigo, total, subtotal: sub, seller_id: o.seller_id ?? null, forma_pagamento: forma, parcelas,
+    reservado_ate: o.reservado_ate!, entrega: fr.entrega, frete_pendente: fr.pendente, frete_valor: fr.valor, frete_prazo_dias: fr.prazo,
+    status, cliente: { nome: cliente.nome },
+  }
+}
+
+export const criarPedido = internalMutation({
+  args: { pedido: vPedidoEntrada, ip: v.string() },
+  handler: (ctx, a) => criarPedidoInterno(ctx, a.pedido, a.ip),
+})
+
+/** Limite anti-abuso usado pelas rotas HTTP (ex.: 40 cotações de frete a cada 10 min por IP). */
+export const limite = internalMutation({
+  args: { chave: v.string(), limite: v.number(), janelaSeg: v.number() },
+  handler: async (ctx, a) => (await perfilLogado(ctx)) !== null || (await dentroDoLimite(ctx, a.chave, a.limite, a.janelaSeg)),
+})
+
+/** Equipe (painel, canal "vendedor"): não precisa de IP nem de limite. */
+export const criarPedidoEquipe = mutation({
+  args: { pedido: vPedidoEntrada },
+  handler: async (ctx, a) => {
+    if (!(await perfilLogado(ctx))) throw new Error('Sem permissão para esta ação')
+    return criarPedidoInterno(ctx, { ...a.pedido, canal: 'vendedor' }, null)
+  },
+})

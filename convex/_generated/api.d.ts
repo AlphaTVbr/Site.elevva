@@ -9,9 +9,15 @@
  */
 
 import type * as auth from "../auth.js";
+import type * as dev from "../dev.js";
 import type * as equipe from "../equipe.js";
+import type * as frete from "../frete.js";
+import type * as http from "../http.js";
 import type * as lib_acesso from "../lib/acesso.js";
+import type * as lib_base from "../lib/base.js";
 import type * as lib_doc from "../lib/doc.js";
+import type * as lib_regras from "../lib/regras.js";
+import type * as loja from "../loja.js";
 
 import type {
   ApiFromModules,
@@ -21,9 +27,15 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
+  dev: typeof dev;
   equipe: typeof equipe;
+  frete: typeof frete;
+  http: typeof http;
   "lib/acesso": typeof lib_acesso;
+  "lib/base": typeof lib_base;
   "lib/doc": typeof lib_doc;
+  "lib/regras": typeof lib_regras;
+  loja: typeof loja;
 }>;
 
 /**

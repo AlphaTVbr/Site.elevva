@@ -10,7 +10,7 @@ import type { RifinhaApi } from './rifinha'
 
 /** Contrato único de dados. Implementado pelo Supabase (produção) e pelo modo demonstração (localStorage). */
 export interface Api {
-  mode: 'supabase' | 'demo'
+  mode: 'convex' | 'supabase' | 'demo'
   /** Vendas de Arremate (só ADM) */
   arremates: ArrematesApi
   /** Lista misteriosa (inscrição pública + lista do ADM) */
