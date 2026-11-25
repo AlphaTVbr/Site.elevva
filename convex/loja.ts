@@ -7,7 +7,7 @@ import { v } from 'convex/values'
 import { internalMutation, mutation, query, type MutationCtx } from './_generated/server'
 import type { Doc, Id } from './_generated/dataModel'
 import { agora, ehAdmin, perfilLogado } from './lib/acesso'
-import { avisar, config, CONFIG_PADRAO, dentroDoLimite, expediente } from './lib/base'
+import { avisar, config, CONFIG_PADRAO, dentroDoLimite, expediente, moverEstoque } from './lib/base'
 import { saida } from './lib/doc'
 import {
   abertoEm, brl, brPhone, chaveCarrinho, digitos, estaAberto, precoUnitario, primeiroNome, proximaAbertura, somarMinutosUteis,
@@ -209,7 +209,6 @@ export async function criarPedidoInterno(ctx: MutationCtx, p: PedidoEntrada, ip:
   let parcelas = Math.max(1, Math.floor(p.parcelas ?? 1))
   const tel = brPhone(p.cliente.telefone)
 
-  if (!itens?.length) throw new Error('Carrinho vazio')
   if (tel.length < 10 || tel.length > 13) throw new Error('Telefone inválido')
 
   if (p.canal === 'vendedor' && eu) {
@@ -224,6 +223,7 @@ export async function criarPedidoInterno(ctx: MutationCtx, p: PedidoEntrada, ip:
     if (link.parcelas_prefill) parcelas = link.parcelas_prefill
   }
   if (forma === 'pix') parcelas = 1
+  if (!itens?.length) throw new Error('Carrinho vazio')
 
   // proteção do site público: no máximo 3 pedidos em aberto por telefone e 20 pedidos/hora por IP
   if (canal !== 'vendedor' && !eu) {
@@ -290,9 +290,7 @@ export async function criarPedidoInterno(ctx: MutationCtx, p: PedidoEntrada, ip:
     if (pr.estoque < qtd) throw new Error(`Estoque insuficiente: ${pr.nome} (disponível: ${pr.estoque})`)
     const preco = precoUnitario(pr, qtd)
     const custo = (await ctx.db.query('product_costs').withIndex('por_produto', (q) => q.eq('product_id', pr._id)).first())?.custo ?? null
-    await ctx.db.patch(pr._id, { estoque: pr.estoque - qtd })
-    await ctx.db.insert('stock_movements', { product_id: pr._id, delta: -qtd, motivo: 'reserva', custo_unitario: custo, order_id: orderId,
-      user_id: eu?._id ?? null, center_id: null, created_at: agora() })
+    await moverEstoque(ctx, pr, -qtd, { motivo: 'reserva', custo_unitario: custo, order_id: orderId, user_id: eu?._id ?? null })
     await ctx.db.insert('order_items', { order_id: orderId, product_id: pr._id, nome: pr.nome, qtd, preco_unit: preco, custo_unit: custo ?? 0 })
     sub += preco * qtd
     nomes.push(`${qtd}x ${pr.nome}`)

@@ -31,7 +31,9 @@ export const atual = query({
 export const listar = query({
   args: {},
   handler: async (ctx) => {
-    await exigirEquipe(ctx)
+    const eu = await exigirEquipe(ctx)
+    // como na v1: a ADM vê a equipe toda; a vendedora vê só o próprio perfil
+    if (eu.role !== 'admin') return [perfilSaida(eu)]
     const todos = await ctx.db.query('profiles').collect()
     return todos.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(perfilSaida)
   },

@@ -4,7 +4,7 @@
  *  • Pedido, cliente recorrente e cotação do site: rotas HTTP (convex/http.ts), que conhecem o IP (limite anti-abuso).
  *  • Login: Convex Auth 2 (usuário = e-mail). A sessão fica no navegador e é renovada sozinha.
  */
-import { ConvexClient } from 'convex/browser'
+import { ConvexClient, ConvexHttpClient } from 'convex/browser'
 import { AuthClient, defaultStorage } from '@convex-dev/auth/browser'
 import { api as fn } from '../../../convex/_generated/api'
 import type { Api } from './types'
@@ -34,13 +34,16 @@ const ERRO_LOGIN: Record<string, string> = {
 
 export function createConvexApi(url: string, siteUrl: string): Api {
   const cx = new ConvexClient(url)
+  // Renovar/encerrar a sessão NÃO pode passar pelo `cx`: ele fica parado esperando o token enquanto renova
+  // (um esperaria o outro para sempre). Por isso usa um cliente HTTP separado, sem login.
+  const semLogin = new ConvexHttpClient(url)
 
   // ───── sessão (Convex Auth 2) ─────
   const auth = new AuthClient({
     mode: 'spa', storage: defaultStorage(), storageNamespace: url,
     authApi: {
-      refreshSession: (refreshToken) => cx.mutation(fn.auth.refreshSession, { refreshToken }),
-      signOut: async (refreshToken) => { await cx.mutation(fn.auth.signOut, { refreshToken }) },
+      refreshSession: (refreshToken) => semLogin.mutation(fn.auth.refreshSession, { refreshToken }),
+      signOut: async (refreshToken) => { await semLogin.mutation(fn.auth.signOut, { refreshToken }) },
     },
   })
   const pronto = auth.init()
@@ -129,7 +132,7 @@ export function createConvexApi(url: string, siteUrl: string): Api {
     // ───── login ─────
     async signIn(email, password) {
       await pronto
-      const r = await cx.mutation(fn.auth.signInWithUsernamePassword, { username: email.trim().toLowerCase(), password })
+      const r = await semLogin.mutation(fn.auth.signInWithUsernamePassword, { username: email.trim().toLowerCase(), password })
       if (r.status !== 'complete') throw new Error(ERRO_LOGIN[r.userError.error] ?? 'E-mail ou senha inválidos')
       await auth.setSession(r.tokens)
       const p = await q<Profile | null>(fn.equipe.atual)
@@ -157,8 +160,78 @@ export function createConvexApi(url: string, siteUrl: string): Api {
       if (foto) storageId = await enviarArquivo(await m<string>(fn.equipe.urlEnvioFoto), foto)
       return m<string | null>(fn.equipe.definirFoto, { storageId })
     },
+
+    // ───── pedidos ─────
+    async listOrders() { return q(fn.pedidos.listar) },
+    async getOrder(id) { return q(fn.pedidos.obter, { id }) },
+    subscribeOrders(cb) {
+      let primeira = true
+      let anterior: unknown
+      const parar = cx.onUpdate(fn.pedidos.versao, {}, (versao) => {
+        if (primeira) { primeira = false; anterior = versao; return }   // só avisa mudanças, não o valor inicial
+        if (versao !== anterior) { anterior = versao; cb() }
+      })
+      return () => parar()
+    },
+    async setOrderStatus(id, status, nota) { await m(fn.pedidos.definirStatus, { id, status, nota: nota ?? null }) },
+    async confirmPayment(id, valor, forma) { await m(fn.pedidos.confirmarPagamento, { id, valor, forma }) },
+    async extendReservation(id, horas) { await m(fn.pedidos.estenderReserva, { id, horas }) },
+    async setShippingRecord(id, valor, meio) { await m(fn.pedidos.registrarFrete, { id, valor, meio }) },
+    async resolveShippingPending(id) { await m(fn.pedidos.resolverPendenciaFrete, { id }) },
+    async assumeOrder(id) { await m(fn.pedidos.assumir, { id }) },
+    async chooseCenter(id, centerId) { return m(fn.pedidos.escolherCentro, { id, centroId: centerId }) },
+    async releaseShipment(id, rastreio) { await m(fn.pedidos.liberarEnvio, { id, rastreio }) },
+    async setTracking(id, rastreio) { await m(fn.pedidos.informarRastreio, { id, rastreio }) },
+    async registerFirstContact(id) { await m(fn.pedidos.primeiroContato, { id }) },
+    async reassignOrder(id, userId, centerId, motivo) { await m(fn.pedidos.reatribuir, { id, userId, centroId: centerId, motivo }) },
+    async registrarMensagemRastreio(id) { await m(fn.pedidos.registrarMensagemRastreio, { id }) },
+    async registrarPedidoPainel(input, valor, forma, freteCombinado, freteMeio) {
+      return m(fn.pedidos.registrarPainel, { pedido: input, valor, forma, freteCombinado: freteCombinado ?? null, freteMeio: freteMeio ?? null })
+    },
+    async applyDiscount(id, pct) { await m(fn.pedidos.aplicarDesconto, { id, pct }) },
+    async createOrderLink(itens, forma, parcelas) { return m(fn.pedidos.criarLink, { itens: itens ?? null, forma, parcelas }) },
+    async listOrderLinks() { return q(fn.pedidos.listarLinks) },
+    async dashboard() { return q(fn.pedidos.dashboard) },
+    async dashboardService(from, to) { return q(fn.pedidos.dashboardAtendimento, { de: from, ate: to }) },
+
+    // ───── catálogo (ADM) ─────
+    async saveProduct(p) { return m(fn.admin.salvarProduto, { produto: p }) },
+    async deleteProduct(id) { await m(fn.admin.excluirProduto, { id }) },
+    async setProductOrder(items) { await m(fn.admin.ordenarProdutos, { itens: items }) },
+    async uploadProductImage(productId, original) {
+      const file = await prepareImage(original)
+      const storageId = await enviarArquivo(await m<string>(fn.admin.urlEnvio), file)
+      await m(fn.admin.adicionarFotoProduto, { produtoId: productId, storageId })
+    },
+    async deleteProductImage(_productId, imageId) { await m(fn.admin.excluirFotoProduto, { fotoId: imageId }) },
+    async uploadSiteImage(original) {
+      const file = await prepareImage(original, 2000)
+      const storageId = await enviarArquivo(await m<string>(fn.admin.urlEnvio), file)
+      return m<string>(fn.admin.urlImagemSite, { storageId })
+    },
+    async saveCategory(c) { await m(fn.admin.salvarCategoria, { categoria: c }) },
+    async deleteCategory(id) { await m(fn.admin.excluirCategoria, { id }) },
+
+    // ───── configurações, centros, histórico ─────
+    async saveSettings(s) { await m(fn.admin.salvarConfiguracoes, { config: s }) },
+    async listAudit() { return q(fn.admin.historico) },
+    async listCenters() { return q(fn.admin.centros) },
+    async saveCenter(c, recalcular) {
+      const id = await m<string>(fn.admin.salvarCentro, { centro: c })
+      if (!recalcular) return { id }
+      const r = await a<any>(fn.frete.coordenadasCentro, { centroId: id })
+      return r.ok ? { id } : { id, aviso: r.mensagem }
+    },
+    async deleteCenter(id) { await m(fn.admin.excluirCentro, { id }) },
+    async listShippingErrors() { return q(fn.admin.errosFrete) },
+    async clearShippingErrors() { await m(fn.admin.limparErrosFrete) },
+    async listClosures() { return q(fn.admin.fechamentos) },
+    async saveClosure(c) { await m(fn.admin.salvarFechamento, { dia: c.dia, descricao: c.descricao }) },
+    async deleteClosure(dia) { await m(fn.admin.excluirFechamento, { dia }) },
+    async savePushSubscription(sub) {
+      await m(fn.admin.salvarInscricaoPush, { endpoint: sub.endpoint!, p256dh: sub.keys!.p256dh, auth: sub.keys!.auth, userAgent: navigator.userAgent })
+    },
   }
-  void prepareImage
 
   const naoMigrado = (nome: string) => new Proxy({}, { get: (_t, k) => pendente(`${nome}.${String(k)}`) })
   const completo = { arremates: naoMigrado('arremates'), sorteio: naoMigrado('sorteio'), rifinha: naoMigrado('rifinha'), ...impl }

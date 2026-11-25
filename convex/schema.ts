@@ -104,7 +104,8 @@ export default defineSchema({
     etiqueta_gerada_em: data, etiqueta_gerada_por: nulo(v.id('profiles')), etiqueta_erro: texto,
     observacao: texto, created_at: v.string(), updated_at: v.string(), legado_id: legado,
   }).index('por_codigo', ['codigo']).index('por_status', ['status']).index('por_criacao', ['created_at'])
-    .index('por_pago_em', ['pago_em']).index('por_telefone', ['cliente_telefone']).index('por_legado', ['legado_id']),
+    .index('por_pago_em', ['pago_em']).index('por_telefone', ['cliente_telefone']).index('por_legado', ['legado_id'])
+    .index('por_atualizacao', ['updated_at']),
   order_items: defineTable({
     order_id: v.id('orders'), product_id: nulo(v.id('products')), nome: v.string(), qtd: v.number(), preco_unit: v.number(), custo_unit: numero,
   }).index('por_pedido', ['order_id']).index('por_produto', ['product_id']),

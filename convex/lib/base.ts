@@ -49,17 +49,32 @@ export async function avisar(ctx: MutationCtx, a: {
   })
 }
 
+/**
+ * Muda o estoque de um produto, registra o movimento e avisa quando cruza o mínimo (gatilho low_stock_alert da v1).
+ * Todo ajuste de estoque passa por aqui.
+ */
+export async function moverEstoque(ctx: MutationCtx, p: Doc<'products'>, delta: number, m: {
+  motivo: string; custo_unitario?: number | null; order_id?: Id<'orders'> | null; user_id?: Id<'profiles'> | null
+}) {
+  if (!delta) return
+  const novo = p.estoque + delta
+  await ctx.db.patch(p._id, { estoque: novo })
+  await ctx.db.insert('stock_movements', {
+    product_id: p._id, delta, motivo: m.motivo, custo_unitario: m.custo_unitario ?? null, order_id: m.order_id ?? null,
+    user_id: m.user_id ?? null, center_id: null, created_at: new Date().toISOString(),
+  })
+  if (p.ativo && novo <= p.estoque_minimo && p.estoque > p.estoque_minimo) {
+    await avisar(ctx, { tipo: 'estoque_baixo', titulo: `📦 Estoque baixo: ${p.nome}`, corpo: `Restam ${novo} (mínimo ${p.estoque_minimo})`,
+      url: '/painel/produtos', payload: { product_id: p._id } })
+  }
+}
+
 /** Devolve ao estoque os itens de um pedido (cancelamento / reserva expirada). */
 export async function devolverEstoque(ctx: MutationCtx, orderId: Id<'orders'>, userId: Id<'profiles'> | null) {
   const itens = await ctx.db.query('order_items').withIndex('por_pedido', (q) => q.eq('order_id', orderId)).collect()
   for (const it of itens) {
     if (!it.product_id) continue
     const p = await ctx.db.get(it.product_id)
-    if (!p) continue
-    await ctx.db.patch(p._id, { estoque: p.estoque + it.qtd })
-    await ctx.db.insert('stock_movements', {
-      product_id: p._id, delta: it.qtd, motivo: 'liberacao', custo_unitario: null, order_id: orderId, user_id: userId,
-      center_id: null, created_at: new Date().toISOString(),
-    })
+    if (p) await moverEstoque(ctx, p, it.qtd, { motivo: 'liberacao', order_id: orderId, user_id: userId })
   }
 }
