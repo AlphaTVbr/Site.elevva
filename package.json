@@ -12,7 +12,10 @@
     "icons": "pwa-assets-generator --preset minimal-2023 public/logo.svg"
   },
   "dependencies": {
+    "@auth/core": "^0.37.0",
+    "@convex-dev/auth": "^2.1.0",
     "@supabase/supabase-js": "^2.45.4",
+    "convex": "^1.51.0",
     "framer-motion": "^11.11.17",
     "lucide-react": "^0.460.0",
     "qrcode": "^1.5.4",
