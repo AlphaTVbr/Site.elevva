@@ -177,6 +177,9 @@ export default defineSchema({
   sorteio_participantes: defineTable({ nome: v.string(), telefone: v.string(), created_at: v.string() })
     .index('por_telefone', ['telefone']).index('por_criacao', ['created_at']),
 
+  // ───────────── migração da v1 (temporário: apagado depois da virada) ─────────────
+  migracao_bruto: defineTable({ tabela: v.string(), linhas: v.any(), recebido_em: v.string() }).index('por_tabela', ['tabela']),
+
   // ───────────── Ações no grupo (arremates) ─────────────
   arremate_padroes: defineTable({
     nome: v.string(), descricao: v.string(), instrucoes: v.string(), ativo: v.boolean(), ordem: v.number(), created_at: v.string(), legado_id: legado,
