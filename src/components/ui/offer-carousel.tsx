@@ -82,7 +82,7 @@ const OfferCard = React.forwardRef<HTMLAnchorElement, OfferCardProps>(({ offer, 
 ));
 OfferCard.displayName = "OfferCard";
 
-export interface OfferCarouselProps extends React.HTMLAttributes<HTMLDivElement> {
+interface OfferCarouselProps extends React.HTMLAttributes<HTMLDivElement> {
   offers: Offer[];
   onOfferSelect?: (offer: Offer) => void;
 }
@@ -123,4 +123,4 @@ const OfferCarousel = React.forwardRef<HTMLDivElement, OfferCarouselProps>(
 );
 OfferCarousel.displayName = "OfferCarousel";
 
-export { OfferCarousel, OfferCard };
+export { OfferCarousel };

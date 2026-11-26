@@ -20,7 +20,7 @@ const MEIOS = ['99', 'Uber', 'Particular']
 const RECOTAR_APOS_MS = 100 * 60_000
 
 /** Lê valores digitados em reais: "1.234,56", "370,00", "370.00" e "370" */
-export function lerValor(s: string): number {
+function lerValor(s: string): number {
   const t = s.trim()
   if (!t) return NaN
   if (t.includes(',')) return Number(t.replace(/\./g, '').replace(',', '.'))

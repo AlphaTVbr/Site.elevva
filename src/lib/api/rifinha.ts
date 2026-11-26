@@ -5,10 +5,10 @@ import type { PixConfig } from '../../features/rifinha/pix'
 export interface RifinhaNumero { numero: number; nome: string; telefone: string; pago: boolean; created_at: string; /** fim do prazo de 5 min (nulo = pago ou sem prazo) */ expira_em?: string | null }
 /** Reserva que passou de 5 minutos sem pagamento confirmado (o ADM pode reativar). */
 export interface RifinhaExpirada { id: number; numero: number; nome: string; telefone: string; reservado_em: string; expirou_em: string }
-export type RifinhaEstado = 'pago' | 'reservado' | 'expirado' | 'livre' | 'outro'
+type RifinhaEstado = 'pago' | 'reservado' | 'expirado' | 'livre' | 'outro'
 export const RESERVA_SEGUNDOS = 5 * 60
-export type RifinhaErro = 'nome_invalido' | 'telefone_invalido' | 'numero_invalido' | 'numero_ocupado' | 'limite_por_telefone' | 'desconhecido'
-export type RifinhaResultado =
+type RifinhaErro = 'nome_invalido' | 'telefone_invalido' | 'numero_invalido' | 'numero_ocupado' | 'limite_por_telefone' | 'desconhecido'
+type RifinhaResultado =
   | { ok: true; numeros: number[]; pix: PixConfig | null; /** segundos que faltam para a reserva vencer */ segundos?: number }
   | { ok: false; erro: RifinhaErro; ocupados?: number[]; restantes?: number }
 

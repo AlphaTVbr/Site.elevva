@@ -45,7 +45,7 @@ export interface Settings {
 
 export interface Category { id: string; nome: string; slug: string; icone: string; ordem: number; ativo: boolean }
 
-export interface ProductImage { id: string; url: string; storage_path?: string | null; ordem: number }
+interface ProductImage { id: string; url: string; storage_path?: string | null; ordem: number }
 
 export interface Product {
   id: string
@@ -146,7 +146,7 @@ export interface CreatedOrder {
   status?: OrderStatus
 }
 
-export interface OrderItem { id: number | string; product_id: string | null; nome: string; qtd: number; preco_unit: number; custo_unit?: number }
+interface OrderItem { id: number | string; product_id: string | null; nome: string; qtd: number; preco_unit: number; custo_unit?: number }
 export interface StatusHistory { id: number | string; de: OrderStatus | null; para: OrderStatus; user_id: string | null; nota: string | null; created_at: string }
 
 export interface Order {
@@ -380,7 +380,7 @@ export interface DashboardService {
   /** Soma do frete que a loja pagou a mais por escolher um centro mais caro */
   diferenca_frete?: number
 }
-export interface ShippingSedex { valor: number; prazo_dias: number; servico: string; provedor: string }
+interface ShippingSedex { valor: number; prazo_dias: number; servico: string; provedor: string }
 type CentroRef = { id: string; nome: string; cidade: string | null; uf: string | null }
 /** Etiqueta SuperFrete: prévia antes de pagar e resposta das ações */
 export interface EtiquetaPrevia { servico: string; valor: number; prazo_dias: number; centro: string; remetente: string; destinatario: string; documento_salvo: string | null; aviso_numero_centro: string | null }
@@ -437,8 +437,8 @@ export interface SellerReportRow {
   pedidos_site?: number; faturamento_site?: number; pedidos_outros?: number; faturamento_outros?: number
 }
 export interface CashRow { seller_id: string | null; vendedor: string; /** null = ações no grupo */ forma: PayMethod | null; pagamentos: number; valor_recebido: number; frete_repasse?: number; confirmado_por: string | null }
-export type GoalPeriod = 'dia' | 'semana' | 'mes'
-export type GoalMetric = 'faturamento' | 'quantidade'
+type GoalPeriod = 'dia' | 'semana' | 'mes'
+type GoalMetric = 'faturamento' | 'quantidade'
 export interface Goal { id?: string; seller_id: string | null; periodo: GoalPeriod; metrica: GoalMetric; inicio: string; valor_meta: number; ativo?: boolean }
 export interface GoalProgress extends Goal { id: string; vendedor: string; fim: string; realizado: number; pct: number }
 

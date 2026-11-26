@@ -1,5 +1,5 @@
 /**
- * Implementação do contrato `Api` com o Convex (substitui a supabaseApi). As telas não mudam.
+ * Implementação do contrato `Api` com o Convex. As telas não mudam.
  *  • Consultas e ações da equipe: cliente Convex (WebSocket), com o token do login.
  *  • Pedido, cliente recorrente e cotação do site: rotas HTTP (convex/http.ts), que conhecem o IP (limite anti-abuso).
  *  • Login: Convex Auth 2 (usuário = e-mail). A sessão fica no navegador e é renovada sozinha.
@@ -20,7 +20,7 @@ const PT: [RegExp, string][] = [
   [/Failed to fetch|NetworkError|Load failed|WebSocket/i, 'Sem conexão com o servidor. Verifique a internet'],
   [/payload too large|exceeded the maximum allowed size|too large/i, 'Arquivo muito grande (máx. 5 MB)'],
 ]
-export function friendly(msg: string) {
+function friendly(msg: string) {
   const limpo = String(msg ?? '')
     .replace(/^\[CONVEX [^\]]*\]\s*/, '').replace(/\[Request ID: [^\]]*\]\s*/, '').replace(/^Server Error\s*/, '')
     .replace(/^(Uncaught )?Error:\s*/, '').split('\n')[0].replace(/\s+at .*$/, '').trim()
