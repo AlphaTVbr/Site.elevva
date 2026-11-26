@@ -15,7 +15,6 @@
     "deploy": "convex deploy --yes && npm run build && wrangler deploy"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.14.0",
     "@convex-dev/auth": "^2.1.0",
     "convex": "^1.51.0",
     "framer-motion": "^11.11.17",
@@ -29,7 +28,6 @@
     "zustand": "^5.0.1"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.70.2",
     "@edge-runtime/vm": "^5.0.0",
     "@tailwindcss/vite": "^4.0.0",
     "@types/qrcode": "^1.5.5",
