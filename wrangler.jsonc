@@ -1,0 +1,13 @@
+// Publicação do site no Cloudflare (Workers com arquivos estáticos). Build: `npx vite build`; publicar: `npx wrangler deploy`.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "elevva-pharma",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    // rotas do site (catálogo, /p/…, /pedido/…, /rifinha…) abrem o index.html; o painel tem regras em public/_redirects
+    "not_found_handling": "single-page-application",
+    "html_handling": "auto-trailing-slash"
+  },
+  "observability": { "enabled": true }
+}

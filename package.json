@@ -6,27 +6,34 @@
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
-    "preview": "vite preview --host",
+    "preview": "npm run build && wrangler dev",
     "typecheck": "tsc --noEmit",
     "seed:sql": "node scripts/gen-seed-sql.mjs",
-    "icons": "pwa-assets-generator --preset minimal-2023 public/logo.svg"
+    "icons": "pwa-assets-generator --preset minimal-2023 public/logo.svg",
+    "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "@convex-dev/auth": "^2.1.0",
     "@supabase/supabase-js": "^2.45.4",
+    "convex": "^1.51.0",
     "framer-motion": "^11.11.17",
     "lucide-react": "^0.460.0",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.28.0",
+    "web-push": "^4.0.0",
     "write-excel-file": "^4.1.1",
     "zustand": "^5.0.1"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.70.2",
     "@tailwindcss/vite": "^4.0.0",
     "@types/qrcode": "^1.5.5",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
+    "@types/web-push": "^3.6.4",
     "@vite-pwa/assets-generator": "^0.2.6",
     "@vitejs/plugin-react": "^4.3.4",
     "tailwindcss": "^4.0.0",
@@ -35,6 +42,7 @@
     "vite-plugin-pwa": "^0.21.1",
     "workbox-core": "^7.3.0",
     "workbox-precaching": "^7.3.0",
-    "workbox-routing": "^7.3.0"
+    "workbox-routing": "^7.3.0",
+    "wrangler": "^4.168.0"
   }
 }
