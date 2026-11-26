@@ -250,6 +250,9 @@ export interface DashboardStats {
   vendido_hoje: number
   recebido_hoje: number
   por_status: Partial<Record<OrderStatus, number>>
+  /** Janela do gráfico por situação (só pedidos dos últimos N dias). `parcial`: passou do teto de leitura e faltam pedidos. */
+  por_status_dias?: number
+  por_status_parcial?: boolean
   /** Frete do Sedex recebido hoje (repasse, fora do faturamento) */
   frete_hoje?: number
   frete_pendentes?: number

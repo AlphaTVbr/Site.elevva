@@ -226,7 +226,7 @@ export function DashboardPage() {
       })()}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <ChartCard title="Pedidos por situação" right={<Link to="/painel/pedidos" className="text-xs text-cyan-300">Ver pedidos</Link>}>
+        <ChartCard title={s.por_status_dias ? `Pedidos por situação (últimos ${s.por_status_dias} dias)` : 'Pedidos por situação'} right={<Link to="/painel/pedidos" className="text-xs text-cyan-300">Ver pedidos</Link>}>
           <Donut slices={slices} centerLabel="pedidos" />
         </ChartCard>
         <ChartCard title="Produtos mais vendidos">
