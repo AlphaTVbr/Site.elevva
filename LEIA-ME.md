@@ -25,7 +25,7 @@ Para entrar no painel, vá em `/login` e clique em **Ana (ADM)**, **Bruno** ou *
 ## Stack atual (atualizado em 26/11/2026)
 - Front: React + Vite + TypeScript (PWA). Backend: pasta `convex/` (`schema.ts`, `loja.ts`, `admin.ts`, `pedidos.ts`, `rifinha.ts`, `sorteio.ts`, `relatorios.ts`, `etiqueta.ts`, `frete.ts`, `crons.ts`…).
 - Variáveis públicas de build em `.env.production` (`VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL`, `VITE_VAPID_PUBLIC_KEY`). Segredos ficam no painel do Convex, nunca no git.
-- Comandos: `npm run dev`, `npm run typecheck`, `npm run build`, `npm run deploy` (build + `wrangler deploy`). Funções Convex: `npx convex deploy`.
+- Comandos: `npm run dev`, `npm run typecheck`, `npm run build`, `npm run deploy` (publica as funções no Convex, faz o build e publica no Cloudflare, nessa ordem).
 - Backup diário do Convex (dados + fotos) no GitHub: `.github/workflows/backup.yml`. Testes: `testes.yml`.
 - Notificações push só para ADM (VAPID).
 
