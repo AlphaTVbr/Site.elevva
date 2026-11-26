@@ -236,7 +236,7 @@ export function createConvexApi(url: string, siteUrl: string): Api {
 
     // ───── configurações, centros, histórico ─────
     async saveSettings(s) { await m(fn.admin.salvarConfiguracoes, { config: s }) },
-    async listAudit() { return q(fn.admin.historico) },
+    async listAudit(limite) { return q(fn.admin.historico, { limite }) },
     async listCenters() { return q(fn.admin.centros) },
     async saveCenter(c, recalcular) {
       const id = await m<string>(fn.admin.salvarCentro, { centro: c })

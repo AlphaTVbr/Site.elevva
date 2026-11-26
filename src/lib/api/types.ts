@@ -86,7 +86,7 @@ export interface Api {
   setSellerActive(id: string, ativo: boolean): Promise<void>
   removeSeller(id: string): Promise<void>
   resetSellerPassword(id: string, password: string): Promise<void>
-  listAudit(): Promise<AuditEntry[]>
+  listAudit(limite?: number): Promise<AuditEntry[]>
   saveSettings(s: Partial<Settings>): Promise<void>
   // frete (ADM)
   listCenters(): Promise<ShippingCenter[]>

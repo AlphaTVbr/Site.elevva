@@ -361,10 +361,11 @@ export const limparErrosFrete = mutation({
 })
 
 export const historico = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { limite: v.optional(v.number()) },
+  handler: async (ctx, a) => {
     await exigirAdmin(ctx)
-    return (await ctx.db.query('audit_log').withIndex('por_criacao').order('desc').take(300)).map(saida)
+    const limite = Math.min(Math.max(Math.floor(a.limite ?? 300), 1), 3000)   // o painel pede mais registros em lotes de 300
+    return (await ctx.db.query('audit_log').withIndex('por_criacao').order('desc').take(limite)).map(saida)
   },
 })
 
