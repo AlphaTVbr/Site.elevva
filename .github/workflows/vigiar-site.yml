@@ -1,0 +1,23 @@
+# Vigia o site em produção de hora em hora (teste de fumaça, só leitura). Se algo falhar, o workflow fica vermelho e o GitHub
+# avisa por e-mail quem tem as notificações de Actions ligadas (github.com/settings/notifications > Actions).
+# Confere: home, páginas de produto, sitemap, redirecionamentos, a rota /api até o Convex e que o acesso direto ao Convex segue fechado.
+# Não precisa de nenhum secret. Agendamentos só rodam a partir da branch padrão (main). À mão: Actions > vigiar-site > Run workflow.
+name: vigiar-site
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: vigiar-site
+  cancel-in-progress: true
+jobs:
+  fumaca:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Teste de fumaça (produção)
+        run: node scripts/smoke.mjs
