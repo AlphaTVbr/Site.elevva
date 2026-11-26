@@ -55,7 +55,7 @@ const REMETENTE_POR_UF: Record<string, string> = { SP: 'Hellen Nunes', RJ: 'Anna
 const CONTEUDO = { name: 'Personalizado', quantity: '1', unitary_value: '20.00' }            // declaração de conteúdo fixa
 
 type Montado = {
-  o: { id: string; codigo: string; status: string; cliente_nome: string; cliente_telefone: string; rastreio: string | null; etiqueta_id: string | null; etiqueta_status: string | null }
+  o: { id: string; codigo: string; status: string; cliente_nome: string; cliente_telefone: string; rastreio: string | null; etiqueta_id: string | null; etiqueta_status: string | null; atualizado_em: string }
   c: { nome: string; cep: string; logradouro: string; numero: string | null; complemento: string | null; bairro: string | null; cidade: string; uf: string }
   e: { cep: string; logradouro: string; numero: string | null; complemento: string | null; bairro: string | null; cidade: string; uf: string }
   customerId: string | null; servico: 'Sedex' | 'Jadlog'; documento: string; remetente: string
@@ -114,7 +114,7 @@ export const montar = internalQuery({
     const remetente = REMETENTE_POR_UF[(c.uf ?? '').toUpperCase()] ?? (lojaNome.split(/\s+/).length > 1 ? lojaNome : `Loja ${lojaNome}`)
     return {
       o: { id: o._id, codigo: o.codigo, status: o.status, cliente_nome: o.cliente_nome, cliente_telefone: o.cliente_telefone, rastreio: o.rastreio ?? null,
-        etiqueta_id: o.etiqueta_id ?? null, etiqueta_status: o.etiqueta_status ?? null },
+        etiqueta_id: o.etiqueta_id ?? null, etiqueta_status: o.etiqueta_status ?? null, atualizado_em: o.updated_at },
       c: { nome: c.nome, cep: c.cep, logradouro: c.logradouro!, numero: c.numero ?? null, complemento: c.complemento ?? null, bairro: c.bairro ?? null, cidade: c.cidade!, uf: c.uf! },
       e: { cep: e.cep!, logradouro: e.logradouro!, numero: e.numero ?? null, complemento: e.complemento ?? null, bairro: e.bairro ?? null, cidade: e.cidade!, uf: e.uf! },
       customerId: cust?._id ?? null, servico, documento, remetente, produtos,
@@ -131,12 +131,28 @@ export const pedidoEtiqueta = internalQuery({
   },
 })
 
+/** Uma trava "gerando" (sem etiqueta gravada) mais velha que isto é de uma execução que morreu: o pedido pode tentar de novo. */
+export const LIMITE_TRAVA_MS = 12 * 60_000   // uma ação do Convex vive no máximo 10 min
+
 /** Trava: dois cliques (ou duas pessoas) não geram duas etiquetas pagas para o mesmo pedido. */
 export const travar = internalMutation({
   args: { orderId: v.id('orders') },
   handler: async (ctx, a) => {
     const o = await ctx.db.get(a.orderId)
-    if (!o || (o.etiqueta_status && o.etiqueta_status !== 'canceled')) return false
+    if (!o) return false
+    const travaMorta = o.etiqueta_status === 'gerando' && !o.etiqueta_id && Date.now() - Date.parse(o.updated_at) > LIMITE_TRAVA_MS
+    if (o.etiqueta_status && o.etiqueta_status !== 'canceled' && !travaMorta) return false
+    await ctx.db.patch(o._id, { etiqueta_status: 'gerando', updated_at: agora() })
+    return true
+  },
+})
+
+/** Trava do pagamento: dois cliques em "Pagar etiqueta" não pagam duas vezes. Só passa de "pending" para "gerando" (em andamento). */
+export const travarPagamento = internalMutation({
+  args: { orderId: v.id('orders') },
+  handler: async (ctx, a) => {
+    const o = await ctx.db.get(a.orderId)
+    if (!o || o.etiqueta_status !== 'pending') return false
     await ctx.db.patch(o._id, { etiqueta_status: 'gerando', updated_at: agora() })
     return true
   },
@@ -182,7 +198,8 @@ export const executar = action({
         const m: Montado | { erro: string } = await ctx.runQuery(internal.etiqueta.montar, { orderId: a.orderId, documento: a.documento })
         if ('erro' in m) return falha(m.erro)
         const oid = m.o.id as Id<'orders'>
-        if (m.o.etiqueta_status === 'gerando') return falha('A etiqueta deste pedido já está sendo gerada. Aguarde e atualize.')
+        const travaMorta = m.o.etiqueta_status === 'gerando' && !m.o.etiqueta_id && Date.now() - Date.parse(m.o.atualizado_em) > LIMITE_TRAVA_MS
+        if (m.o.etiqueta_status === 'gerando' && !travaMorta) return falha('A etiqueta deste pedido já está sendo gerada. Aguarde e atualize.')
         if (m.o.etiqueta_id && m.o.etiqueta_status !== 'canceled') return falha('Este pedido já tem etiqueta. Use imprimir, atualizar ou cancelar.')
         // valor e pacote do serviço (o pacote devolvido pelo cálculo é o que a etiqueta usa)
         const lista = await sf('/api/v0/calculator', { body: {
@@ -208,6 +225,13 @@ export const executar = action({
         const antes = m.o.etiqueta_status
         if (!(await ctx.runMutation(internal.etiqueta.travar, { orderId: oid }))) return falha('A etiqueta deste pedido já está sendo gerada. Aguarde e atualize.')
         let carrinho: any
+        let etiquetaId = ''
+        let gravouId = false
+        // devolve o pedido ao estado de antes da trava (o botão volta e dá para tentar de novo); nunca esconde o erro original
+        const destravar = async (erro: string) => {
+          try { await ctx.runMutation(internal.etiqueta.salvar, { orderId: oid, patch: { etiqueta_status: antes, etiqueta_erro: erro.slice(0, 400) } }) }
+          catch (e2) { console.error('etiqueta: não consegui destravar o pedido', a.orderId, e2) }
+        }
         try {
           carrinho = await sf('/api/v0/cart', { body: {
             from: { name: cut(m.remetente, 50), address: cut(m.c.logradouro, 50), complement: cut(m.c.complemento, 20), number: cut(m.c.numero, 10),
@@ -219,15 +243,22 @@ export const executar = action({
             options: { insurance_value: null, receipt: false, own_hand: false, non_commercial: true }, platform: 'Elevva Pharma Shop',
           } })
           if (!carrinho?.id) throw new ConvexError('O SuperFrete não devolveu o número da etiqueta.')
+          etiquetaId = String(carrinho.id)
+          // grava o número da etiqueta e mantém o pedido "gerando" até o pagamento terminar (um "Pagar" nesse meio tempo é recusado)
+          await ctx.runMutation(internal.etiqueta.salvar, { orderId: oid, customerId: (m.customerId as Id<'customers'> | null) ?? null,
+            patch: { cliente_documento: m.documento, etiqueta_id: etiquetaId, etiqueta_status: 'gerando', etiqueta_servico: m.servico,
+              etiqueta_valor: Number(carrinho?.price ?? valor), etiqueta_gerada_em: agora(), etiqueta_gerada_por: atorId, etiqueta_erro: null },
+            evento: ev({ acao: 'etiqueta_criada', depois: { etiqueta: etiquetaId, servico: m.servico, valor: carrinho?.price ?? valor, centro: m.c.nome } }) })
+          gravouId = true
         } catch (e) {
-          await ctx.runMutation(internal.etiqueta.salvar, { orderId: oid, patch: { etiqueta_status: antes, etiqueta_erro: String((e as Error).message).slice(0, 400) } })
+          const msg = String((e as Error)?.message ?? e)
+          if (carrinho?.id && !gravouId) {
+            // o SuperFrete criou a etiqueta mas a gravação aqui falhou: o pedido não pode ficar preso em "gerando" nem a etiqueta ficar perdida
+            console.error('etiqueta: criada no SuperFrete mas não gravada aqui', a.orderId, carrinho.id, e)
+            await destravar(`A etiqueta ${carrinho.id} foi criada no SuperFrete mas não foi gravada aqui (${msg}). Cancele-a no painel do SuperFrete antes de tentar de novo.`)
+          } else await destravar(msg)
           throw e
         }
-        const etiquetaId = String(carrinho.id)
-        await ctx.runMutation(internal.etiqueta.salvar, { orderId: oid, customerId: (m.customerId as Id<'customers'> | null) ?? null,
-          patch: { cliente_documento: m.documento, etiqueta_id: etiquetaId, etiqueta_status: 'pending', etiqueta_servico: m.servico,
-            etiqueta_valor: Number(carrinho?.price ?? valor), etiqueta_gerada_em: agora(), etiqueta_gerada_por: atorId, etiqueta_erro: null },
-          evento: ev({ acao: 'etiqueta_criada', depois: { etiqueta: etiquetaId, servico: m.servico, valor: carrinho?.price ?? valor, centro: m.c.nome } }) })
         try {
           const pg = await sf('/api/v0/checkout', { body: { orders: [etiquetaId] } })
           const info = pg?.purchase?.orders?.find?.((x: any) => x.id === etiquetaId) ?? pg?.purchase?.orders?.[0] ?? {}
@@ -238,7 +269,7 @@ export const executar = action({
           return { ok: true, etiqueta_id: etiquetaId, status: 'released', tracking, valor: Number(info?.price ?? carrinho?.price ?? valor) }
         } catch (e) {
           const msg = String((e as Error).message)
-          await ctx.runMutation(internal.etiqueta.salvar, { orderId: oid, patch: { etiqueta_erro: `Pagamento: ${msg}`.slice(0, 400) },
+          await ctx.runMutation(internal.etiqueta.salvar, { orderId: oid, patch: { etiqueta_status: 'pending', etiqueta_erro: `Pagamento: ${msg}`.slice(0, 400) },
             evento: ev({ nota: `Etiqueta ${m.servico} criada, aguardando pagamento no SuperFrete` }) })
           return { ok: true, etiqueta_id: etiquetaId, status: 'pending',
             aviso: `A etiqueta foi criada, mas o pagamento não passou (${msg}). Coloque saldo na carteira SuperFrete e toque em "Pagar etiqueta", ou pague pelo painel do SuperFrete.` }
@@ -250,13 +281,23 @@ export const executar = action({
       if (!o?.etiqueta_id) return falha('Este pedido ainda não tem etiqueta.')
       const oid = o.id as Id<'orders'>
       if (a.acao === 'pagar') {
-        const pg = await sf('/api/v0/checkout', { body: { orders: [o.etiqueta_id] } })
-        const info = pg?.purchase?.orders?.[0] ?? {}
-        const tracking = info?.tracking ? String(info.tracking) : null
-        await ctx.runMutation(internal.etiqueta.salvar, { orderId: oid,
-          patch: { etiqueta_status: 'released', etiqueta_erro: null, ...(info?.price ? { etiqueta_valor: Number(info.price) } : {}), ...(tracking && !o.rastreio ? { rastreio: tracking } : {}) },
-          evento: ev({ acao: 'etiqueta_paga', depois: { etiqueta: o.etiqueta_id, tracking }, nota: `Etiqueta paga${tracking ? ` · rastreio ${tracking}` : ''}` }) })
-        return { ok: true, status: 'released', tracking }
+        if (o.etiqueta_status === 'released') return falha('Esta etiqueta já foi paga.')
+        // só um pagamento por vez: o segundo clique (ou a segunda pessoa) é recusado em vez de pagar de novo
+        if (!(await ctx.runMutation(internal.etiqueta.travarPagamento, { orderId: oid }))) return falha('Esta etiqueta não está aguardando pagamento, ou o pagamento já está sendo feito. Aguarde e atualize.')
+        try {
+          const pg = await sf('/api/v0/checkout', { body: { orders: [o.etiqueta_id] } })
+          const info = pg?.purchase?.orders?.[0] ?? {}
+          const tracking = info?.tracking ? String(info.tracking) : null
+          await ctx.runMutation(internal.etiqueta.salvar, { orderId: oid,
+            patch: { etiqueta_status: 'released', etiqueta_erro: null, ...(info?.price ? { etiqueta_valor: Number(info.price) } : {}), ...(tracking && !o.rastreio ? { rastreio: tracking } : {}) },
+            evento: ev({ acao: 'etiqueta_paga', depois: { etiqueta: o.etiqueta_id, tracking }, nota: `Etiqueta paga${tracking ? ` · rastreio ${tracking}` : ''}` }) })
+          return { ok: true, status: 'released', tracking }
+        } catch (e) {
+          // pagamento não passou: volta para "aguardando pagamento" (senão o pedido ficaria preso em "gerando")
+          try { await ctx.runMutation(internal.etiqueta.salvar, { orderId: oid, patch: { etiqueta_status: 'pending', etiqueta_erro: `Pagamento: ${String((e as Error)?.message ?? e)}`.slice(0, 400) } }) }
+          catch (e2) { console.error('etiqueta: não consegui voltar o pedido para "aguardando pagamento"', a.orderId, e2) }
+          throw e
+        }
       }
       if (a.acao === 'atualizar') {
         const info = await sf(`/api/v0/order/info/${encodeURIComponent(o.etiqueta_id)}`, { method: 'GET' })

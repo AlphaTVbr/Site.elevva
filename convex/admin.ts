@@ -42,6 +42,26 @@ function numero(valor: unknown, campo: string): number | null {
   return n
 }
 
+/** Latitude/longitude digitadas: vazio → null; texto ou fora do intervalo → erro (NaN quebraria o cálculo de frete em silêncio). */
+function coordenada(valor: unknown, campo: string, limite: number): number | null {
+  if (valor === null || valor === undefined || valor === '') return null
+  const n = typeof valor === 'number' ? valor : Number(String(valor).trim().replace(',', '.'))
+  if (!Number.isFinite(n) || Math.abs(n) > limite) throw new ConvexError(`Valor inválido em "${campo}"`)
+  return n
+}
+/** Texto digitado: aparado, no máximo `max` caracteres; `obrigatorio` recusa vazio com a mensagem dada. Outros tipos (número, objeto) são recusados. */
+function textoValido(valor: unknown, campo: string, max: number, obrigatorio?: string): string {
+  if (valor !== undefined && valor !== null && typeof valor !== 'string') throw new ConvexError(`Valor inválido em "${campo}"`)
+  const t = (valor ?? '').toString().trim()
+  if (obrigatorio && !t) throw new ConvexError(obrigatorio)
+  if (t.length > max) throw new ConvexError(`"${campo}" passa de ${max} caracteres`)
+  return t
+}
+function booleano(valor: unknown, campo: string): boolean {
+  if (typeof valor !== 'boolean') throw new ConvexError(`Valor inválido em "${campo}"`)
+  return valor
+}
+
 async function slugLivre(ctx: MutationCtx, tabela: 'products' | 'categories', slug: string, proprio?: string) {
   const outro = await ctx.db.query(tabela).withIndex('por_slug', (q) => q.eq('slug', slug)).first()
   if (outro && outro._id !== proprio) throw new ConvexError('Já existe um item com esse nome')
@@ -53,7 +73,15 @@ export const salvarProduto = mutation({
     const eu = await exigirAdmin(ctx)
     const p = a.produto ?? {}
     const dados: Record<string, any> = escolher(p, CAMPOS_PRODUTO)
-    if ('category_id' in dados) dados.category_id = dados.category_id ? ctx.db.normalizeId('categories', dados.category_id) : null
+    if ('category_id' in dados) {
+      // id de categoria que não existe é erro (antes virava "sem categoria" em silêncio)
+      const cid = dados.category_id ? ctx.db.normalizeId('categories', dados.category_id) : null
+      if (dados.category_id && (!cid || !(await ctx.db.get(cid)))) throw new ConvexError('Categoria não encontrada')
+      dados.category_id = cid
+    }
+    if ('nome' in dados) dados.nome = textoValido(dados.nome, 'nome', 200, 'Informe o nome do produto')   // também ao editar: não deixa esvaziar
+    for (const k of ['descricao', 'apresentacao', 'cor']) if (k in dados && dados[k] != null) dados[k] = textoValido(dados[k], k, k === 'descricao' ? 5000 : 200)
+    for (const k of ['ativo', 'destaque']) if (k in dados) dados[k] = booleano(dados[k], k)
     for (const k of ['preco_venda', 'estoque', 'ordem', 'estoque_minimo']) if (k in dados) dados[k] = numero(dados[k], k) ?? 0
     for (const k of ['peso_g', 'altura_cm', 'largura_cm', 'comprimento_cm', 'qtd_atacado', 'preco_atacado']) {
       if (k in dados) dados[k] = numero(dados[k], k)
@@ -198,8 +226,13 @@ export const salvarCategoria = mutation({
     await exigirAdmin(ctx)
     const c = a.categoria ?? {}
     const dados: Record<string, any> = escolher(c, ['nome', 'slug', 'icone', 'ordem', 'ativo'])
+    if ('nome' in dados) dados.nome = textoValido(dados.nome, 'nome', 100, 'Informe o nome da categoria')
+    if ('icone' in dados && dados.icone != null) dados.icone = textoValido(dados.icone, 'icone', 40)
+    if ('ordem' in dados) dados.ordem = numero(dados.ordem, 'ordem') ?? 0
+    if ('ativo' in dados) dados.ativo = booleano(dados.ativo, 'ativo')
     if (dados.slug !== undefined || dados.nome !== undefined) dados.slug = slugDe(String(dados.slug || dados.nome || ''))
     const cid = c.id ? ctx.db.normalizeId('categories', c.id) : null
+    if (!cid && !String(dados.nome ?? '').trim()) throw new ConvexError('Informe o nome da categoria')
     if (dados.slug) await slugLivre(ctx, 'categories', dados.slug, cid ?? undefined)
     if (cid) await ctx.db.patch(cid, dados)
     else await ctx.db.insert('categories', { nome: '', icone: 'tag', ordem: 0, ativo: true, ...dados, slug: dados.slug ?? slugDe(dados.nome ?? ''), created_at: agora() } as any)
@@ -311,9 +344,25 @@ export const salvarCentro = mutation({
     const dados: Record<string, any> = escolher(c, ['nome', 'cep', 'logradouro', 'numero', 'complemento', 'bairro', 'cidade', 'uf', 'lat', 'lng',
       'ativo', 'ordem', 'responsavel_id', 'substituta_id', 'raio_motoboy_km', 'jadlog_painel'])
     if ('cep' in dados) dados.cep = digitos(dados.cep)
-    for (const k of ['lat', 'lng']) if (k in dados) dados[k] = dados[k] === '' || dados[k] == null ? null : Number(dados[k])
-    for (const k of ['ordem', 'raio_motoboy_km']) if (k in dados && dados[k] != null) dados[k] = Number(dados[k])
-    for (const k of ['responsavel_id', 'substituta_id']) if (k in dados) dados[k] = dados[k] ? ctx.db.normalizeId('profiles', dados[k]) : null
+    if ('nome' in dados) dados.nome = textoValido(dados.nome, 'nome', 120, 'Informe o nome do centro')
+    for (const k of ['logradouro', 'numero', 'complemento', 'bairro', 'cidade']) if (k in dados && dados[k] != null) dados[k] = textoValido(dados[k], k, 200)
+    if ('uf' in dados && dados.uf != null) dados.uf = textoValido(dados.uf, 'uf', 2).toUpperCase()
+    // lat/lng com letras ou fora do intervalo viravam NaN e quebravam o cálculo de distância do frete sem aviso
+    if ('lat' in dados) dados.lat = coordenada(dados.lat, 'lat', 90)
+    if ('lng' in dados) dados.lng = coordenada(dados.lng, 'lng', 180)
+    for (const k of ['ordem', 'raio_motoboy_km']) {
+      if (!(k in dados)) continue
+      const n = numero(dados[k], k)
+      if (n === null) delete dados[k]; else dados[k] = n
+    }
+    for (const k of ['ativo', 'jadlog_painel']) if (k in dados) dados[k] = booleano(dados[k], k)
+    for (const k of ['responsavel_id', 'substituta_id']) {
+      if (!(k in dados)) continue
+      // id inválido virava "sem responsável" em silêncio; agora é erro
+      const id = dados[k] ? ctx.db.normalizeId('profiles', dados[k]) : null
+      if (dados[k] && !id) throw new ConvexError(k === 'responsavel_id' ? 'Responsável inválido' : 'Substituta inválida')
+      dados[k] = id
+    }
     const cid = c.id ? ctx.db.normalizeId('shipping_centers', c.id) : null
     const antes = cid ? await ctx.db.get(cid) : null
     const resp = 'responsavel_id' in dados ? dados.responsavel_id : antes?.responsavel_id ?? null
