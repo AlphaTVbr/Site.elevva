@@ -10,7 +10,7 @@
  *   MELHOR_ENVIO_TOKEN, MELHOR_ENVIO_USER_AGENT, MELHOR_ENVIO_SANDBOX   (alternativa)
  */
 import { ConvexError, v } from 'convex/values'
-import { action, internalAction, internalMutation, internalQuery } from './_generated/server'
+import { action, internalAction, internalMutation, internalQuery, type ActionCtx } from './_generated/server'
 import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
 import { agora, ehAdmin, perfilLogado } from './lib/acesso'
@@ -179,6 +179,54 @@ async function localizar(cep: string): Promise<{ lat: number; lng: number; fonte
   return null
 }
 
+// ───────────── partes comuns de cotar (site) e opcoes (painel) ─────────────
+
+type Ponto = { lat: number; lng: number }
+
+/**
+ * Coordenadas do CEP de destino: primeiro o cache, depois as fontes (localizar). Guarda no cache de CEP, exceto a cidade
+ * aproximada ("osm-cidade") e quando `gravarCache` é false. Qualquer falha devolve null (e chama `aoFalhar`, se houver).
+ */
+async function destinoDoCep(ctx: ActionCtx, cep: string, o: { gravarCache?: boolean; aoFalhar?: (e: unknown) => Promise<unknown> } = {}): Promise<Ponto | null> {
+  try {
+    let dest: Ponto | null = await ctx.runQuery(internal.frete.geoCache, { cep })
+    if (!dest) {
+      const g = await localizar(cep)
+      if (g && (o.gravarCache ?? true) && g.fonte !== 'osm-cidade') await ctx.runMutation(internal.frete.salvarGeo, { cep, ...g })
+      dest = g
+    }
+    return dest
+  } catch (e) { await o.aoFalhar?.(e); return null }
+}
+
+/** Distância (linha reta x fator de rota) do destino até cada centro com coordenadas, do mais perto ao mais longe. */
+function distanciasAteCentros(dest: Ponto | null, centros: Centro[], fator: number) {
+  if (!dest) return []
+  return centros.filter((c) => c.lat != null && c.lng != null)
+    .map((c) => ({ c, km: Math.round(haversineKm(dest, { lat: c.lat!, lng: c.lng! }) * fator * 10) / 10 }))
+    .sort((x, y) => x.km - y.km)
+}
+type Distancias = ReturnType<typeof distanciasAteCentros>
+
+/** O centro mais perto cujo raio de motoboy alcança o destino (padrão de 40 km). */
+const centroNoRaio = (dist: Distancias) => dist.find((x) => x.km <= Number(x.c.raio_motoboy_km ?? 40))
+
+/** Pacote da transportadora a partir dos itens e das medidas dos produtos (peso em kg). */
+const pacoteDosItens = (items: Item[], produtos: Dados['produtos']): Pacote[] => items.map((i) => {
+  const p = produtos.find((x) => x.id === i.product_id)!
+  return { quantity: i.qtd, height: Number(p.altura_cm), width: Number(p.largura_cm), length: Number(p.comprimento_cm), weight: Number(p.peso_g) / 1000 }
+})
+
+/** Produtos sem peso ou medidas (ou que não existem mais): sem isso não dá para cotar Sedex. null = tudo certo. */
+function problemaDeMedidas(produtos: Dados['produtos'], items: Item[]): { ids: string[]; texto: string } | null {
+  const sem = produtos.filter((p) => !temMedidas(p))
+  if (!sem.length && produtos.length === items.length) return null
+  return { ids: sem.map((p) => p.id), texto: `Sem peso/medidas: ${sem.map((p) => p.nome).join(', ') || 'produto não encontrado'}` }
+}
+
+/** Preço e prazo simulados do Sedex (modo de teste, sem transportadora). */
+const sedexDeTeste = (km: number) => ({ valor: Math.round((18 + km * 0.025) * 100) / 100, prazo_dias: 1 + Math.ceil(km / 400) })
+
 // ───────────── provedores ─────────────
 
 async function superFreteServicos(from: string, to: string, pacote: Pacote[], servicos: string): Promise<{ lista: Cot[]; bruto: string }> {
@@ -276,45 +324,32 @@ export const cotar = internalAction({
     if (cfg.frete_simular_falha === 'coordenadas') {
       await log('coordenadas', 'Falha simulada na conversão do CEP em coordenadas (modo de teste)')
     } else {
-      try {
-        dest = await ctx.runQuery(internal.frete.geoCache, { cep })
-        if (!dest) {
-          const g = await localizar(cep)
-          if (g && g.fonte !== 'osm-cidade') await ctx.runMutation(internal.frete.salvarGeo, { cep, ...g })
-          dest = g
-        }
-      } catch (e) { await log('coordenadas', String(e)) }
+      dest = await destinoDoCep(ctx, cep, { aoFalhar: (e) => log('coordenadas', String(e)) })
       if (!dest) await log('coordenadas', 'Não foi possível converter o CEP em coordenadas')
     }
     if (!dest) return aCombinar('Não foi possível localizar o CEP')
 
-    const dist = centros.filter((c) => c.lat != null && c.lng != null)
-      .map((c) => ({ c, km: Math.round(haversineKm(dest!, { lat: c.lat!, lng: c.lng! }) * cfg.fator_rota * 10) / 10 }))
-      .sort((x, y) => x.km - y.km)
+    const dist = distanciasAteCentros(dest, centros, cfg.fator_rota)
     for (const c of centros.filter((c) => c.lat == null || c.lng == null)) {
       await log('configuracao', `Centro "${c.nome}" sem coordenadas: motoboy não é avaliado para ele`, { centro_id: c.id })
     }
-    const perto = dist.find((x) => x.km <= Number(x.c.raio_motoboy_km ?? 40))
+    const perto = centroNoRaio(dist)
     if (perto) return salvar({ modalidade: 'motoboy', centro: centroOut(perto.c), distancia_km: perto.km, sedex: null, motivo: null,
       cotacoes: dist.map((x) => ({ centro: x.c.nome, centro_id: x.c.id, distancia_km: x.km, raio_km: Number(x.c.raio_motoboy_km) })) })
     const maisPerto = dist[0] ?? null
 
     // 2) Sedex: precisa das medidas de todos os produtos
-    const semMedida = d.produtos.filter((p) => !temMedidas(p))
-    if (semMedida.length || d.produtos.length !== items.length) {
-      await log('produto_sem_medidas', `Sem peso/medidas: ${semMedida.map((p) => p.nome).join(', ') || 'produto não encontrado'}`,
-        { detalhe: { produtos: semMedida.map((p) => p.id) } })
+    const medidas = problemaDeMedidas(d.produtos, items)
+    if (medidas) {
+      await log('produto_sem_medidas', medidas.texto, { detalhe: { produtos: medidas.ids } })
       return aCombinar('Produto sem peso ou medidas cadastradas', maisPerto?.c ?? null, maisPerto?.km ?? null)
     }
-    const pacote: Pacote[] = items.map((i) => {
-      const p = d.produtos.find((x) => x.id === i.product_id)!
-      return { quantity: i.qtd, height: Number(p.altura_cm), width: Number(p.largura_cm), length: Number(p.comprimento_cm), weight: Number(p.peso_g) / 1000 }
-    })
+    const pacote = pacoteDosItens(items, d.produtos)
     const cotarCentro = async (c: Centro): Promise<Cot> => {
       if (cfg.frete_preco_teste) {
         const km = dist.find((x) => x.c.id === c.id)?.km
         if (km == null) throw new ConvexError('Preço de teste precisa das coordenadas do centro')
-        return { valor: Math.round((18 + km * 0.025) * 100) / 100, prazo_dias: 1 + Math.ceil(km / 400), servico: 'Sedex (simulado)', provedor: 'teste' }
+        return { ...sedexDeTeste(km), servico: 'Sedex (simulado)', provedor: 'teste' }
       }
       return (cfg.frete_provedor === 'melhorenvio' ? sedexMelhorEnvio : sedexSuperFrete)(c.cep, cep, pacote)
     }
@@ -368,39 +403,27 @@ export const opcoes = action({
     const { cfg, centros } = d
     const temJadlog = (c: Centro) => c.jadlog_painel === true
 
-    let dest: { lat: number; lng: number } | null = null
-    try {
-      dest = await ctx.runQuery(internal.frete.geoCache, { cep })
-      if (!dest) {
-        const g = await localizar(cep)
-        if (g && salvar && g.fonte !== 'osm-cidade') await ctx.runMutation(internal.frete.salvarGeo, { cep, ...g })
-        dest = g
-      }
-    } catch { /* sem motoboy */ }
-    const dist = dest ? centros.filter((c) => c.lat != null && c.lng != null)
-      .map((c) => ({ c, km: Math.round(haversineKm(dest!, { lat: c.lat!, lng: c.lng! }) * cfg.fator_rota * 10) / 10 }))
-      .sort((x, y) => x.km - y.km) : []
-    const perto = dist.find((x) => x.km <= Number(x.c.raio_motoboy_km ?? 40))
+    // sem aoFalhar: aqui uma falha na localização só tira o motoboy (não é registrada, ao contrário do cotar do site)
+    const dest = await destinoDoCep(ctx, cep, { gravarCache: salvar })
+    const dist = distanciasAteCentros(dest, centros, cfg.fator_rota)
+    const perto = centroNoRaio(dist)
     const motoboy = perto ? { centro: centroOut(perto.c), distancia_km: perto.km } : null
 
     const lista: { key: string; centro: ReturnType<typeof centroOut>; servico: string; valor: number; prazo_dias: number; provedor: string; distancia_km: number | null }[] = []
     const erros: { centro: string; erro: string }[] = []
-    const semMedida = pacoteFixo ? [] : d.produtos.filter((p) => !temMedidas(p))
-    if (!pacoteFixo && (semMedida.length || d.produtos.length !== items.length)) {
-      erros.push({ centro: 'todos', erro: `Sem peso/medidas: ${semMedida.map((p) => p.nome).join(', ') || 'produto não encontrado'}` })
+    const medidas = pacoteFixo ? null : problemaDeMedidas(d.produtos, items)
+    if (medidas) {
+      erros.push({ centro: 'todos', erro: medidas.texto })
     } else {
       const pacote: Pacote[] = pacoteFixo
         ? [{ quantity: 1, height: cfg.pacote.altura_cm, width: cfg.pacote.largura_cm, length: cfg.pacote.comprimento_cm, weight: cfg.pacote.peso_g / 1000 }]
-        : items.map((i) => {
-          const p = d.produtos.find((x) => x.id === i.product_id)!
-          return { quantity: i.qtd, height: Number(p.altura_cm), width: Number(p.largura_cm), length: Number(p.comprimento_cm), weight: Number(p.peso_g) / 1000 }
-        })
+        : pacoteDosItens(items, d.produtos)
       const res = await Promise.allSettled(centros.map(async (c) => {
         if (cfg.frete_preco_teste) {
-          const km = dist.find((x) => x.c.id === c.id)?.km ?? 500
-          const sedex = Math.round((18 + km * 0.025) * 100) / 100
-          const l: Cot[] = [{ valor: sedex, prazo_dias: 1 + Math.ceil(km / 400), servico: 'Sedex', provedor: 'teste' }]
-          if (temJadlog(c)) l.push({ valor: Math.round(sedex * 0.85 * 100) / 100, prazo_dias: 3 + Math.ceil(km / 400), servico: 'Jadlog', provedor: 'teste' })
+          const km = dist.find((x) => x.c.id === c.id)?.km ?? 500   // sem coordenadas, o preço de teste assume 500 km
+          const sedex = sedexDeTeste(km)
+          const l: Cot[] = [{ ...sedex, servico: 'Sedex', provedor: 'teste' }]
+          if (temJadlog(c)) l.push({ valor: Math.round(sedex.valor * 0.85 * 100) / 100, prazo_dias: 3 + Math.ceil(km / 400), servico: 'Jadlog', provedor: 'teste' })
           return { c, l }
         }
         if (cfg.frete_provedor === 'melhorenvio') return { c, l: [await sedexMelhorEnvio(c.cep, cep, pacote)] }
