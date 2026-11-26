@@ -368,24 +368,71 @@ export const gravarFoto = internalMutation({
   },
 })
 
-/** Baixa cada foto da URL antiga (Supabase) e guarda no storage do Convex. Rodar quando o Supabase liberar o acesso. */
+/**
+ * Imagens do storage da v1 que não estão em uso (fotos trocadas/apagadas no painel e um banner antigo).
+ * São copiadas também, como cópia de segurança: ficam no storage do Convex e a lista fica em migracao_bruto ("fotos_extras").
+ */
+const SB = 'https://zhbjwllazdfnxwotaafz.supabase.co/storage/v1/object/public/product-images/'
+const EXTRAS = [
+  '57121d2e-a134-4b1e-90ef-d6d96349455f/1794852517741.jpeg', '57121d2e-a134-4b1e-90ef-d6d96349455f/1794852574985.jpeg',
+  '60058bb4-dce1-4091-a6be-1fd1b30f283e/1794684374422.jpg', '964391a7-c0d1-475a-8bbc-a967fb7496d6/1794894754724.jpg',
+  'bc084e73-99a0-49e1-8e39-480d36842107/1794688823624.jpg', 'ced79291-80cc-487f-91d2-24c0f86b075a/1794848036114.jpg',
+  'site/1794628370366.jpeg',
+].map((p) => SB + p)
+
+export const extrasCopiados = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const d = await ctx.db.query('migracao_bruto').withIndex('por_tabela', (q) => q.eq('tabela', 'fotos_extras')).first()
+    return ((d?.linhas ?? []) as { url: string; storageId: string }[])
+  },
+})
+export const gravarExtra = internalMutation({
+  args: { url: v.string(), storageId: v.id('_storage') },
+  handler: async (ctx, a) => {
+    const d = await ctx.db.query('migracao_bruto').withIndex('por_tabela', (q) => q.eq('tabela', 'fotos_extras')).first()
+    const linhas = [...((d?.linhas ?? []) as { url: string; storageId: string; arquivo?: string | null }[]).filter((x) => x.url !== a.url),
+      { url: a.url, storageId: a.storageId, arquivo: await ctx.storage.getUrl(a.storageId) }]
+    if (d) await ctx.db.patch(d._id, { linhas, recebido_em: new Date().toISOString() })
+    else await ctx.db.insert('migracao_bruto', { tabela: 'fotos_extras', linhas, recebido_em: new Date().toISOString() })
+  },
+})
+
+/**
+ * Baixa cada imagem da URL antiga (Supabase) e guarda no storage do Convex: fotos de produtos e de perfil (voltam para o
+ * lugar) e as imagens antigas sem uso (cópia de segurança). Roda sozinha de hora em hora (crons.ts) até copiar tudo;
+ * enquanto o Supabase estiver bloqueado, só registra a falha e tenta de novo na hora seguinte.
+ */
 export const copiarFotos = internalAction({
   args: {},
-  handler: async (ctx): Promise<{ copiadas: number; falhas: string[] }> => {
+  handler: async (ctx): Promise<{ copiadas: number; faltam: number; falhas: string[] }> => {
     const pend: { id: string; url: string; tipo: 'produto' | 'perfil' }[] = await ctx.runQuery(internal.migracao.fotosPendentes, {})
+    const feitos: { url: string }[] = await ctx.runQuery(internal.migracao.extrasCopiados, {})
+    const extras = EXTRAS.filter((u) => !feitos.some((x) => x.url === u))
+    if (!pend.length && !extras.length) return { copiadas: 0, faltam: 0, falhas: [] }
     let copiadas = 0
     const falhas: string[] = []
+    const baixar = async (url: string) => {
+      const r = await fetch(url)
+      if (!r.ok) throw new Error(String(r.status))
+      return await ctx.storage.store(await r.blob())
+    }
     for (const f of pend) {
       try {
-        const r = await fetch(f.url)
-        if (!r.ok) throw new Error(String(r.status))
-        const storageId = await ctx.storage.store(await r.blob())
-        await ctx.runMutation(internal.migracao.gravarFoto, { id: f.id, tipo: f.tipo, storageId })
+        await ctx.runMutation(internal.migracao.gravarFoto, { id: f.id, tipo: f.tipo, storageId: await baixar(f.url) })
         copiadas++
       } catch (e) {
         falhas.push(`${f.tipo} ${f.url.slice(-40)}: ${(e as Error).message}`)
+        if ((e as Error).message === '402') break   // Supabase ainda bloqueado: tenta de novo na próxima hora
       }
     }
-    return { copiadas, falhas }
+    if (!falhas.some((f) => f.endsWith(': 402'))) {
+      for (const u of extras) {
+        try { await ctx.runMutation(internal.migracao.gravarExtra, { url: u, storageId: await baixar(u) }); copiadas++ }
+        catch (e) { falhas.push(`extra ${u.slice(-40)}: ${(e as Error).message}`) }
+      }
+    }
+    const faltam = (pend.length + extras.length) - copiadas
+    return { copiadas, faltam, falhas }
   },
 })

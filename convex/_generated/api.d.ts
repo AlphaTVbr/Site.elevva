@@ -19,7 +19,6 @@ import type * as equipe from "../equipe.js";
 import type * as etiqueta from "../etiqueta.js";
 import type * as frete from "../frete.js";
 import type * as http from "../http.js";
-import type * as leitura from "../leitura.js";
 import type * as lib_acesso from "../lib/acesso.js";
 import type * as lib_base from "../lib/base.js";
 import type * as lib_doc from "../lib/doc.js";
@@ -51,7 +50,6 @@ declare const fullApi: ApiFromModules<{
   etiqueta: typeof etiqueta;
   frete: typeof frete;
   http: typeof http;
-  leitura: typeof leitura;
   "lib/acesso": typeof lib_acesso;
   "lib/base": typeof lib_base;
   "lib/doc": typeof lib_doc;
