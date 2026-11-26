@@ -7,7 +7,7 @@
  * 3) `conferir` compara as contagens recebidas com as importadas.
  * Pode rodar de novo: cada tabela é esvaziada antes de importar (só para uso antes da virada).
  */
-import { v } from 'convex/values'
+import { ConvexError, v } from 'convex/values'
 import { internalAction, internalMutation, internalQuery, type MutationCtx } from './_generated/server'
 import { internal } from './_generated/api'
 import type { Id, TableNames } from './_generated/dataModel'
@@ -318,7 +318,7 @@ export const importarTabela = internalMutation({
         break
       }
       default:
-        throw new Error('Tabela desconhecida: ' + t)
+        throw new ConvexError('Tabela desconhecida: ' + t)
     }
     return { tabela: t, recebidas: linhas.length, importadas: n, ...(Object.keys(extra).length ? { extra } : {}) }
   },
@@ -414,7 +414,7 @@ export const copiarFotos = internalAction({
     const falhas: string[] = []
     const baixar = async (url: string) => {
       const r = await fetch(url)
-      if (!r.ok) throw new Error(String(r.status))
+      if (!r.ok) throw new ConvexError(String(r.status))
       return await ctx.storage.store(await r.blob())
     }
     for (const f of pend) {

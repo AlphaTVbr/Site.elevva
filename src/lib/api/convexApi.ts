@@ -5,6 +5,7 @@
  *  • Login: Convex Auth 2 (usuário = e-mail). A sessão fica no navegador e é renovada sozinha.
  */
 import { ConvexClient, ConvexHttpClient } from 'convex/browser'
+import { ConvexError } from 'convex/values'
 import { AuthClient, defaultStorage } from '@convex-dev/auth/browser'
 import { api as fn } from '../../../convex/_generated/api'
 import type { Api } from './types'
@@ -27,7 +28,11 @@ export function friendly(msg: string) {
   return limpo || 'Não foi possível concluir. Tente de novo.'
 }
 async function tenta<T>(p: Promise<T>): Promise<T> {
-  try { return await p } catch (e) { throw new Error(friendly((e as Error)?.message ?? String(e))) }
+  try { return await p } catch (e) {
+    // Em produção o Convex esconde a mensagem de erros comuns; as regras de negócio usam ConvexError, cuja mensagem chega aqui
+    if (e instanceof ConvexError && typeof e.data === 'string') throw new Error(friendly(e.data))
+    throw new Error(friendly((e as Error)?.message ?? String(e)))
+  }
 }
 const ERRO_LOGIN: Record<string, string> = {
   INVALID_CREDENTIALS: 'E-mail ou senha inválidos', USER_NOT_FOUND: 'E-mail ou senha inválidos',
@@ -316,14 +321,6 @@ export function createConvexApi(url: string, siteUrl: string): Api {
       return m(fn.arremates.registrarFoto, { dinamicaId, storageId, hash, tipo })
     },
     async criarFolhaManual(dinamicaId) { return m(fn.arremates.criarFolhaManual, { dinamicaId }) },
-    async lerFolha(folha, file) {
-      // o modelo lê JPEG/PNG/WebP: o celular converte (HEIC do iPhone vira JPEG aqui); a foto original já está guardada
-      const img = await prepareImage(file, 2000, 0.9)
-      if (!/^image\/(jpeg|png|webp)$/.test(img.type)) throw new Error('Este navegador não abre fotos HEIC. Envie a foto em JPG/PNG ou digite as linhas.')
-      const r = await a<any>(fn.leitura.lerFolha, { folhaId: folha.id, mediaType: img.type, imagemBase64: await toBase64(img) })
-      if (!r.ok) throw new Error(r.mensagem || 'Não consegui ler a folha. Digite as linhas.')
-      return r.leitura
-    },
     async urlFoto(path) { return q(fn.arremates.urlFoto, { path }) },
     async confirmarFolha(folhaId, linhas) {
       const payload = linhas.filter((l) => !l.ignorar).map((l) => ({

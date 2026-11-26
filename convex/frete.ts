@@ -9,7 +9,7 @@
  *   SUPERFRETE_TOKEN, SUPERFRETE_USER_AGENT (opcional), SUPERFRETE_SANDBOX=true (opcional)
  *   MELHOR_ENVIO_TOKEN, MELHOR_ENVIO_USER_AGENT, MELHOR_ENVIO_SANDBOX   (alternativa)
  */
-import { v } from 'convex/values'
+import { ConvexError, v } from 'convex/values'
 import { action, internalAction, internalMutation, internalQuery } from './_generated/server'
 import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
@@ -127,7 +127,7 @@ export const quemSou = internalQuery({
 
 async function viaCep(cep: string) {
   const r = await comTempo(fetch(`https://viacep.com.br/ws/${cep}/json/`))
-  if (!r.ok) throw new Error(`ViaCEP ${r.status}`)
+  if (!r.ok) throw new ConvexError(`ViaCEP ${r.status}`)
   const j = await r.json()
   return j?.erro ? null : (j as { logradouro: string; bairro: string; localidade: string; uf: string; estado?: string })
 }
@@ -183,7 +183,7 @@ async function localizar(cep: string): Promise<{ lat: number; lng: number; fonte
 
 async function superFreteServicos(from: string, to: string, pacote: Pacote[], servicos: string): Promise<{ lista: Cot[]; bruto: string }> {
   const token = process.env.SUPERFRETE_TOKEN
-  if (!token) throw new Error('SUPERFRETE_TOKEN não configurado')
+  if (!token) throw new ConvexError('SUPERFRETE_TOKEN não configurado')
   const base = process.env.SUPERFRETE_SANDBOX === 'true' ? 'https://sandbox.superfrete.com' : 'https://api.superfrete.com'
   const r = await comTempo(fetch(`${base}/api/v0/calculator`, {
     method: 'POST',
@@ -195,7 +195,7 @@ async function superFreteServicos(from: string, to: string, pacote: Pacote[], se
     }),
   }))
   const bruto = await r.text()
-  if (!r.ok) throw new Error(`SuperFrete ${r.status}: ${bruto.slice(0, 200)}`)
+  if (!r.ok) throw new ConvexError(`SuperFrete ${r.status}: ${bruto.slice(0, 200)}`)
   const arr = JSON.parse(bruto)
   const lista = (Array.isArray(arr) ? arr : []).filter((o: any) => !o.has_error && !o.error && Number(o.price) > 0).map((o: any) => {
     const nome = String(o.name ?? '')
@@ -207,12 +207,12 @@ async function superFreteServicos(from: string, to: string, pacote: Pacote[], se
 async function sedexSuperFrete(from: string, to: string, pacote: Pacote[]): Promise<Cot> {
   const { lista, bruto } = await superFreteServicos(from, to, pacote, '2')
   const s = lista.find((q) => q.servico === 'Sedex')
-  if (!s) throw new Error(`SuperFrete sem Sedex para este trecho: ${bruto.slice(0, 200)}`)
+  if (!s) throw new ConvexError(`SuperFrete sem Sedex para este trecho: ${bruto.slice(0, 200)}`)
   return s
 }
 async function sedexMelhorEnvio(from: string, to: string, pacote: Pacote[]): Promise<Cot> {
   const token = process.env.MELHOR_ENVIO_TOKEN
-  if (!token) throw new Error('MELHOR_ENVIO_TOKEN não configurado')
+  if (!token) throw new ConvexError('MELHOR_ENVIO_TOKEN não configurado')
   const base = process.env.MELHOR_ENVIO_SANDBOX === 'true' ? 'https://sandbox.melhorenvio.com.br' : 'https://melhorenvio.com.br'
   const r = await comTempo(fetch(`${base}/api/v2/me/shipment/calculate`, {
     method: 'POST',
@@ -220,10 +220,10 @@ async function sedexMelhorEnvio(from: string, to: string, pacote: Pacote[]): Pro
     body: JSON.stringify({ from: { postal_code: from }, to: { postal_code: to }, products: pacote.map((p, i) => ({ id: String(i), ...p, insurance_value: 0 })), services: '2' }),
   }))
   const bruto = await r.text()
-  if (!r.ok) throw new Error(`Melhor Envio ${r.status}: ${bruto.slice(0, 200)}`)
+  if (!r.ok) throw new ConvexError(`Melhor Envio ${r.status}: ${bruto.slice(0, 200)}`)
   const d = JSON.parse(bruto)
   const s = (Array.isArray(d) ? d : [d]).find((o: any) => !o.error && /sedex/i.test(o.name ?? '') && Number(o.custom_price ?? o.price) > 0)
-  if (!s) throw new Error(`Melhor Envio sem Sedex para este trecho: ${bruto.slice(0, 200)}`)
+  if (!s) throw new ConvexError(`Melhor Envio sem Sedex para este trecho: ${bruto.slice(0, 200)}`)
   return { valor: Number(s.custom_price ?? s.price), prazo_dias: Number(s.custom_delivery_time ?? s.delivery_time ?? 0), servico: 'Sedex', provedor: 'melhorenvio' }
 }
 
@@ -313,14 +313,14 @@ export const cotar = internalAction({
     const cotarCentro = async (c: Centro): Promise<Cot> => {
       if (cfg.frete_preco_teste) {
         const km = dist.find((x) => x.c.id === c.id)?.km
-        if (km == null) throw new Error('Preço de teste precisa das coordenadas do centro')
+        if (km == null) throw new ConvexError('Preço de teste precisa das coordenadas do centro')
         return { valor: Math.round((18 + km * 0.025) * 100) / 100, prazo_dias: 1 + Math.ceil(km / 400), servico: 'Sedex (simulado)', provedor: 'teste' }
       }
       return (cfg.frete_provedor === 'melhorenvio' ? sedexMelhorEnvio : sedexSuperFrete)(c.cep, cep, pacote)
     }
     const res = await Promise.allSettled(centros.map(async (c, i) => {
       if (cfg.frete_simular_falha === 'todos_centros' || (cfg.frete_simular_falha === 'primeiro_centro' && i === 0)) {
-        throw new Error('Falha simulada na API de frete (modo de teste)')
+        throw new ConvexError('Falha simulada na API de frete (modo de teste)')
       }
       return { c, q: await cotarCentro(c) }
     }))

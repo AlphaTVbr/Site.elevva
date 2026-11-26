@@ -29,6 +29,9 @@ export function ipDe(req: Request) {
 }
 /** Mensagem de erro de regra de negócio (sem o texto técnico que o Convex acrescenta). */
 export function mensagem(e: unknown) {
+  // erro de regra de negócio (ConvexError): a mensagem é o próprio dado
+  const dado = (e as { data?: unknown })?.data
+  if (typeof dado === 'string' && dado.trim()) return dado
   const m = String((e as Error)?.message ?? e)
   const limpo = m.replace(/^\[CONVEX [^\]]*\]\s*/, '').replace(/^\[Request ID: [^\]]*\]\s*/, '')
     .replace(/^(Uncaught )?Error:\s*/, '').split('\n')[0].replace(/\s+at .*$/, '')

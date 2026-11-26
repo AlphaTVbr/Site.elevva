@@ -2,7 +2,7 @@
  * Ações no grupo (arremates): só ADM. Nada vira venda antes de `confirmar` (com o preço do item da dinâmica).
  * A foto da folha fica no storage do Convex; `foto_path` guarda o id do arquivo (as telas tratam como texto).
  */
-import { v } from 'convex/values'
+import { ConvexError, v } from 'convex/values'
 import { internalMutation, internalQuery, mutation, query } from './_generated/server'
 import type { Doc, Id } from './_generated/dataModel'
 import { agora, exigirAdmin, registrar } from './lib/acesso'
@@ -76,7 +76,7 @@ export const dinamicas = query({
 async function dinamicaDe(ctx: { db: any }, id: string): Promise<Doc<'arremate_dinamicas'>> {
   const did = ctx.db.normalizeId('arremate_dinamicas', id)
   const d = did && (await ctx.db.get(did))
-  if (!d) throw new Error('Dinâmica não encontrada')
+  if (!d) throw new ConvexError('Dinâmica não encontrada')
   return d
 }
 
@@ -116,7 +116,7 @@ export const excluirDinamica = mutation({
     await exigirAdmin(ctx)
     const d = await dinamicaDe(ctx, a.id)
     if (await ctx.db.query('arremate_vendas').withIndex('por_dinamica', (q) => q.eq('dinamica_id', d._id)).first()) {
-      throw new Error('Esta dinâmica tem vendas confirmadas. Exclua as vendas antes.')
+      throw new ConvexError('Esta dinâmica tem vendas confirmadas. Exclua as vendas antes.')
     }
     for (const i of await ctx.db.query('arremate_itens').withIndex('por_dinamica', (q) => q.eq('dinamica_id', d._id)).collect()) await ctx.db.delete(i._id)
     for (const f of await ctx.db.query('arremate_folhas').withIndex('por_dinamica', (q) => q.eq('dinamica_id', d._id)).collect()) {
@@ -149,7 +149,7 @@ export const excluirItem = mutation({
     const iid = ctx.db.normalizeId('arremate_itens', a.id)
     if (!iid) return
     const usado = (await ctx.db.query('arremate_vendas').collect()).some((x) => x.item_id === iid)
-    if (usado) throw new Error('Este item já tem vendas confirmadas e não pode ser excluído.')
+    if (usado) throw new ConvexError('Este item já tem vendas confirmadas e não pode ser excluído.')
     await ctx.db.delete(iid)
   },
 })
@@ -177,7 +177,7 @@ export const registrarFoto = mutation({
     const d = await dinamicaDe(ctx, a.dinamicaId)
     if (await ctx.db.query('arremate_folhas').withIndex('por_hash', (q) => q.eq('foto_hash', a.hash)).first()) {
       await ctx.storage.delete(a.storageId)
-      throw new Error('Esta foto já foi enviada antes. A mesma folha não pode ser registrada duas vezes.')
+      throw new ConvexError('Esta foto já foi enviada antes. A mesma folha não pode ser registrada duas vezes.')
     }
     const id = await ctx.db.insert('arremate_folhas', { dinamica_id: d._id, origem: 'foto', foto_path: a.storageId, foto_storage: a.storageId,
       foto_tipo: a.tipo, foto_hash: a.hash, status: 'enviada', leitura: null, erro: null, modelo: null, confirmada_em: null, confirmada_por: null,
@@ -213,7 +213,7 @@ export const descartarFolha = mutation({
     const fid = ctx.db.normalizeId('arremate_folhas', a.id)
     const f = fid && (await ctx.db.get(fid))
     if (!f) return
-    if (f.status === 'confirmada') throw new Error('Folha confirmada não pode ser descartada.')
+    if (f.status === 'confirmada') throw new ConvexError('Folha confirmada não pode ser descartada.')
     if (f.foto_storage) await ctx.storage.delete(f.foto_storage)
     await ctx.db.delete(f._id)
   },
@@ -229,34 +229,34 @@ export const confirmar = mutation({
     const eu = await exigirAdmin(ctx)
     const fid = ctx.db.normalizeId('arremate_folhas', a.folhaId)
     const f = fid && (await ctx.db.get(fid))
-    if (!f) throw new Error('Folha não encontrada')
-    if (f.status === 'confirmada') throw new Error('Esta folha já foi confirmada. As vendas dela já estão salvas.')
+    if (!f) throw new ConvexError('Folha não encontrada')
+    if (f.status === 'confirmada') throw new ConvexError('Esta folha já foi confirmada. As vendas dela já estão salvas.')
     const d = (await ctx.db.get(f.dinamica_id))!
-    if (!a.linhas.length) throw new Error('Nenhuma linha para salvar')
+    if (!a.linhas.length) throw new ConvexError('Nenhuma linha para salvar')
     const refs = new Set<string>()
     let n = 0, total = 0
     for (const l of a.linhas) {
       const ref = l.ref.trim()
       const cliente = l.cliente.replace(/\s+/g, ' ').trim()
       const qtd = Math.floor(l.qtd)
-      if (!ref) throw new Error('Linha sem identificador')
-      if (refs.has(ref)) throw new Error('Esta linha já foi salva antes (duplicidade). Nada foi gravado.')
+      if (!ref) throw new ConvexError('Linha sem identificador')
+      if (refs.has(ref)) throw new ConvexError('Esta linha já foi salva antes (duplicidade). Nada foi gravado.')
       refs.add(ref)
-      if (!cliente) throw new Error('Informe o nome do cliente em todas as linhas')
-      if (!(qtd >= 1)) throw new Error(`Quantidade inválida para ${cliente}`)
+      if (!cliente) throw new ConvexError('Informe o nome do cliente em todas as linhas')
+      if (!(qtd >= 1)) throw new ConvexError(`Quantidade inválida para ${cliente}`)
       const base = { dinamica_id: d._id, folha_id: f._id, cliente, qtd, linha_ref: `${f._id}:${ref}`, data: d.data, criado_por: eu._id,
         grupo: (l.grupo ?? '').slice(0, 40).trim() || null, obs: (l.obs ?? '').slice(0, 200).trim() || null, created_at: agora() }
       let valor: number
       if (l.item_id) {
         const iid = ctx.db.normalizeId('arremate_itens', l.item_id)
         const it = iid && (await ctx.db.get(iid))
-        if (!it || it.dinamica_id !== d._id) throw new Error(`Produto de outra dinâmica na linha de ${cliente}`)
+        if (!it || it.dinamica_id !== d._id) throw new ConvexError(`Produto de outra dinâmica na linha de ${cliente}`)
         valor = n2(it.preco * qtd)
         await ctx.db.insert('arremate_vendas', { ...base, item_id: it._id, product_id: it.product_id ?? null, produto_nome: it.nome, preco_unit: it.preco, valor })
       } else {
         valor = n2(Number(l.valor))
-        if (!(valor > 0)) throw new Error(`Informe o valor da linha de ${cliente} (sem produto)`)
-        if (valor > 1_000_000) throw new Error(`Valor alto demais na linha de ${cliente}`)
+        if (!(valor > 0)) throw new ConvexError(`Informe o valor da linha de ${cliente} (sem produto)`)
+        if (valor > 1_000_000) throw new ConvexError(`Valor alto demais na linha de ${cliente}`)
         await ctx.db.insert('arremate_vendas', { ...base, item_id: null, product_id: null, produto_nome: (l.produto_lido ?? '').slice(0, 60).trim() || 'Sem produto',
           preco_unit: n2(valor / qtd), valor })
       }
@@ -276,7 +276,7 @@ export const excluirVenda = mutation({
     const eu = await exigirAdmin(ctx)
     const vid = ctx.db.normalizeId('arremate_vendas', a.id)
     const x = vid && (await ctx.db.get(vid))
-    if (!x) throw new Error('Venda não encontrada')
+    if (!x) throw new ConvexError('Venda não encontrada')
     await ctx.db.delete(x._id)
     await registrar(ctx, eu, 'arremate_venda_excluida', 'arremate', x.dinamica_id, { cliente: x.cliente, produto: x.produto_nome, qtd: x.qtd, valor: x.valor, data: x.data }, null)
   },

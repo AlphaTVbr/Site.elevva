@@ -8,7 +8,7 @@ import { setupConvexAuth } from '@convex-dev/auth/server'
 import { setupUsernamePassword } from '@convex-dev/auth/methods/username-password/server'
 import { components, internal } from './_generated/api'
 import { internalMutation } from './_generated/server'
-import { v } from 'convex/values'
+import { ConvexError, v } from 'convex/values'
 
 const auth = setupConvexAuth({
   component: components.auth,
@@ -30,6 +30,6 @@ export const recusarCadastro = internalMutation({
   args: { method: v.object({ name: v.string(), profile: v.any() }) },
   returns: v.id('users'),
   handler: async () => {
-    throw new Error('Cadastro fechado. Só o ADM cria contas.')
+    throw new ConvexError('Cadastro fechado. Só o ADM cria contas.')
   },
 })

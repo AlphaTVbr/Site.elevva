@@ -4,7 +4,7 @@
  * Variáveis no Convex: SUPERFRETE_TOKEN (com permissão de etiquetas), SUPERFRETE_USER_AGENT (opcional).
  * Sandbox só desta função: SUPERFRETE_ETIQUETA_SANDBOX=true + SUPERFRETE_SANDBOX_TOKEN.
  */
-import { v } from 'convex/values'
+import { ConvexError, v } from 'convex/values'
 import { action, internalMutation, internalQuery } from './_generated/server'
 import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
@@ -29,7 +29,7 @@ const documentoOk = (d: string) => cpfOk(d) || cnpjOk(d)
 
 async function sf(path: string, init: { method?: string; body?: unknown } = {}): Promise<any> {
   const token = sandbox() ? process.env.SUPERFRETE_SANDBOX_TOKEN : process.env.SUPERFRETE_TOKEN
-  if (!token) throw new Error(sandbox() ? 'Token do sandbox do SuperFrete (SUPERFRETE_SANDBOX_TOKEN) não configurado' : 'Token do SuperFrete não configurado')
+  if (!token) throw new ConvexError(sandbox() ? 'Token do sandbox do SuperFrete (SUPERFRETE_SANDBOX_TOKEN) não configurado' : 'Token do SuperFrete não configurado')
   const base = sandbox() ? 'https://sandbox.superfrete.com' : 'https://api.superfrete.com'
   const ctrl = new AbortController()
   const t = setTimeout(() => ctrl.abort(), 20000)
@@ -44,7 +44,7 @@ async function sf(path: string, init: { method?: string; body?: unknown } = {}):
     try { data = text ? JSON.parse(text) : null } catch { data = { raw: text } }
     if (!r.ok) {
       const msg = data?.message ?? data?.error ?? data?.errors ?? text
-      throw new Error(`SuperFrete ${r.status}: ${typeof msg === 'string' ? msg : JSON.stringify(msg)}`.slice(0, 400))
+      throw new ConvexError(`SuperFrete ${r.status}: ${typeof msg === 'string' ? msg : JSON.stringify(msg)}`.slice(0, 400))
     }
     return data
   } finally { clearTimeout(t) }
@@ -190,10 +190,10 @@ export const executar = action({
           options: { own_hand: false, receipt: false, insurance_value: 0, use_insurance_value: false }, products: m.produtos,
         } })
         const s = (Array.isArray(lista) ? lista : []).find((x: any) => Number(x.id) === SERVICO_ID[m.servico] && !x.has_error && !x.error && Number(x.price) > 0)
-        if (!s) throw new Error(`${m.servico} não atende este trecho agora.`)
+        if (!s) throw new ConvexError(`${m.servico} não atende este trecho agora.`)
         const pk = s.packages?.[0] ?? {}
         const volumes = { height: Number(pk.dimensions?.height), width: Number(pk.dimensions?.width), length: Number(pk.dimensions?.length), weight: Number(pk.weight) }
-        if (![volumes.height, volumes.width, volumes.length, volumes.weight].every((n) => n > 0)) throw new Error('O SuperFrete não devolveu as medidas do pacote.')
+        if (![volumes.height, volumes.width, volumes.length, volumes.weight].every((n) => n > 0)) throw new ConvexError('O SuperFrete não devolveu as medidas do pacote.')
         const valor = Number(s.price), prazo = Number(s.delivery_time ?? s.delivery_range?.max ?? 0)
         if (a.acao === 'previa') {
           return { servico: m.servico, valor, prazo_dias: prazo, centro: m.c.nome,
@@ -218,7 +218,7 @@ export const executar = action({
             service: SERVICO_ID[m.servico], products: [CONTEUDO], volumes,
             options: { insurance_value: null, receipt: false, own_hand: false, non_commercial: true }, platform: 'Elevva Pharma Shop',
           } })
-          if (!carrinho?.id) throw new Error('O SuperFrete não devolveu o número da etiqueta.')
+          if (!carrinho?.id) throw new ConvexError('O SuperFrete não devolveu o número da etiqueta.')
         } catch (e) {
           await ctx.runMutation(internal.etiqueta.salvar, { orderId: oid, patch: { etiqueta_status: antes, etiqueta_erro: String((e as Error).message).slice(0, 400) } })
           throw e
@@ -270,7 +270,7 @@ export const executar = action({
         if (o.etiqueta_status === 'pending') return falha('Pague a etiqueta antes de imprimir.')
         if (o.etiqueta_status === 'canceled') return falha('Esta etiqueta foi cancelada.')
         const r = await sf('/api/v0/tag/print', { body: { orders: [o.etiqueta_id] } })
-        if (!r?.url) throw new Error('O SuperFrete não devolveu o link da etiqueta.')
+        if (!r?.url) throw new ConvexError('O SuperFrete não devolveu o link da etiqueta.')
         return { ok: true, url: r.url }
       }
       if (a.acao === 'cancelar') {

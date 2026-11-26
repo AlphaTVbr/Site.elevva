@@ -3,7 +3,7 @@
  * Datas 'AAAA-MM-DD' no fuso de São Paulo. Só pedidos pagos, pela data do pagamento; frete nunca entra.
  * Vendedora: sempre só os próprios números e nunca custo/lucro. ADM: pode filtrar por vendedor.
  */
-import { v } from 'convex/values'
+import { ConvexError, v } from 'convex/values'
 import { mutation, query, type QueryCtx } from './_generated/server'
 import type { Doc, Id } from './_generated/dataModel'
 import { agora, exigirAdmin, exigirEquipe } from './lib/acesso'
@@ -137,8 +137,8 @@ export const salvarMeta = mutation({
     valor_meta: v.number(), ativo: v.optional(v.boolean()) },
   handler: async (ctx, a) => {
     await exigirAdmin(ctx)
-    if (!['dia', 'semana', 'mes'].includes(a.periodo) || !['faturamento', 'quantidade'].includes(a.metrica)) throw new Error('Meta inválida')
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(a.inicio) || !(a.valor_meta > 0)) throw new Error('Informe o início e o valor da meta')
+    if (!['dia', 'semana', 'mes'].includes(a.periodo) || !['faturamento', 'quantidade'].includes(a.metrica)) throw new ConvexError('Meta inválida')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(a.inicio) || !(a.valor_meta > 0)) throw new ConvexError('Informe o início e o valor da meta')
     const campos = { seller_id: a.seller_id ? ctx.db.normalizeId('profiles', a.seller_id) : null, periodo: a.periodo, metrica: a.metrica,
       inicio: a.inicio, valor_meta: a.valor_meta, ativo: a.ativo ?? true, notificada_em: null }
     const gid = a.id ? ctx.db.normalizeId('sales_goals', a.id) : null

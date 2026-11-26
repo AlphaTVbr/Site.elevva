@@ -17,8 +17,6 @@ export interface ArrematesApi {
   enviarFoto(dinamicaId: string, file: File): Promise<ArremateFolha>
   /** Folha sem foto, para digitar as linhas. */
   criarFolhaManual(dinamicaId: string): Promise<ArremateFolha>
-  /** Lê a foto com o modelo de visão e devolve o rascunho (não salva vendas). */
-  lerFolha(folha: ArremateFolha, file: File): Promise<ArremateLeitura>
   urlFoto(path: string): Promise<string | null>
   confirmarFolha(folhaId: string, linhas: ArremateLinha[]): Promise<{ linhas: number; total: number }>
   descartarFolha(folha: ArremateFolha): Promise<void>
@@ -122,18 +120,6 @@ export function makeArrematesApi(sb: SupabaseClient, friendly: (m: string) => st
       const { data: u } = await sb.auth.getUser()
       return must(await sb.from('arremate_folhas').insert({ dinamica_id: dinamicaId, origem: 'manual', status: 'lida', criado_por: u.user?.id }).select('*').single()) as any
     },
-    async lerFolha(folha, file) {
-      // o modelo lê JPEG/PNG/WebP: o celular converte (HEIC do iPhone vira JPEG aqui); a foto original já está guardada
-      const img = await prepareImage(file, 2000, 0.9)
-      if (!/^image\/(jpeg|png|webp)$/.test(img.type)) throw new Error('Este navegador não abre fotos HEIC. Envie a foto em JPG/PNG ou digite as linhas.')
-      const { data, error } = await sb.functions.invoke('arremate-ler', { body: { folha_id: folha.id, media_type: img.type, imagem_base64: await toBase64(img) } })
-      if (error) {
-        let msg = 'Não consegui ler a folha. Digite as linhas.'
-        try { msg = (await (error as any).context.json()).mensagem ?? msg } catch { /* noop */ }
-        throw new Error(msg)
-      }
-      return data as ArremateLeitura
-    },
     async urlFoto(path) {
       const { data } = await sb.storage.from('arremates').createSignedUrl(path, 600)
       return data?.signedUrl ?? null
@@ -214,16 +200,6 @@ export function makeArrematesDemo(): ArrematesApi {
     async criarFolhaManual(dinamicaId) {
       const f: ArremateFolha = { id: uid(), dinamica_id: dinamicaId, origem: 'manual', foto_path: null, status: 'lida', leitura: null, erro: null, created_at: agora(), confirmada_em: null }
       fs.push(f); return f
-    },
-    async lerFolha(folha) {
-      await new Promise((r) => setTimeout(r, 700))
-      const meus = its.filter((i) => i.dinamica_id === folha.dinamica_id)
-      const nomes = ['Maria Souza', 'João Pedro', 'Ana Lima', 'Carla']
-      const linhas: ArremateLinha[] = meus.slice(0, 3).map((it, k) => ({ ref: `L${k + 1}`, cliente: nomes[k], produto_lido: it.apelidos[0] ?? it.nome, qtd: k === 1 ? 2 : 1, item_id: it.id, confianca: k === 2 ? 'baixa' : 'alta', grupo: k < 2 ? 'RS' : 'SP', obs: k === 2 ? 'sedex' : '' }))
-      linhas.push({ ref: `L${linhas.length + 1}`, cliente: nomes[3], produto_lido: 'TZ Gold', qtd: 1, item_id: null, confianca: 'baixa', marcada: false })
-      linhas.push({ ref: `L${linhas.length + 1}`, cliente: 'Thalia', produto_lido: meus[0]?.nome ?? 'Produto', qtd: 1, item_id: meus[0]?.id ?? null, confianca: 'media', marcada: false, riscada: true, ignorar: true })
-      const r = { legivel: true, observacao: 'Leitura simulada (modo demonstração).', linhas }
-      Object.assign(fs.find((f) => f.id === folha.id)!, { status: 'lida', leitura: r }); return r
     },
     urlFoto: async () => null,
     async confirmarFolha(folhaId, linhas) {

@@ -3,7 +3,7 @@
  * `criarPedido` e `consultarCliente` são internas: o site chama pelas rotas HTTP (convex/http.ts), que conhecem o IP
  * e aplicam o limite anti-abuso.
  */
-import { v } from 'convex/values'
+import { ConvexError, v } from 'convex/values'
 import { internalMutation, mutation, query, type MutationCtx } from './_generated/server'
 import type { Doc, Id } from './_generated/dataModel'
 import { agora, ehAdmin, perfilLogado } from './lib/acesso'
@@ -209,29 +209,29 @@ export async function criarPedidoInterno(ctx: MutationCtx, p: PedidoEntrada, ip:
   let parcelas = Math.max(1, Math.floor(p.parcelas ?? 1))
   const tel = brPhone(p.cliente.telefone)
 
-  if (tel.length < 10 || tel.length > 13) throw new Error('Telefone inválido')
+  if (tel.length < 10 || tel.length > 13) throw new ConvexError('Telefone inválido')
 
   if (p.canal === 'vendedor' && eu) {
     canal = 'vendedor'; status = 'aguardando_pagamento'
     seller = (eu.role === 'admin' && p.seller_id && ctx.db.normalizeId('profiles', p.seller_id)) || eu._id
   } else if (p.link_token) {
     link = await ctx.db.query('order_links').withIndex('por_token', (q) => q.eq('token', p.link_token!)).first()
-    if (!link || link.usado_em || link.expira_em < agora()) throw new Error('Link de pedido inválido ou expirado')
+    if (!link || link.usado_em || link.expira_em < agora()) throw new ConvexError('Link de pedido inválido ou expirado')
     canal = 'link'; status = 'recebido'; seller = link.seller_id
     if (link.itens_prefill) itens = link.itens_prefill
     if (link.forma_pagamento_prefill) forma = link.forma_pagamento_prefill
     if (link.parcelas_prefill) parcelas = link.parcelas_prefill
   }
   if (forma === 'pix') parcelas = 1
-  if (!itens?.length) throw new Error('Carrinho vazio')
+  if (!itens?.length) throw new ConvexError('Carrinho vazio')
 
   // proteção do site público: no máximo 3 pedidos em aberto por telefone e 20 pedidos/hora por IP
   if (canal !== 'vendedor' && !eu) {
     const abertos = (await ctx.db.query('orders').withIndex('por_telefone', (q) => q.eq('cliente_telefone', tel)).collect())
       .filter((o) => estaAberto(o.status)).length
-    if (abertos >= 3) throw new Error('Você já tem pedidos em aberto com este telefone. Fale com a loja pelo WhatsApp para finalizar.')
+    if (abertos >= 3) throw new ConvexError('Você já tem pedidos em aberto com este telefone. Fale com a loja pelo WhatsApp para finalizar.')
     if (!(await dentroDoLimite(ctx, 'pedido:' + (ip ?? 'desconhecido'), 20, 3600))) {
-      throw new Error('Muitos pedidos em pouco tempo. Tente de novo em alguns minutos ou fale com a loja pelo WhatsApp.')
+      throw new ConvexError('Muitos pedidos em pouco tempo. Tente de novo em alguns minutos ou fale com a loja pelo WhatsApp.')
     }
   }
 
@@ -240,7 +240,7 @@ export async function criarPedidoInterno(ctx: MutationCtx, p: PedidoEntrada, ip:
   let cliente = await ctx.db.query('customers').withIndex('por_telefone', (q) => q.eq('telefone', tel)).first()
   if (!(cliente && p.usar_endereco_salvo)) {
     const nome = (c.nome ?? '').trim()
-    if (nome.length < 2) throw new Error('Informe o nome')
+    if (nome.length < 2) throw new ConvexError('Informe o nome')
     const dados = {
       nome: nome.slice(0, 120), cep: digitos(c.cep), logradouro: corta(c.logradouro, 200), bairro: corta(c.bairro, 120),
       cidade: corta(c.cidade, 120), uf: corta(c.uf, 2), numero: corta(c.numero, 30), complemento: corta(c.complemento, 200),
@@ -283,11 +283,11 @@ export async function criarPedidoInterno(ctx: MutationCtx, p: PedidoEntrada, ip:
   const nomes: string[] = []
   for (const it of itens) {
     const qtd = Math.floor(Number(it.qtd))
-    if (!(qtd >= 1)) throw new Error('Quantidade inválida')
+    if (!(qtd >= 1)) throw new ConvexError('Quantidade inválida')
     const pid = ctx.db.normalizeId('products', it.product_id)
     const pr = pid && (await ctx.db.get(pid))
-    if (!pr || !pr.ativo) throw new Error('Produto indisponível')
-    if (pr.estoque < qtd) throw new Error(`Estoque insuficiente: ${pr.nome} (disponível: ${pr.estoque})`)
+    if (!pr || !pr.ativo) throw new ConvexError('Produto indisponível')
+    if (pr.estoque < qtd) throw new ConvexError(`Estoque insuficiente: ${pr.nome} (disponível: ${pr.estoque})`)
     const preco = precoUnitario(pr, qtd)
     const custo = (await ctx.db.query('product_costs').withIndex('por_produto', (q) => q.eq('product_id', pr._id)).first())?.custo ?? null
     await moverEstoque(ctx, pr, -qtd, { motivo: 'reserva', custo_unitario: custo, order_id: orderId, user_id: eu?._id ?? null })
@@ -342,7 +342,7 @@ export const limite = internalMutation({
 export const criarPedidoEquipe = mutation({
   args: { pedido: vPedidoEntrada },
   handler: async (ctx, a) => {
-    if (!(await perfilLogado(ctx))) throw new Error('Sem permissão para esta ação')
+    if (!(await perfilLogado(ctx))) throw new ConvexError('Sem permissão para esta ação')
     return criarPedidoInterno(ctx, { ...a.pedido, canal: 'vendedor' }, null)
   },
 })

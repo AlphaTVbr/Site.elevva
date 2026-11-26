@@ -4,7 +4,7 @@
  * audit_wholesale_change, audit_cost_change, audit_settings_change, settings_log_horario, business_closures_log,
  * shipping_centers_check) são feitos aqui, junto com cada alteração.
  */
-import { v } from 'convex/values'
+import { ConvexError, v } from 'convex/values'
 import { mutation, query, type MutationCtx } from './_generated/server'
 import type { Doc, Id } from './_generated/dataModel'
 import { agora, exigirAdmin, exigirEquipe, registrar } from './lib/acesso'
@@ -26,7 +26,7 @@ const slugDe = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLower
 
 async function slugLivre(ctx: MutationCtx, tabela: 'products' | 'categories', slug: string, proprio?: string) {
   const outro = await ctx.db.query(tabela).withIndex('por_slug', (q) => q.eq('slug', slug)).first()
-  if (outro && outro._id !== proprio) throw new Error('Já existe um item com esse nome')
+  if (outro && outro._id !== proprio) throw new ConvexError('Já existe um item com esse nome')
 }
 
 export const salvarProduto = mutation({
@@ -46,7 +46,7 @@ export const salvarProduto = mutation({
     const pid = p.id ? ctx.db.normalizeId('products', p.id) : null
     if (pid) {
       const antes = await ctx.db.get(pid)
-      if (!antes) throw new Error('Produto não encontrado')
+      if (!antes) throw new ConvexError('Produto não encontrado')
       if (dados.slug) await slugLivre(ctx, 'products', dados.slug, pid)
       const { estoque, ...resto } = dados
       await ctx.db.patch(pid, { ...resto, updated_at: agora() })
@@ -67,7 +67,7 @@ export const salvarProduto = mutation({
       id = pid
     } else {
       const nome = String(dados.nome ?? '').trim()
-      if (!nome) throw new Error('Informe o nome do produto')
+      if (!nome) throw new ConvexError('Informe o nome do produto')
       const slug = dados.slug || slugDe(nome)
       await slugLivre(ctx, 'products', slug)
       const ultimo = await ctx.db.query('products').withIndex('por_ordem').order('desc').first()
@@ -139,9 +139,9 @@ export const adicionarFotoProduto = mutation({
   handler: async (ctx, a) => {
     await exigirAdmin(ctx)
     const pid = ctx.db.normalizeId('products', a.produtoId)
-    if (!pid || !(await ctx.db.get(pid))) throw new Error('Produto não encontrado')
+    if (!pid || !(await ctx.db.get(pid))) throw new ConvexError('Produto não encontrado')
     const url = await ctx.storage.getUrl(a.storageId)
-    if (!url) throw new Error('Imagem inválida')
+    if (!url) throw new ConvexError('Imagem inválida')
     const fotos = await ctx.db.query('product_images').withIndex('por_produto', (q) => q.eq('product_id', pid)).collect()
     await ctx.db.insert('product_images', { product_id: pid, url, storage_id: a.storageId, storage_path: null, ordem: fotos.length })
   },
@@ -165,7 +165,7 @@ export const urlImagemSite = mutation({
   handler: async (ctx, a) => {
     await exigirAdmin(ctx)
     const url = await ctx.storage.getUrl(a.storageId)
-    if (!url) throw new Error('Imagem inválida')
+    if (!url) throw new ConvexError('Imagem inválida')
     return url
   },
 })
@@ -193,7 +193,7 @@ export const excluirCategoria = mutation({
     const cid = ctx.db.normalizeId('categories', a.id)
     if (!cid) return
     const emUso = (await ctx.db.query('products').collect()).some((p) => p.category_id === cid)
-    if (emUso) throw new Error('Não é possível excluir: este item está em uso')
+    if (emUso) throw new ConvexError('Não é possível excluir: este item está em uso')
     await ctx.db.delete(cid)
   },
 })
@@ -240,7 +240,7 @@ export const salvarFechamento = mutation({
   args: { dia: v.string(), descricao: v.string() },
   handler: async (ctx, a) => {
     const eu = await exigirAdmin(ctx)
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(a.dia)) throw new Error('Data inválida')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(a.dia)) throw new ConvexError('Data inválida')
     const f = await ctx.db.query('business_closures').withIndex('por_dia', (q) => q.eq('dia', a.dia)).first()
     if (f) await ctx.db.patch(f._id, { descricao: a.descricao })
     else await ctx.db.insert('business_closures', { dia: a.dia, descricao: a.descricao, created_at: agora() })
@@ -272,7 +272,7 @@ export const centros = query({
 async function exigirAdmPerfil(ctx: MutationCtx, id: Id<'profiles'> | null, papel: string) {
   if (!id) return null
   const p = await ctx.db.get(id)
-  if (!p || p.role !== 'admin') throw new Error(`A ${papel} do centro precisa ser uma ADM`)
+  if (!p || p.role !== 'admin') throw new ConvexError(`A ${papel} do centro precisa ser uma ADM`)
   return p
 }
 
@@ -293,7 +293,7 @@ export const salvarCentro = mutation({
     const subs = 'substituta_id' in dados ? dados.substituta_id : antes?.substituta_id ?? null
     const pr = await exigirAdmPerfil(ctx, resp, 'responsável')
     const ps = await exigirAdmPerfil(ctx, subs, 'substituta')
-    if (subs && subs === resp) throw new Error('A substituta precisa ser outra pessoa')
+    if (subs && subs === resp) throw new ConvexError('A substituta precisa ser outra pessoa')
     let id: Id<'shipping_centers'>
     if (antes) {
       await ctx.db.patch(antes._id, { ...dados, updated_at: agora() })
@@ -304,7 +304,7 @@ export const salvarCentro = mutation({
           { responsavel: await nome(antes.responsavel_id), substituta: await nome(antes.substituta_id) }, { responsavel: pr?.nome ?? null, substituta: ps?.nome ?? null })
       }
     } else {
-      if (!String(dados.nome ?? '').trim()) throw new Error('Informe o nome do centro')
+      if (!String(dados.nome ?? '').trim()) throw new ConvexError('Informe o nome do centro')
       id = await ctx.db.insert('shipping_centers', {
         nome: '', cep: '', logradouro: null, numero: null, complemento: null, bairro: null, cidade: null, uf: null, lat: null, lng: null,
         geocodificado_em: null, geocode_fonte: null, ativo: true, ordem: 0, responsavel_id: null, substituta_id: null, raio_motoboy_km: 40,

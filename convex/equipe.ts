@@ -2,7 +2,7 @@
  * Equipe: perfil logado, lista, vendedores públicos, criar/editar/desativar/remover contas, senha, ausência, foto.
  * Regras herdadas da v1 (Edge Function admin-users + set_absent/set_vende/set_avatar/public_sellers).
  */
-import { v } from 'convex/values'
+import { ConvexError, v } from 'convex/values'
 import { internalMutation, mutation, query, type MutationCtx } from './_generated/server'
 import { components } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
@@ -63,11 +63,11 @@ function erroSenha(e: { error: string; minimumLength?: number }) {
 }
 
 async function definirSenha(ctx: MutationCtx, userId: Id<'users'>, senha: string) {
-  if (!senha || senha.length < MIN_SENHA) throw new Error(`A senha precisa ter pelo menos ${MIN_SENHA} caracteres`)
+  if (!senha || senha.length < MIN_SENHA) throw new ConvexError(`A senha precisa ter pelo menos ${MIN_SENHA} caracteres`)
   const r = await ctx.runMutation(components.authPassword.public._internal_dangerous_setPassword, {
     userId, password: senha, minimumLength: MIN_SENHA,
   })
-  if ('userError' in r) throw new Error(erroSenha(r.userError))
+  if ('userError' in r) throw new ConvexError(erroSenha(r.userError))
 }
 
 /** Encerra todas as sessões abertas da pessoa (desativar/remover/trocar senha). */
@@ -82,14 +82,14 @@ export async function criarConta(
   ctx: MutationCtx, d: { email: string; senha: string; nome: string; whatsapp: string | null; role: 'admin' | 'vendedor'; legado_id?: string },
 ) {
   const email = d.email.trim().toLowerCase()
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('E-mail inválido')
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ConvexError('E-mail inválido')
   const existe = await ctx.db.query('profiles').withIndex('por_email', (q) => q.eq('email', email)).first()
-  if (existe) throw new Error('Este e-mail já está cadastrado')
+  if (existe) throw new ConvexError('Este e-mail já está cadastrado')
 
   const userId = await ctx.db.insert('users', { criado_em: agora() })
   await ctx.runMutation(components.auth.public.markUserIdCreated, { userId })
   const u = await ctx.runMutation(components.authUsername.public.setUsername, { userId, username: email })
-  if (!u.success) throw new Error(u.userError.error === 'USERNAME_TAKEN' ? 'Este e-mail já está cadastrado' : 'E-mail inválido')
+  if (!u.success) throw new ConvexError(u.userError.error === 'USERNAME_TAKEN' ? 'Este e-mail já está cadastrado' : 'E-mail inválido')
   await definirSenha(ctx, userId, d.senha)
 
   return await ctx.db.insert('profiles', {
@@ -104,7 +104,7 @@ export const criarPrimeiroAdm = internalMutation({
   args: { email: v.string(), senha: v.string(), nome: v.string() },
   handler: async (ctx, a) => {
     const adms = (await ctx.db.query('profiles').collect()).filter((p) => p.role === 'admin' && !p.removido_em)
-    if (adms.length) throw new Error('Já existe ADM. Crie as próximas contas pelo painel.')
+    if (adms.length) throw new ConvexError('Já existe ADM. Crie as próximas contas pelo painel.')
     return await criarConta(ctx, { email: a.email, senha: a.senha, nome: a.nome, whatsapp: null, role: 'admin' })
   },
 })
@@ -116,7 +116,7 @@ export const criar = mutation({
     const role = a.role ?? 'vendedor'
     if (role === 'vendedor') {
       const vendedores = (await ctx.db.query('profiles').collect()).filter((p) => p.role === 'vendedor' && !p.removido_em)
-      if (vendedores.length >= LIMITE_VENDEDORES) throw new Error(`Limite de ${LIMITE_VENDEDORES} vendedores atingido`)
+      if (vendedores.length >= LIMITE_VENDEDORES) throw new ConvexError(`Limite de ${LIMITE_VENDEDORES} vendedores atingido`)
     }
     const id = await criarConta(ctx, { email: a.email, senha: a.password, nome: a.nome, whatsapp: a.whatsapp, role })
     await registrar(ctx, adm, 'adicionar_vendedor', 'vendedor', id, null, { nome: a.nome, email: a.email, role })
@@ -127,7 +127,7 @@ export const criar = mutation({
 async function alvo(ctx: MutationCtx, id: string) {
   const pid = ctx.db.normalizeId('profiles', id)
   const p = pid && (await ctx.db.get(pid))
-  if (!p) throw new Error('Usuário não encontrado')
+  if (!p) throw new ConvexError('Usuário não encontrado')
   return p
 }
 
@@ -145,7 +145,7 @@ export const definirAtivo = mutation({
   handler: async (ctx, a) => {
     const adm = await exigirAdmin(ctx)
     const p = await alvo(ctx, a.id)
-    if (p._id === adm._id && !a.ativo) throw new Error('Você não pode desativar a si mesmo')
+    if (p._id === adm._id && !a.ativo) throw new ConvexError('Você não pode desativar a si mesmo')
     await ctx.db.patch(p._id, { ativo: a.ativo })
     if (!a.ativo) await derrubarSessoes(ctx, p.user_id)
     await registrar(ctx, adm, a.ativo ? 'reativar_vendedor' : 'desativar_vendedor', 'vendedor', p._id, null, { ativo: a.ativo })
@@ -158,7 +158,7 @@ export const remover = mutation({
   handler: async (ctx, a) => {
     const adm = await exigirAdmin(ctx)
     const p = await alvo(ctx, a.id)
-    if (p._id === adm._id) throw new Error('Você não pode remover a si mesmo')
+    if (p._id === adm._id) throw new ConvexError('Você não pode remover a si mesmo')
     await ctx.db.patch(p._id, { ativo: false, removido_em: agora() })
     await derrubarSessoes(ctx, p.user_id)
     for (const s of await ctx.db.query('push_subscriptions').withIndex('por_usuario', (q) => q.eq('user_id', p._id)).collect()) {
@@ -173,7 +173,7 @@ export const redefinirSenha = mutation({
   handler: async (ctx, a) => {
     const adm = await exigirAdmin(ctx)
     const p = await alvo(ctx, a.id)
-    if (!p.user_id) throw new Error('Esta pessoa não tem login')
+    if (!p.user_id) throw new ConvexError('Esta pessoa não tem login')
     await definirSenha(ctx, p.user_id, a.password)
     if (p._id !== adm._id) await derrubarSessoes(ctx, p.user_id)
     await registrar(ctx, adm, 'redefinir_senha', 'vendedor', p._id, null, null)
@@ -197,7 +197,7 @@ export const definirAusente = mutation({
   handler: async (ctx, a) => {
     const eu = await exigirEquipe(ctx)
     const p = await alvo(ctx, a.id)
-    if (eu.role !== 'admin' && p._id !== eu._id) throw new Error('Sem permissão para esta ação')
+    if (eu.role !== 'admin' && p._id !== eu._id) throw new ConvexError('Sem permissão para esta ação')
     await ctx.db.patch(p._id, { ausente: a.ausente, ausente_desde: a.ausente ? agora() : null })
     await registrar(ctx, eu, a.ausente ? 'marcar_ausencia' : 'desmarcar_ausencia', 'usuario', p.nome, { ausente: p.ausente }, { ausente: a.ausente })
   },
@@ -221,7 +221,7 @@ export const definirFoto = mutation({
     let url: string | null = null
     if (a.storageId) {
       url = await ctx.storage.getUrl(a.storageId)
-      if (!url) throw new Error('Foto inválida')
+      if (!url) throw new ConvexError('Foto inválida')
     }
     if (eu.avatar_storage) await ctx.storage.delete(eu.avatar_storage)
     await ctx.db.patch(eu._id, { avatar_url: url, avatar_storage: a.storageId ?? undefined })

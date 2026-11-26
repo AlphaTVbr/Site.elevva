@@ -4,7 +4,7 @@
  * então "conferir se está livre e gravar" acontece de forma atômica (dois clientes não pegam o mesmo número).
  * Reserva não paga vence em 5 minutos e vai para "expiradas" (o ADM pode reativar em até 24 h).
  */
-import { v } from 'convex/values'
+import { ConvexError, v } from 'convex/values'
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server'
 import type { Doc } from './_generated/dataModel'
 import { agora, exigirAdmin } from './lib/acesso'
@@ -244,7 +244,7 @@ export const premiosSalvar = mutation({
     await exigirAdmin(ctx)
     const limpos = a.premios.map((p) => p.trim())
     if (limpos.length < 1 || limpos.length > 5 || limpos.some((p) => p.length < 2 || p.length > 120)) {
-      throw new Error('Prêmios inválidos: use de 1 a 5 prêmios, cada um com 2 a 120 caracteres.')
+      throw new ConvexError('Prêmios inválidos: use de 1 a 5 prêmios, cada um com 2 a 120 caracteres.')
     }
     await salvarCfg(ctx, { premios: limpos })
   },
