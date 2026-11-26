@@ -61,16 +61,18 @@ const lista = (produtos) => produtos.length
   ? `<ul>${produtos.map((p) => `<li><a href="/p/${so(p.slug)}/">${esc(p.nome)}</a> — ${esc(brl(p.preco_venda))}</li>`).join('')}</ul>` : ''
 
 const base = convexUrl()
-if (!base) { console.warn('prerender: VITE_CONVEX_URL não encontrado; mantendo as páginas genéricas.'); process.exit(0) }
+// PRERENDER_OBRIGATORIO=1 (deploy automático): se faltar dado, o build FALHA em vez de publicar páginas genéricas por cima das boas
+const falhou = (msg) => { console.warn('prerender: ' + msg + (process.env.PRERENDER_OBRIGATORIO ? '' : '; mantendo as páginas genéricas.')); process.exit(process.env.PRERENDER_OBRIGATORIO ? 1 : 0) }
+if (!base) falhou('VITE_CONVEX_URL não encontrado')
 
 let produtos, categorias
 try {
   produtos = (await consulta(base, 'loja:produtos')).filter((p) => p.ativo && p.slug)
   categorias = (await consulta(base, 'loja:categorias')).filter((c) => c.ativo && c.slug)
 } catch (e) {
-  console.warn('prerender: não foi possível ler os dados do Convex (' + e.message + '); mantendo as páginas genéricas.')
-  process.exit(0)
+  falhou('não foi possível ler os dados do Convex (' + e.message + ')')
 }
+if (process.env.PRERENDER_OBRIGATORIO && !produtos.length) falhou('o Convex devolveu 0 produtos')
 
 // o modelo das páginas é a home ORIGINAL do build (lida antes de a home ser sobrescrita)
 const modelo = readFileSync(join(DIST, 'index.html'), 'utf8')
