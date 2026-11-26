@@ -267,6 +267,10 @@ export async function criarPedidoInterno(ctx: MutationCtx, p: PedidoEntrada, ip:
     if (!(await dentroDoLimite(ctx, 'pedido:' + (ip ?? 'desconhecido'), 20, 3600))) {
       throw new ConvexError('Muitos pedidos em pouco tempo. Tente de novo em alguns minutos ou fale com a loja pelo WhatsApp.')
     }
+    // freio global: cada pedido reserva estoque; se alguém espalhar pedidos falsos por muitos IPs, o total por hora tem teto
+    if (!(await dentroDoLimite(ctx, 'pedido:global', 40, 3600))) {
+      throw new ConvexError('Estamos com muitos pedidos neste momento. Fale com a loja pelo WhatsApp para finalizar o seu.')
+    }
   }
 
   // cliente: reaproveita o endereço salvo ou grava/atualiza o informado

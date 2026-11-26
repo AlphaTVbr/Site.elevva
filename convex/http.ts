@@ -11,14 +11,16 @@ import { internal } from './_generated/api'
 
 const http = httpRouter()
 
-const CORS = {
+// CORS só no desenvolvimento local (chamada direta do navegador). Em produção (PROXY_SECRET definido) o site fala com o
+// Convex pelo Worker no mesmo domínio, então nenhum site de terceiros precisa (nem pode) chamar estas rotas pelo navegador.
+const cors = (): Record<string, string> => process.env.PROXY_SECRET ? {} : {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'authorization, content-type',
   'Access-Control-Max-Age': '86400',
 }
 const json = (dados: unknown, status = 200) =>
-  new Response(JSON.stringify(dados), { status, headers: { ...CORS, 'Content-Type': 'application/json' } })
+  new Response(JSON.stringify(dados), { status, headers: { ...cors(), 'Content-Type': 'application/json' } })
 
 /** Comparação em tempo constante (o segredo não vaza pelo tempo de resposta). */
 function iguais(a: string, b: string) {
@@ -52,7 +54,7 @@ export function mensagem(e: unknown) {
 }
 
 function rota(path: string, fn: (req: Request, corpo: any, ctx: Parameters<Parameters<typeof httpAction>[0]>[0], ip: string) => Promise<Response>) {
-  http.route({ path, method: 'OPTIONS', handler: httpAction(async () => new Response(null, { status: 204, headers: CORS })) })
+  http.route({ path, method: 'OPTIONS', handler: httpAction(async () => new Response(null, { status: 204, headers: cors() })) })
   http.route({
     path, method: 'POST',
     handler: httpAction(async (ctx, req) => {

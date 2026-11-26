@@ -10,9 +10,19 @@ import type { Doc, Id } from './_generated/dataModel'
 import { agora, exigirAdmin, exigirEquipe, registrar } from './lib/acesso'
 import { config, moverEstoque } from './lib/base'
 import { saida } from './lib/doc'
+import { exigirImagem } from './lib/imagens'
 import { digitos } from './lib/regras'
 
 type Perfil = Doc<'profiles'>
+/** Serviços de push dos navegadores (Chrome/Edge/Android, Firefox, Safari/iOS, Windows). */
+const HOSTS_PUSH = [/^fcm\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)notify\.windows\.com$/, /(^|\.)push\.services\.mozilla\.com$/]
+export function enderecoPushValido(endpoint: string) {
+  if (endpoint.length > 1000) return false
+  try {
+    const u = new URL(endpoint)
+    return u.protocol === 'https:' && !u.username && !u.password && HOSTS_PUSH.some((re) => re.test(u.hostname))
+  } catch { return false }
+}
 const igual = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 const escolher = <T extends Record<string, unknown>>(obj: T, campos: readonly string[]) =>
   Object.fromEntries(Object.entries(obj).filter(([k, val]) => campos.includes(k) && val !== undefined)) as Partial<T>
@@ -148,6 +158,7 @@ export const adicionarFotoProduto = mutation({
     await exigirAdmin(ctx)
     const pid = ctx.db.normalizeId('products', a.produtoId)
     if (!pid || !(await ctx.db.get(pid))) throw new ConvexError('Produto não encontrado')
+    await exigirImagem(ctx, a.storageId)
     const url = await ctx.storage.getUrl(a.storageId)
     if (!url) throw new ConvexError('Imagem inválida')
     const fotos = await ctx.db.query('product_images').withIndex('por_produto', (q) => q.eq('product_id', pid)).collect()
@@ -172,6 +183,7 @@ export const urlImagemSite = mutation({
   args: { storageId: v.id('_storage') },
   handler: async (ctx, a) => {
     await exigirAdmin(ctx)
+    await exigirImagem(ctx, a.storageId)
     const url = await ctx.storage.getUrl(a.storageId)
     if (!url) throw new ConvexError('Imagem inválida')
     return url
@@ -375,6 +387,12 @@ export const salvarInscricaoPush = mutation({
   args: { endpoint: v.string(), p256dh: v.string(), auth: v.string(), userAgent: v.optional(v.string()) },
   handler: async (ctx, a) => {
     const eu: Perfil = await exigirEquipe(ctx)
+    // o servidor envia o aviso para este endereço: só aceita os serviços de push dos navegadores (evita SSRF cego) e limita tamanhos
+    if (!enderecoPushValido(a.endpoint) || a.p256dh.length > 200 || a.auth.length > 100 || (a.userAgent?.length ?? 0) > 500) {
+      throw new ConvexError('Inscrição de notificações inválida')
+    }
+    const minhas = await ctx.db.query('push_subscriptions').withIndex('por_usuario', (q) => q.eq('user_id', eu._id)).collect()
+    if (minhas.length >= 20 && !minhas.some((s) => s.endpoint === a.endpoint)) throw new ConvexError('Muitos aparelhos com notificação neste usuário')
     const existente = await ctx.db.query('push_subscriptions').withIndex('por_endpoint', (q) => q.eq('endpoint', a.endpoint)).first()
     const dados = { user_id: eu._id, endpoint: a.endpoint, p256dh: a.p256dh, auth: a.auth, user_agent: a.userAgent ?? null }
     if (existente) await ctx.db.patch(existente._id, dados)

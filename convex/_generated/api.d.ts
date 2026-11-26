@@ -22,6 +22,7 @@ import type * as http from "../http.js";
 import type * as lib_acesso from "../lib/acesso.js";
 import type * as lib_base from "../lib/base.js";
 import type * as lib_doc from "../lib/doc.js";
+import type * as lib_imagens from "../lib/imagens.js";
 import type * as lib_regras from "../lib/regras.js";
 import type * as lib_vendas from "../lib/vendas.js";
 import type * as loja from "../loja.js";
@@ -53,6 +54,7 @@ declare const fullApi: ApiFromModules<{
   "lib/acesso": typeof lib_acesso;
   "lib/base": typeof lib_base;
   "lib/doc": typeof lib_doc;
+  "lib/imagens": typeof lib_imagens;
   "lib/regras": typeof lib_regras;
   "lib/vendas": typeof lib_vendas;
   loja: typeof loja;
