@@ -364,7 +364,8 @@ export async function criarPedidoInterno(ctx: MutationCtx, p: PedidoEntrada, ip:
   return {
     id: orderId as string, codigo, total, subtotal: sub, seller_id: o.seller_id ?? null, forma_pagamento: forma, parcelas,
     reservado_ate: o.reservado_ate!, entrega: fr.entrega, frete_pendente: fr.pendente, frete_valor: fr.valor, frete_prazo_dias: fr.prazo,
-    status, cliente: { nome: cliente.nome },
+    // visitante só recebe o primeiro nome (o telefone pode ser de outra pessoa: nunca devolver o nome completo do cadastro)
+    status, cliente: { nome: eu ? cliente.nome : primeiroNome(cliente.nome) },
   }
 }
 
