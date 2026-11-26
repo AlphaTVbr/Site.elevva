@@ -14,7 +14,7 @@ import { avisar, config, devolverEstoque, expediente } from './lib/base'
 import { saida } from './lib/doc'
 import { brl, diaSP, minutosUteisEntre, primeiroNome, ROTULO_STATUS, somarMinutosUteis } from './lib/regras'
 import { limitesISO, verificarMetas } from './lib/vendas'
-import { criarPedidoInterno, vPedidoEntrada } from './loja'
+import { criarPedidoInterno, momento, vAgora, vPedidoEntrada } from './loja'
 import { vPay, vStatus } from './schema'
 
 type Perfil = Doc<'profiles'>
@@ -391,10 +391,11 @@ export const listarLinks = query({
 // ───────────── dashboard ─────────────
 
 export const dashboard = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { agora: vAgora },
+  handler: async (ctx, a) => {
     await exigirAdmin(ctx)
-    const hoje = diaSP(Date.now())
+    const msAgora = momento(a.agora)
+    const hoje = diaSP(msAgora)
     const [ini, fim] = limitesISO(hoje, hoje)
     const criadosHoje = await ctx.db.query('orders').withIndex('por_criacao', (q) => q.gte('created_at', ini).lt('created_at', fim)).collect()
     const validos = criadosHoje.filter((o) => o.status !== 'cancelado' && o.status !== 'reserva_expirada')
@@ -404,7 +405,7 @@ export const dashboard = query({
     for (const o of todos) por_status[o.status] = (por_status[o.status] ?? 0) + 1
     const produtos = await ctx.db.query('products').collect()
     const semMedidas = produtos.filter((p) => p.ativo && !(Number(p.peso_g) > 0 && Number(p.altura_cm) > 0 && Number(p.largura_cm) > 0 && Number(p.comprimento_cm) > 0))
-    const ontem = new Date(Date.now() - 24 * 3600_000).toISOString()
+    const ontem = new Date(msAgora - 24 * 3600_000).toISOString()
     const erros = await ctx.db.query('shipping_errors').withIndex('por_criacao', (q) => q.gt('created_at', ontem)).collect()
     const acoes = await ctx.db.query('arremate_vendas').withIndex('por_data', (q) => q.eq('data', hoje)).collect()
     const soma = (xs: number[]) => Math.round(xs.reduce((s, x) => s + x, 0) * 100) / 100

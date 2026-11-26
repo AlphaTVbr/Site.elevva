@@ -9,6 +9,7 @@ import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } fr
 import type { Doc } from './_generated/dataModel'
 import { agora, exigirAdmin } from './lib/acesso'
 import { brPhone } from './lib/regras'
+import { momento, vAgora } from './loja'
 
 const PRAZO_MS = 5 * 60_000
 const MAX_POR_TELEFONE = 10
@@ -54,9 +55,9 @@ export const expirar = internalMutation({ args: {}, handler: (ctx) => expirarVen
 export const total = query({ args: {}, handler: (ctx) => totalAtual(ctx) })
 
 export const ocupados = query({
-  args: {},
-  handler: async (ctx) => {
-    const ms = Date.now()
+  args: { agora: vAgora },
+  handler: async (ctx, a) => {
+    const ms = momento(a.agora)
     return (await ctx.db.query('rifinha_numeros').collect()).filter((r) => vivo(r, ms)).map((r) => r.numero).sort((a, b) => a - b)
   },
 })
@@ -108,9 +109,9 @@ export const reservar = mutation({
 
 /** Situação dos PRÓPRIOS números (pelo telefone): nunca mostra dados de outra pessoa. */
 export const status = query({
-  args: { telefone: v.string(), numeros: v.array(v.number()) },
+  args: { telefone: v.string(), numeros: v.array(v.number()), agora: vAgora },
   handler: async (ctx, a) => {
-    const tel = brPhone(a.telefone), ms = Date.now(), total = await totalAtual(ctx)
+    const tel = brPhone(a.telefone), ms = momento(a.agora), total = await totalAtual(ctx)
     const nums = [...new Set(a.numeros)].filter((n) => n >= 1 && n <= total).sort((x, y) => x - y).slice(0, MAX_POR_TELEFONE)
     const out = []
     for (const numero of nums) {

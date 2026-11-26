@@ -10,6 +10,7 @@ import { agora, exigirAdmin, exigirEquipe } from './lib/acesso'
 import { saida } from './lib/doc'
 import { diaSP, estaPago, somarDias } from './lib/regras'
 import { fimMeta, limitesISO, linhasVenda, realizadoMeta } from './lib/vendas'
+import { momento, vAgora } from './loja'
 
 const r2 = (n: number) => Math.round(n * 100) / 100
 const soma = <T>(xs: T[], f: (x: T) => number) => r2(xs.reduce((s, x) => s + f(x), 0))
@@ -115,10 +116,10 @@ export const caixa = query({
 // ───────────── metas ─────────────
 
 export const progressoMetas = query({
-  args: { soAtuais: v.optional(v.boolean()) },
+  args: { soAtuais: v.optional(v.boolean()), agora: vAgora },
   handler: async (ctx, a) => {
     const eu = await exigirEquipe(ctx)
-    const hoje = diaSP(Date.now())
+    const hoje = diaSP(momento(a.agora))
     const metas = (await ctx.db.query('sales_goals').collect()).filter((g) => g.ativo
       && (eu.role === 'admin' || !g.seller_id || g.seller_id === eu._id)
       && (a.soAtuais === false || (hoje >= g.inicio && hoje <= fimMeta(g))))

@@ -7,7 +7,9 @@ type Ctx = QueryCtx | MutationCtx
 
 /** Perfil da equipe logado e ativo, ou null (visitante, sessão vencida, conta desativada/removida). */
 export async function perfilLogado(ctx: Ctx): Promise<Doc<'profiles'> | null> {
-  const userId = await getAuthUserId(ctx)
+  // sessão vencida ou inválida (ex.: token antigo mandado numa rota HTTP do site) = visitante, nunca erro
+  let userId: Id<'users'> | null = null
+  try { userId = await getAuthUserId(ctx) } catch { return null }
   if (!userId) return null
   const p = await ctx.db.query('profiles').withIndex('por_user', (q) => q.eq('user_id', userId)).unique()
   return p && p.ativo && !p.removido_em ? p : null

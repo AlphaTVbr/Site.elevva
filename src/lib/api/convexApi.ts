@@ -70,10 +70,21 @@ export function createConvexApi(url: string, siteUrl: string): Api {
   const m = async <T>(ref: any, args: any = {}): Promise<T> => { await pronto; return tenta(cx.mutation(ref, args)) as Promise<T> }
   const a = async <T>(ref: any, args: any = {}): Promise<T> => { await pronto; return tenta(cx.action(ref, args)) as Promise<T> }
 
+  /** Token de acesso válido por pelo menos mais 30 s (renova se estiver vencendo); null = visitante. */
+  async function tokenValido(): Promise<string | null> {
+    let token = auth.getAccessToken()
+    if (!token) return null
+    try {
+      const exp = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp as number
+      if (exp * 1000 < Date.now() + 30_000) token = await auth.fetchAccessToken({ forceRefreshToken: true })
+    } catch { /* token ilegível: o servidor trata como visitante */ }
+    return token
+  }
+
   /** Rota HTTP do site (manda o token se a pessoa da equipe estiver logada). */
   async function http<T>(path: string, body: unknown): Promise<{ status: number; data: T }> {
     await pronto
-    const token = auth.getAccessToken()
+    const token = await tokenValido()
     const r = await fetch(siteUrl.replace(/\/$/, '') + path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -89,6 +100,9 @@ export function createConvexApi(url: string, siteUrl: string): Api {
     return (await r.json()).storageId as string
   }
 
+  /** Hora atual arredondada ao minuto: o servidor usa nas consultas que dependem do relógio (cache de no máximo 1 min). */
+  const minuto = () => Math.floor(Date.now() / 60_000) * 60_000
+
   const pendente = (nome: string) => () => Promise.reject(new Error(`"${nome}" ainda não foi migrado para o Convex`))
 
   const impl: Partial<Api> = {
@@ -101,10 +115,10 @@ export function createConvexApi(url: string, siteUrl: string): Api {
       const rows = await q<Product[]>(fn.loja.produtos, { incluirInativos: !!includeInactive })
       return rows.map((p) => ({ ...p, images: [...(p.images ?? [])].sort((x, y) => x.ordem - y.ordem) }))
     },
-    async listReservations() { return q(fn.loja.reservas) },
+    async listReservations() { return q(fn.loja.reservas, { agora: minuto() }) },
     async listPublicSellers() { return q(fn.equipe.vendedoresPublicos) },
-    async businessStatus() { return q(fn.loja.horario) },
-    async getOrderLink(token) { return q(fn.loja.linkPedido, { token }) },
+    async businessStatus() { return q(fn.loja.horario, { agora: minuto() }) },
+    async getOrderLink(token) { return q(fn.loja.linkPedido, { token, agora: minuto() }) },
     async lookupCustomer(telefone) {
       const r = await http<any>('/loja/cliente', { telefone })
       return r.status === 200 ? r.data : { found: false }
@@ -199,7 +213,7 @@ export function createConvexApi(url: string, siteUrl: string): Api {
     async applyDiscount(id, pct) { await m(fn.pedidos.aplicarDesconto, { id, pct }) },
     async createOrderLink(itens, forma, parcelas) { return m(fn.pedidos.criarLink, { itens: itens ?? null, forma, parcelas }) },
     async listOrderLinks() { return q(fn.pedidos.listarLinks) },
-    async dashboard() { return q(fn.pedidos.dashboard) },
+    async dashboard() { return q(fn.pedidos.dashboard, { agora: minuto() }) },
     async dashboardService(from, to) { return q(fn.pedidos.dashboardAtendimento, { de: from, ate: to }) },
 
     // ───── catálogo (ADM) ─────
@@ -250,14 +264,14 @@ export function createConvexApi(url: string, siteUrl: string): Api {
   const rifinha: RifinhaApi = {
     async total() { try { return await q<number>(fn.rifinha.total) } catch { return TOTAL_PADRAO } },
     async totalSalvar(total) { return soAdm(m(fn.rifinha.totalSalvar, { total })) },
-    async ocupados() { return q(fn.rifinha.ocupados) },
+    async ocupados() { return q(fn.rifinha.ocupados, { agora: minuto() }) },
     async reservar(numeros, nome, telefone) {
       const r = await m<any>(fn.rifinha.reservar, { numeros, nome, telefone })
       if (r.ok) return { ok: true, numeros: r.numeros, pix: r.pix ?? null, segundos: r.segundos ?? undefined }
       const ERROS = ['nome_invalido', 'telefone_invalido', 'numero_invalido', 'numero_ocupado', 'limite_por_telefone']
       return { ok: false, erro: ERROS.includes(r.erro) ? r.erro : 'desconhecido', ocupados: r.ocupados ?? [], restantes: r.restantes }
     },
-    async status(telefone, numeros) { try { return await q(fn.rifinha.status, { telefone, numeros }) } catch { return null } },
+    async status(telefone, numeros) { try { return await q(fn.rifinha.status, { telefone, numeros, agora: Date.now() }) } catch { return null } },
     async listar() { return soAdm(m(fn.rifinha.listar)) },
     async expiradas() { return soAdm(m(fn.rifinha.expiradas)) },
     async reativar(id, pago = true) { return soAdm(m(fn.rifinha.reativar, { id: String(id), pago })) },
@@ -338,7 +352,7 @@ export function createConvexApi(url: string, siteUrl: string): Api {
     async reportProducts(from, to, sellerId) { return q(fn.relatorios.produtos, { de: from, ate: to, vendedor: sellerId ?? null }) },
     async reportSellers(from, to) { return q(fn.relatorios.vendedores, { de: from, ate: to }) },
     async reportCash(day) { return q(fn.relatorios.caixa, { dia: day }) },
-    async goalsProgress(onlyCurrent = true) { return q(fn.relatorios.progressoMetas, { soAtuais: onlyCurrent }) },
+    async goalsProgress(onlyCurrent = true) { return q(fn.relatorios.progressoMetas, { soAtuais: onlyCurrent, agora: minuto() }) },
     async saveGoal(g) {
       await m(fn.relatorios.salvarMeta, { ...(g.id ? { id: g.id } : {}), seller_id: g.seller_id, periodo: g.periodo, metrica: g.metrica,
         inicio: g.inicio, valor_meta: g.valor_meta, ativo: g.ativo })

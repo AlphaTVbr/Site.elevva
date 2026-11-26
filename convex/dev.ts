@@ -5,6 +5,16 @@
 import { v } from 'convex/values'
 import { internalMutation } from './_generated/server'
 
+/** Teste: zera os contadores de limite anti-abuso (as baterias usam o mesmo IP e estouram os limites). */
+export const limparLimites = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const todos = await ctx.db.query('rate_limits').collect()
+    for (const r of todos) await ctx.db.delete(r._id)
+    return todos.length
+  },
+})
+
 /** Teste: faz um pedido parecer antigo (criado há `minutos`) e com a reserva vencendo em `venceEmMin` (negativo = já venceu). */
 export const envelhecerPedido = internalMutation({
   args: { codigo: v.string(), minutos: v.number(), venceEmMin: v.number() },

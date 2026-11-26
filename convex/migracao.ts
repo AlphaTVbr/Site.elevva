@@ -380,6 +380,21 @@ const EXTRAS = [
   'site/1794628370366.jpeg',
 ].map((p) => SB + p)
 
+/** URLs que falharam de vez (404/410: o arquivo não existe mais) — não são tentadas de novo. */
+export const falhasDefinitivas = internalQuery({
+  args: {},
+  handler: async (ctx) => (((await ctx.db.query('migracao_bruto').withIndex('por_tabela', (q) => q.eq('tabela', 'fotos_falhas')).first())?.linhas ?? []) as string[]),
+})
+export const registrarFalhaDefinitiva = internalMutation({
+  args: { url: v.string() },
+  handler: async (ctx, a) => {
+    const d = await ctx.db.query('migracao_bruto').withIndex('por_tabela', (q) => q.eq('tabela', 'fotos_falhas')).first()
+    const linhas = [...new Set([...((d?.linhas ?? []) as string[]), a.url])]
+    if (d) await ctx.db.patch(d._id, { linhas, recebido_em: new Date().toISOString() })
+    else await ctx.db.insert('migracao_bruto', { tabela: 'fotos_falhas', linhas, recebido_em: new Date().toISOString() })
+  },
+})
+
 export const extrasCopiados = internalQuery({
   args: {},
   handler: async (ctx) => {
@@ -406,14 +421,17 @@ export const gravarExtra = internalMutation({
 export const copiarFotos = internalAction({
   args: {},
   handler: async (ctx): Promise<{ copiadas: number; faltam: number; falhas: string[] }> => {
-    const pend: { id: string; url: string; tipo: 'produto' | 'perfil' }[] = await ctx.runQuery(internal.migracao.fotosPendentes, {})
+    const desistir: string[] = await ctx.runQuery(internal.migracao.falhasDefinitivas, {})
+    const pend: { id: string; url: string; tipo: 'produto' | 'perfil' }[] = (await ctx.runQuery(internal.migracao.fotosPendentes, {}) as { id: string; url: string; tipo: 'produto' | 'perfil' }[])
+      .filter((f) => !desistir.includes(f.url))
     const feitos: { url: string }[] = await ctx.runQuery(internal.migracao.extrasCopiados, {})
-    const extras = EXTRAS.filter((u) => !feitos.some((x) => x.url === u))
+    const extras = EXTRAS.filter((u) => !feitos.some((x) => x.url === u) && !desistir.includes(u))
     if (!pend.length && !extras.length) return { copiadas: 0, faltam: 0, falhas: [] }
     let copiadas = 0
     const falhas: string[] = []
     const baixar = async (url: string) => {
       const r = await fetch(url)
+      if (r.status === 404 || r.status === 410) await ctx.runMutation(internal.migracao.registrarFalhaDefinitiva, { url })
       if (!r.ok) throw new ConvexError(String(r.status))
       return await ctx.storage.store(await r.blob())
     }

@@ -1,14 +1,19 @@
 /** Fila de avisos push: reserva atômica do lote (nada sai duplicado), erros e limpeza de inscrições mortas. */
 import { v } from 'convex/values'
 import { internalMutation } from './_generated/server'
+import type { Doc } from './_generated/dataModel'
 
 /** Marca até 50 avisos pendentes como enviados (reserva) e devolve o necessário para enviar. */
 export const reservarLote = internalMutation({
   args: {},
   handler: async (ctx) => {
     const agora = new Date().toISOString()
-    const pendentes = (await ctx.db.query('notifications_outbox').withIndex('por_pendente', (q) => q.eq('enviado_em', null)).take(200))
-      .filter((n) => !n.enviar_apos || n.enviar_apos <= agora).slice(0, 50)
+    // percorre todos os pendentes (mais antigos primeiro): avisos agendados para depois não podem travar os que já venceram
+    const pendentes: Doc<'notifications_outbox'>[] = []
+    for await (const n of ctx.db.query('notifications_outbox').withIndex('por_pendente', (q) => q.eq('enviado_em', null))) {
+      if (!n.enviar_apos || n.enviar_apos <= agora) pendentes.push(n)
+      if (pendentes.length >= 50) break
+    }
     for (const n of pendentes) await ctx.db.patch(n._id, { enviado_em: agora })
     if (!pendentes.length) return { lote: [], admins: [], inscricoes: [] }
     const admins = (await ctx.db.query('profiles').collect()).filter((p) => p.role === 'admin' && p.ativo && !p.removido_em)

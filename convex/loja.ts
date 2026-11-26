@@ -39,21 +39,36 @@ export const iniciarConfig = internalMutation({
   },
 })
 
+/**
+ * Instante usado pelas consultas que dependem do relógio. O Convex guarda o resultado de uma consulta em cache e só a
+ * recalcula quando os dados lidos mudam — então `Date.now()` sozinho podia ficar "congelado" (loja aberta depois de
+ * fechar, link vencido aparecendo válido). O site manda a hora arredondada ao minuto (`agora`), o que faz o cache valer
+ * no máximo 1 minuto. Hora fora de ±10 min do relógio do servidor é ignorada.
+ */
+export const vAgora = v.optional(v.number())
+export function momento(agoraCliente: number | undefined) {
+  const real = Date.now()
+  return agoraCliente != null && Math.abs(agoraCliente - real) <= 10 * 60_000 ? agoraCliente : real
+}
+
 export const categorias = query({
   args: { incluirInativas: v.optional(v.boolean()) },
   handler: async (ctx, a) => {
     const todas = await ctx.db.query('categories').withIndex('por_ordem').collect()
-    return todas.filter((c) => a.incluirInativas || c.ativo).map(saida)
+    // como na v1: categoria inativa só aparece para a ADM
+    const verInativas = a.incluirInativas && ehAdmin(await perfilLogado(ctx))
+    return todas.filter((c) => verInativas || c.ativo).map(saida)
   },
 })
 
-/** Produtos com fotos. Com `incluirInativos` (painel) e ADM logado, inclui o custo. */
+/** Produtos com fotos. Inativos só para a equipe (como na v1); custo só para a ADM. */
 export const produtos = query({
   args: { incluirInativos: v.optional(v.boolean()) },
   handler: async (ctx, a) => {
     const todos = await ctx.db.query('products').withIndex('por_ordem').collect()
-    const lista = todos.filter((p) => a.incluirInativos || p.ativo)
-    const adm = a.incluirInativos && ehAdmin(await perfilLogado(ctx))
+    const eu = a.incluirInativos ? await perfilLogado(ctx) : null
+    const lista = todos.filter((p) => (a.incluirInativos && eu) || p.ativo)
+    const adm = ehAdmin(eu)
     return await Promise.all(lista.map(async (p) => {
       const fotos = await ctx.db.query('product_images').withIndex('por_produto', (q) => q.eq('product_id', p._id)).collect()
       const out: Record<string, unknown> = {
@@ -71,9 +86,9 @@ export const produtos = query({
 
 /** Unidades presas em pedidos abertos com reserva valendo: "Última unidade, reservada por outro cliente". */
 export const reservas = query({
-  args: {},
-  handler: async (ctx) => {
-    const agoraIso = agora()
+  args: { agora: vAgora },
+  handler: async (ctx, a) => {
+    const agoraIso = new Date(momento(a.agora)).toISOString()
     const porProduto = new Map<string, { qtd: number; libera_em: string }>()
     for (const st of STATUS_ABERTOS) {
       const pedidos = await ctx.db.query('orders').withIndex('por_status', (q) => q.eq('status', st)).collect()
@@ -93,21 +108,21 @@ export const reservas = query({
 })
 
 export const horario = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { agora: vAgora },
+  handler: async (ctx, a) => {
     const e = await expediente(ctx)
-    const ms = Date.now()
+    const ms = momento(a.agora)
     return { aberto: abertoEm(e, ms), proxima_abertura: new Date(proximaAbertura(e, ms)).toISOString() }
   },
 })
 
 export const linkPedido = query({
-  args: { token: v.string() },
+  args: { token: v.string(), agora: vAgora },
   handler: async (ctx, a) => {
     const l = await ctx.db.query('order_links').withIndex('por_token', (q) => q.eq('token', a.token)).first()
     if (!l) return { valid: false, motivo: 'Link não encontrado' }
     if (l.usado_em) return { valid: false, motivo: 'Este link já foi usado' }
-    if (l.expira_em < agora()) return { valid: false, motivo: 'Este link expirou (vale 24 horas)' }
+    if (l.expira_em < new Date(momento(a.agora)).toISOString()) return { valid: false, motivo: 'Este link expirou (vale 24 horas)' }
     const s = await ctx.db.get(l.seller_id)
     return {
       valid: true, token: l.token, seller_id: l.seller_id as string, seller_nome: s?.nome, seller_whatsapp: s?.whatsapp ?? null,
