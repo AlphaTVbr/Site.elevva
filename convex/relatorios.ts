@@ -88,7 +88,8 @@ export const caixa = query({
       return nomes.get(id) || null
     }
     const grupos = new Map<string, { seller_id: Id<'profiles'> | null; forma: Doc<'orders'>['pago_forma'] | null; pedidos: Doc<'orders'>[] }>()
-    for (const o of await ctx.db.query('orders').withIndex('por_pago_em', (q) => q.gte('pago_em', ini).lt('pago_em', fim)).collect()) {
+    // caixa de UM dia: teto de segurança bem acima de qualquer dia real (o limite do Convex é 16.384 leituras por consulta)
+    for (const o of await ctx.db.query('orders').withIndex('por_pago_em', (q) => q.gte('pago_em', ini).lt('pago_em', fim)).take(5000)) {
       if (!estaPago(o.status)) continue
       const k = `${o.seller_id ?? ''}|${o.pago_forma ?? ''}`
       const g = grupos.get(k) ?? { seller_id: o.seller_id ?? null, forma: o.pago_forma ?? null, pedidos: [] }
@@ -102,7 +103,7 @@ export const caixa = query({
         confirmado_por: conf.join(', ') || null })
     }
     const acoes = new Map<string, Doc<'arremate_vendas'>[]>()
-    for (const x of await ctx.db.query('arremate_vendas').withIndex('por_data', (q) => q.eq('data', a.dia)).collect()) {
+    for (const x of await ctx.db.query('arremate_vendas').withIndex('por_data', (q) => q.eq('data', a.dia)).take(5000)) {
       acoes.set(x.criado_por ?? '', [...(acoes.get(x.criado_por ?? '') ?? []), x])
     }
     for (const [quem, xs] of acoes) {
@@ -120,7 +121,7 @@ export const progressoMetas = query({
   handler: async (ctx, a) => {
     const eu = await exigirEquipe(ctx)
     const hoje = diaSP(momento(a.agora))
-    const metas = (await ctx.db.query('sales_goals').collect()).filter((g) => g.ativo
+    const metas = (await ctx.db.query('sales_goals').take(500)).filter((g) => g.ativo
       && (eu.role === 'admin' || !g.seller_id || g.seller_id === eu._id)
       && (a.soAtuais === false || (hoje >= g.inicio && hoje <= fimMeta(g))))
     const out = []

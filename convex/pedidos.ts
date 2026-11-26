@@ -395,6 +395,11 @@ export const listarLinks = query({
 
 // ───────────── dashboard ─────────────
 
+/** O gráfico "Pedidos por situação" e o "frete a definir" olham os pedidos dos últimos N dias (não a tabela inteira). */
+export const JANELA_DASHBOARD_DIAS = 90
+/** Teto de pedidos lidos para isso (o Convex lê no máximo 16.384 documentos por consulta). Acima dele o resultado é marcado "parcial". */
+export const LIMITE_PEDIDOS_DASHBOARD = 8000
+
 export const dashboard = query({
   args: { agora: vAgora },
   handler: async (ctx, a) => {
@@ -402,15 +407,20 @@ export const dashboard = query({
     const msAgora = momento(a.agora)
     const hoje = diaSP(msAgora)
     const [ini, fim] = limitesISO(hoje, hoje)
-    const criadosHoje = await ctx.db.query('orders').withIndex('por_criacao', (q) => q.gte('created_at', ini).lt('created_at', fim)).collect()
+    // UMA leitura dos pedidos recentes serve para "criados hoje", "por situação" e "frete a definir". Antes eram duas varreduras da
+    // tabela inteira (que falham ao passar do teto de leituras do Convex quando houver muitos pedidos). Janela e teto são fixos.
+    const desde = new Date(msAgora - JANELA_DASHBOARD_DIAS * 86400_000).toISOString()
+    const recentes = await ctx.db.query('orders').withIndex('por_criacao', (q) => q.gte('created_at', desde)).take(LIMITE_PEDIDOS_DASHBOARD + 1)
+    const parcial = recentes.length > LIMITE_PEDIDOS_DASHBOARD
+    if (parcial) recentes.pop()
+    const criadosHoje = recentes.filter((o) => o.created_at >= ini && o.created_at < fim)
     const validos = criadosHoje.filter((o) => o.status !== 'cancelado' && o.status !== 'reserva_expirada')
     // só pedidos ainda pagos (pago e depois cancelado não conta como recebido), igual aos relatórios
     const pagosHoje = (await ctx.db.query('orders').withIndex('por_pago_em', (q) => q.gte('pago_em', ini).lt('pago_em', fim)).collect())
       .filter((o) => estaPago(o.status))
-    const todos = await ctx.db.query('orders').collect()
     const por_status: Record<string, number> = {}
-    for (const o of todos) por_status[o.status] = (por_status[o.status] ?? 0) + 1
-    const produtos = await ctx.db.query('products').collect()
+    for (const o of recentes) por_status[o.status] = (por_status[o.status] ?? 0) + 1
+    const produtos = await ctx.db.query('products').take(2000)
     const semMedidas = produtos.filter((p) => p.ativo && !(Number(p.peso_g) > 0 && Number(p.altura_cm) > 0 && Number(p.largura_cm) > 0 && Number(p.comprimento_cm) > 0))
     const ontem = new Date(msAgora - 24 * 3600_000).toISOString()
     const erros = await ctx.db.query('shipping_errors').withIndex('por_criacao', (q) => q.gt('created_at', ontem)).collect()
@@ -421,8 +431,8 @@ export const dashboard = query({
       vendido_hoje: soma(validos.map((o) => o.total - (o.frete_sedex_valor ?? 0))),
       recebido_hoje: soma(pagosHoje.map((o) => o.pago_produtos ?? o.pago_valor ?? 0)),
       frete_hoje: soma(pagosHoje.map((o) => o.pago_frete ?? 0)),
-      por_status,
-      frete_pendentes: todos.filter((o) => o.frete_pendente && !['cancelado', 'reserva_expirada', 'entregue'].includes(o.status)).length,
+      por_status, por_status_dias: JANELA_DASHBOARD_DIAS, por_status_parcial: parcial,
+      frete_pendentes: recentes.filter((o) => o.frete_pendente && !['cancelado', 'reserva_expirada', 'entregue'].includes(o.status)).length,
       produtos_sem_medidas: semMedidas.length,
       erros_frete_24h: erros.length,
       arremate_hoje: soma(acoes.map((x) => x.valor)), arremate_linhas_hoje: acoes.length,
@@ -436,8 +446,9 @@ export const dashboardAtendimento = query({
   handler: async (ctx, a) => {
     await exigirAdmin(ctx)
     const [ini, fim] = limitesISO(a.de, a.ate)
-    const base = (await ctx.db.query('orders').withIndex('por_criacao', (q) => q.gte('created_at', ini).lt('created_at', fim)).collect())
-      .filter((o) => o.status !== 'cancelado' && o.status !== 'reserva_expirada')
+    const doPeriodo = await ctx.db.query('orders').withIndex('por_criacao', (q) => q.gte('created_at', ini).lt('created_at', fim)).take(LIMITE_PEDIDOS_DASHBOARD + 1)
+    if (doPeriodo.length > LIMITE_PEDIDOS_DASHBOARD) throw new ConvexError('Período grande demais para este painel. Escolha um intervalo menor.')
+    const base = doPeriodo.filter((o) => o.status !== 'cancelado' && o.status !== 'reserva_expirada')
     const contar = <K extends string>(chave: (o: Pedido) => K) => {
       const m = new Map<K, number>()
       for (const o of base) m.set(chave(o), (m.get(chave(o)) ?? 0) + 1)
@@ -445,7 +456,7 @@ export const dashboardAtendimento = query({
     }
     const exp = await expediente(ctx, await config(ctx))
     const nomes = new Map<string, string>()
-    for (const p of await ctx.db.query('profiles').collect()) nomes.set(p._id, p.nome)
+    for (const p of await ctx.db.query('profiles').take(500)) nomes.set(p._id, p.nome)
     const grupos = new Map<string, { n: number; mins: number[]; pend: number }>()
     for (const o of base.filter((x) => x.canal === 'site')) {
       const nome = (o.responsavel_id && nomes.get(o.responsavel_id)) || 'Aguardando atendimento'
@@ -455,15 +466,17 @@ export const dashboardAtendimento = query({
       else g.pend++
       grupos.set(nome, g)
     }
-    const todos = await ctx.db.query('orders').collect()
+    // só os pedidos nesses dois estados (índice por status), em vez de ler a tabela inteira
+    const semResp = await ctx.db.query('orders').withIndex('por_status', (q) => q.eq('status', 'aguardando_atendimento')).take(2000)
+    const enviados = await ctx.db.query('orders').withIndex('por_status', (q) => q.eq('status', 'enviado')).take(2000)
     return {
       por_centro: contar((o) => o.envio_centro_nome || 'Centro não escolhido').map(([centro, pedidos]) => ({ centro, pedidos })),
       por_modalidade: contar((o) => o.entrega).map(([modalidade, pedidos]) => ({ modalidade, pedidos })),
       primeiro_contato: [...grupos].map(([responsavel, g]) => ({ responsavel, pedidos: g.n, sem_contato: g.pend,
         media_min: g.mins.length ? Math.round(g.mins.reduce((s, x) => s + x, 0) / g.mins.length * 10) / 10 : null }))
         .sort((x, y) => (x.media_min ?? Infinity) - (y.media_min ?? Infinity)),
-      sem_responsavel: todos.filter((o) => o.status === 'aguardando_atendimento').length,
-      sem_rastreio: todos.filter((o) => o.status === 'enviado' && !o.rastreio).length,
+      sem_responsavel: semResp.length,
+      sem_rastreio: enviados.filter((o) => !o.rastreio).length,
       diferenca_frete: Math.round(base.reduce((s, o) => s + Math.max(0, o.frete_diferenca ?? 0), 0) * 100) / 100,
     }
   },
