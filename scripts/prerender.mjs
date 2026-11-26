@@ -92,6 +92,18 @@ writeFileSync(join(DIST, 'index.html'), pagina(modelo, {
     + lista(produtos) + '</main>',
 }))
 
+// dinâmicas (rifinha e lista misteriosa): cada uma com o próprio cartão de prévia no WhatsApp/redes, separado da loja
+const dinamicas = [
+  { caminho: 'rifinha', titulo: `Rifinha | ${NOME}`, descricao: 'Escolha seus números, reserve o seu e participe da Rifinha Elevva.', imagem: '/og-rifinha.jpg', h1: 'Rifinha' },
+  { caminho: 'sorteio', titulo: `Lista misteriosa | ${NOME}`, descricao: 'Entre na lista misteriosa da Elevva e concorra. É só informar nome e telefone.', imagem: '/og-lista-misteriosa.jpg', h1: 'Lista misteriosa' },
+]
+for (const d of dinamicas) {
+  grava(d.caminho, pagina(modelo, {
+    titulo: d.titulo, descricao: d.descricao, caminho: `/${d.caminho}/`, imagem: SITE + d.imagem,
+    corpo: `<main><h1>${esc(d.h1)}</h1><p>${esc(d.descricao)}</p></main>`,
+  }))
+}
+
 for (const p of produtos) {
   const cat = categorias.find((c) => c.id === p.category_id)
   const img = p.images?.slice().sort((a, b) => a.ordem - b.ordem)[0]?.url
@@ -118,7 +130,7 @@ for (const c of categorias) {
 
 // sitemap com tudo o que é público e indexável
 const hoje = new Date().toISOString().slice(0, 10)
-const urls = ['/', '/rifinha', ...categorias.map((c) => `/c/${so(c.slug)}/`), ...produtos.map((p) => `/p/${so(p.slug)}/`)]
+const urls = ['/', '/rifinha/', ...categorias.map((c) => `/c/${so(c.slug)}/`), ...produtos.map((p) => `/p/${so(p.slug)}/`)]
 writeFileSync(join(DIST, 'sitemap.xml'),
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n`
   + urls.map((u) => `  <url><loc>${SITE}${u}</loc><lastmod>${hoje}</lastmod></url>`).join('\n') + '\n</urlset>\n')
