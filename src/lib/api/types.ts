@@ -27,7 +27,7 @@ export interface Api {
   getOrderLink(token: string): Promise<LinkInfo>
   createOrder(input: OrderInput): Promise<CreatedOrder>
   /** Cotação no servidor: motoboy, Sedex (melhor centro) ou "a combinar". Nunca lança erro. */
-  quoteShipping(cep: string, items: CartLine[]): Promise<ShippingResult>
+  quoteShipping(cep: string, items: CartLine[], telefoneEnderecoSalvo?: string): Promise<ShippingResult>
   /** Painel (equipe): Sedex e Jadlog de todos os centros + motoboy, para escolher no Novo pedido */
   quoteShippingOptions(cep: string, items: CartLine[], opts?: { pacote?: 'padrao'; salvar?: boolean }): Promise<ShippingOptions>
   /** Novo pedido do ADM: cria já pago (motoboy: aguardando combinar entrega), baixa o estoque, sem reserva */

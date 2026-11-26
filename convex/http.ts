@@ -76,7 +76,13 @@ rota('/loja/frete',async (req, corpo, ctx) => {
   const ok = await ctx.runMutation(internal.loja.limite, { chave: 'frete:' + ipDe(req), limite: 40, janelaSeg: 600 })
   if (!ok) return json({ erro: 'limite', mensagem: 'Muitas consultas de frete. Aguarde alguns minutos.' }, 429)
   try {
-    const r = await ctx.runAction(internal.frete.cotar, { cep: String(corpo.cep ?? ''), items: Array.isArray(corpo.items) ? corpo.items : [] })
+    // endereço salvo: o site só manda o telefone; o CEP é resolvido aqui, sem nunca chegar ao navegador do visitante
+    let cep = String(corpo.cep ?? '')
+    if (!cep && corpo.telefone) {
+      cep = (await ctx.runQuery(internal.loja.cepSalvo, { telefone: String(corpo.telefone) })) ?? ''
+      if (!cep) return json({ erro: 'cep_invalido', mensagem: 'Não encontramos o endereço salvo. Informe o CEP.' }, 400)
+    }
+    const r = await ctx.runAction(internal.frete.cotar, { cep, items: Array.isArray(corpo.items) ? corpo.items : [] })
     if ('status' in r && 'erro' in r) return json({ erro: r.erro, mensagem: r.mensagem }, Number(r.status))
     return json(r)
   } catch (e) {

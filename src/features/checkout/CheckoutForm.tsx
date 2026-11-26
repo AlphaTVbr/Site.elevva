@@ -256,6 +256,8 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
   // CEP + carrinho => cotação no servidor (motoboy, Sedex ou a combinar)
   const destCep = digits(usarSalvo ? lookup?.cep ?? '' : c.cep)
   const destCity = usarSalvo ? lookup?.cidade ?? '' : c.cidade
+  // visitante com endereço salvo: o servidor não manda o CEP; o frete é cotado no servidor pelo telefone
+  const salvoSemCep = usarSalvo && !!lookup?.found && !lookup.cep
   const cartKey = lines.map((l) => `${l.product_id}:${l.qtd}`).join(',')
   // a cotação vale 2 h no servidor; passou disso, o pedido entraria com "frete a combinar" sem aviso
   const cotadoEm = useRef(0)
@@ -271,7 +273,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
   useEffect(() => {
     setShip(null); setOpts(null)
     if (adm) return   // Novo pedido do ADM: o frete já foi cotado e escolhido antes
-    if (destCep.length !== 8 || cepErro || (!usarSalvo && !destCity)) return
+    if ((destCep.length !== 8 && !salvoSemCep) || cepErro || (!usarSalvo && !destCity)) return
     const itensCotacao = lines.length ? lines : produtoReferencia ? [{ product_id: produtoReferencia.id, qtd: 1 }] : []
     if (!itensCotacao.length) return
     let alive = true
@@ -288,12 +290,12 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
         setOpcao((atual) => escolhaManual.current && (atual === 'a_combinar' || (atual === 'motoboy' && !!r.motoboy) || r.opcoes.some((o) => o.key === atual)) ? atual : padrao)
       }).finally(() => { if (alive) setShipLoading(false) })
     } else {
-      api.quoteShipping(destCep, lines).then((r) => { if (alive) { cotadoEm.current = Date.now(); setShip(r) } }).finally(() => { if (alive) setShipLoading(false) })
+      api.quoteShipping(destCep, lines, salvoSemCep ? brPhone(c.telefone) : undefined).then((r) => { if (alive) { cotadoEm.current = Date.now(); setShip(r) } }).finally(() => { if (alive) setShipLoading(false) })
     }
     // ao trocar CEP/carrinho no meio da cotação, a anterior é descartada e o "Calculando…" não fica preso
     return () => { alive = false; setShipLoading(false) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [destCep, destCity, cepErro, usarSalvo, cartKey, refazerCotacao, produtoReferencia?.id])
+  }, [destCep, destCity, cepErro, usarSalvo, salvoSemCep, cartKey, refazerCotacao, produtoReferencia?.id])
   /** opção que a tela marca sozinha (e leva a etiqueta "recomendado") */
   const recomendada = opts ? (opts.motoboy ? 'motoboy' : opts.opcoes[0]?.key ?? null) : null
   const sellerName = useMemo(() => {

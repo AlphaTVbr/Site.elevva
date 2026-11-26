@@ -129,10 +129,10 @@ export function createConvexApi(url: string, siteUrl: string): Api {
       if (r.status !== 200) throw new Error(friendly(r.data?.error ?? 'Não foi possível enviar o pedido. Tente de novo.'))
       return r.data
     },
-    async quoteShipping(cep, items) {
+    async quoteShipping(cep, items, telefoneEnderecoSalvo) {
       const fallback = (motivo: string) => ({ quote_id: null, modalidade: 'a_combinar' as const, motivo, centro: null, distancia_km: null, sedex: null })
       try {
-        const r = await http<any>('/loja/frete', { cep, items })
+        const r = await http<any>('/loja/frete', telefoneEnderecoSalvo ? { telefone: telefoneEnderecoSalvo, items } : { cep, items })
         if (r.data?.erro === 'cep_invalido') return { ...fallback(r.data.mensagem), modalidade: 'invalido' as const, mensagem: r.data.mensagem }
         if (r.status !== 200) return fallback(r.data?.mensagem ?? 'Falha ao consultar o frete')
         return r.data

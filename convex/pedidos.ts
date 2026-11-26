@@ -12,7 +12,7 @@ import type { Doc, Id } from './_generated/dataModel'
 import { agora, exigirAdmin, exigirEquipe, perfilLogado, registrar } from './lib/acesso'
 import { avisar, config, devolverEstoque, expediente } from './lib/base'
 import { saida } from './lib/doc'
-import { brl, diaSP, minutosUteisEntre, primeiroNome, ROTULO_STATUS, somarMinutosUteis } from './lib/regras'
+import { brl, diaSP, estaPago, minutosUteisEntre, primeiroNome, ROTULO_STATUS, somarMinutosUteis } from './lib/regras'
 import { limitesISO, verificarMetas } from './lib/vendas'
 import { criarPedidoInterno, momento, vAgora, vPedidoEntrada } from './loja'
 import { vPay, vStatus } from './schema'
@@ -400,7 +400,9 @@ export const dashboard = query({
     const [ini, fim] = limitesISO(hoje, hoje)
     const criadosHoje = await ctx.db.query('orders').withIndex('por_criacao', (q) => q.gte('created_at', ini).lt('created_at', fim)).collect()
     const validos = criadosHoje.filter((o) => o.status !== 'cancelado' && o.status !== 'reserva_expirada')
-    const pagosHoje = await ctx.db.query('orders').withIndex('por_pago_em', (q) => q.gte('pago_em', ini).lt('pago_em', fim)).collect()
+    // só pedidos ainda pagos (pago e depois cancelado não conta como recebido), igual aos relatórios
+    const pagosHoje = (await ctx.db.query('orders').withIndex('por_pago_em', (q) => q.gte('pago_em', ini).lt('pago_em', fim)).collect())
+      .filter((o) => estaPago(o.status))
     const todos = await ctx.db.query('orders').collect()
     const por_status: Record<string, number> = {}
     for (const o of todos) por_status[o.status] = (por_status[o.status] ?? 0) + 1

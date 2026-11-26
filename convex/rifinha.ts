@@ -178,7 +178,8 @@ export const marcarPago = mutation({
   handler: async (ctx, a) => {
     await exigirAdmin(ctx)
     const r = await ctx.db.query('rifinha_numeros').withIndex('por_numero', (q) => q.eq('numero', a.numero)).first()
-    if (r) await ctx.db.patch(r._id, { pago: a.pago, expira_em: null })
+    // desmarcar o pagamento devolve a reserva ao prazo normal (senão o número ficaria preso para sempre: o cron só expira quem tem prazo)
+    if (r) await ctx.db.patch(r._id, { pago: a.pago, expira_em: a.pago ? null : new Date(Date.now() + PRAZO_MS).toISOString() })
     return !!r
   },
 })
