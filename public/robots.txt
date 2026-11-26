@@ -5,3 +5,4 @@ Disallow: /painel
 Disallow: /login
 Disallow: /sorteio-admin
 Disallow: /rifinha-admin
+Sitemap: https://elevvapharma.shop/sitemap.xml
