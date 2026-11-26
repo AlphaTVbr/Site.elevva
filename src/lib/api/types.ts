@@ -8,9 +8,9 @@ import type { ArrematesApi } from './arremates'
 import type { SorteioApi } from './sorteio'
 import type { RifinhaApi } from './rifinha'
 
-/** Contrato único de dados. Implementado pelo Supabase (produção) e pelo modo demonstração (localStorage). */
+/** Contrato único de dados. Implementado pelo Convex (produção) e pelo modo demonstração (localStorage). */
 export interface Api {
-  mode: 'convex' | 'supabase' | 'demo'
+  mode: 'convex' | 'demo'
   /** Vendas de Arremate (só ADM) */
   arremates: ArrematesApi
   /** Lista misteriosa (inscrição pública + lista do ADM) */

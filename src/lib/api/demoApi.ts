@@ -1,5 +1,5 @@
 // MODO DEMONSTRAÇÃO: replica as regras do banco (estoque, reserva, permissões) no navegador.
-// Serve para testar tudo antes de configurar o Supabase. Dados ficam no localStorage deste aparelho.
+// Serve para testar tudo sem precisar do servidor (Convex). Dados ficam no localStorage deste aparelho.
 import type { Api } from './types'
 import { makeArrematesDemo } from './arremates'
 import { makeSorteioDemo } from './sorteio'
@@ -325,7 +325,7 @@ export function createDemoApi(): Api {
       return wait({ id: o.id, codigo: o.codigo, total: o.total, subtotal, seller_id: seller, forma_pagamento: forma, parcelas, reservado_ate: o.reservado_ate!, entrega, frete_pendente: pendente })
     },
     async quoteShipping(cep, items) {
-      // Demonstração: motoboy pelo raio (com fator de rota); Sedex só funciona com o Supabase configurado.
+      // Demonstração: motoboy pelo raio (com fator de rota); Sedex só funciona fora do modo demonstração.
       const d = digits(cep)
       const base = { quote_id: uid(), centro: null, distancia_km: null, sedex: null }
       let r: ShippingResult
@@ -338,7 +338,7 @@ export function createDemoApi(): Api {
         const best = centers.map((c) => ({ c, km: Math.round(haversineKm(pos, { lat: c.lat!, lng: c.lng! }) * fator * 10) / 10 })).sort((a, b) => a.km - b.km)[0]
         r = best && best.km <= db.settings.raio_motoboy_km
           ? { ...base, modalidade: 'motoboy', centro: { id: best.c.id, nome: best.c.nome, cidade: best.c.cidade, uf: best.c.uf }, distancia_km: best.km }
-          : { ...base, modalidade: 'a_combinar', motivo: 'Sedex disponível só com o Supabase configurado' }
+          : { ...base, modalidade: 'a_combinar', motivo: 'Sedex disponível só fora do modo demonstração' }
       }
       const key = [...items].sort((a, b) => a.product_id.localeCompare(b.product_id)).map((i) => `${i.product_id}:${i.qtd}`).join(',')
       db.quotes = { ...(db.quotes ?? {}), [r.quote_id!]: { cep: d, key, r } }
@@ -546,7 +546,7 @@ export function createDemoApi(): Api {
       db.profiles.find((x) => x.id === m!.id)!.avatar_url = url; save(); return url
     },
     async listClosures() { return [] },
-    async saveClosure() { throw new Error('Disponível só com o Supabase configurado') },
+    async saveClosure() { throw new Error('Disponível só fora do modo demonstração') },
     async deleteClosure() { /* noop */ },
     async setSellerFlag(userId, vende) { const p = db.profiles.find((x) => x.id === userId)!; p.vende = vende; save() },
     async dashboardService() { return { por_centro: [], por_modalidade: [], primeiro_contato: [], sem_responsavel: 0, sem_rastreio: 0 } },

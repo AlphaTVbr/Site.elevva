@@ -1,5 +1,5 @@
 /**
- * Implementação do contrato `Api` com o Convex (substitui a supabaseApi). As telas não mudam.
+ * Implementação do contrato `Api` com o Convex. As telas não mudam.
  *  • Consultas e ações da equipe: cliente Convex (WebSocket), com o token do login.
  *  • Pedido, cliente recorrente e cotação do site: rotas HTTP (convex/http.ts), que conhecem o IP (limite anti-abuso).
  *  • Login: Convex Auth 2 (usuário = e-mail). A sessão fica no navegador e é renovada sozinha.
