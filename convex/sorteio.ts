@@ -1,12 +1,17 @@
 /** Lista misteriosa: inscrição pública (um cadastro por telefone) e lista/limpeza só para o ADM. */
-import { v } from 'convex/values'
-import { mutation, query } from './_generated/server'
-import { agora, exigirAdmin } from './lib/acesso'
+import { ConvexError, v } from 'convex/values'
+import { internalMutation, mutation, query } from './_generated/server'
+import { agora, exigirAdmin, perfilLogado } from './lib/acesso'
+import { dentroDoLimite } from './lib/base'
 import { brPhone } from './lib/regras'
 
-export const inscrever = mutation({
-  args: { nome: v.string(), telefone: v.string() },
+export const inscrever = internalMutation({   // interna: o site chama por POST /sorteio/inscrever (que conhece o IP)
+  args: { nome: v.string(), telefone: v.string(), ip: v.string() },
   handler: async (ctx, a) => {
+    // anti-abuso: 10 inscrições por hora por IP (a equipe logada não tem limite)
+    if (!(await perfilLogado(ctx)) && !(await dentroDoLimite(ctx, 'sorteio:' + a.ip, 10, 3600))) {
+      throw new ConvexError('Muitas inscrições em pouco tempo. Tente de novo mais tarde.')
+    }
     const nome = a.nome.trim()
     const tel = brPhone(a.telefone)
     if (nome.length < 2 || nome.length > 100) return { ok: false, erro: 'nome_invalido' }

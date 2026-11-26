@@ -60,7 +60,18 @@ rota('/loja/cliente', async (req, corpo, ctx) => {
   return json(r)
 })
 
-rota('/loja/frete', async (req, corpo, ctx) => {
+rota('/rifinha/reservar', async (req, corpo, ctx) => {
+  const r = await ctx.runMutation(internal.rifinha.reservar, {
+    numeros: Array.isArray(corpo.numeros) ? corpo.numeros : [], nome: String(corpo.nome ?? ''), telefone: String(corpo.telefone ?? ''), ip: ipDe(req) })
+  return json(r)
+})
+
+rota('/sorteio/inscrever', async (req, corpo, ctx) => {
+  const r = await ctx.runMutation(internal.sorteio.inscrever, { nome: String(corpo.nome ?? ''), telefone: String(corpo.telefone ?? ''), ip: ipDe(req) })
+  return json(r)
+})
+
+rota('/loja/frete',async (req, corpo, ctx) => {
   // 40 cotações a cada 10 min por IP (protege a cota da SuperFrete)
   const ok = await ctx.runMutation(internal.loja.limite, { chave: 'frete:' + ipDe(req), limite: 40, janelaSeg: 600 })
   if (!ok) return json({ erro: 'limite', mensagem: 'Muitas consultas de frete. Aguarde alguns minutos.' }, 429)

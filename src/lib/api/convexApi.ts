@@ -266,7 +266,9 @@ export function createConvexApi(url: string, siteUrl: string): Api {
     async totalSalvar(total) { return soAdm(m(fn.rifinha.totalSalvar, { total })) },
     async ocupados() { return q(fn.rifinha.ocupados, { agora: minuto() }) },
     async reservar(numeros, nome, telefone) {
-      const r = await m<any>(fn.rifinha.reservar, { numeros, nome, telefone })
+      const h = await http<any>('/rifinha/reservar', { numeros, nome, telefone })
+      if (h.status !== 200) throw new Error(friendly(h.data?.error ?? 'Não foi possível reservar agora. Tente de novo.'))
+      const r = h.data
       if (r.ok) return { ok: true, numeros: r.numeros, pix: r.pix ?? null, segundos: r.segundos ?? undefined }
       const ERROS = ['nome_invalido', 'telefone_invalido', 'numero_invalido', 'numero_ocupado', 'limite_por_telefone']
       return { ok: false, erro: ERROS.includes(r.erro) ? r.erro : 'desconhecido', ocupados: r.ocupados ?? [], restantes: r.restantes }
@@ -290,7 +292,9 @@ export function createConvexApi(url: string, siteUrl: string): Api {
 
   const sorteio: SorteioApi = {
     async inscrever(nome, telefone) {
-      const r = await m<any>(fn.sorteio.inscrever, { nome, telefone })
+      const h = await http<any>('/sorteio/inscrever', { nome, telefone })
+      if (h.status !== 200) throw new Error(friendly(h.data?.error ?? 'Não foi possível concluir agora. Tente novamente em instantes.'))
+      const r = h.data
       if (r.ok) return { ok: true }
       return { ok: false, erro: ['nome_invalido', 'telefone_invalido', 'ja_cadastrado'].includes(r.erro) ? r.erro : 'desconhecido' }
     },

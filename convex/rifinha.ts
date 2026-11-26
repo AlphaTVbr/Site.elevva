@@ -7,7 +7,8 @@
 import { ConvexError, v } from 'convex/values'
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server'
 import type { Doc } from './_generated/dataModel'
-import { agora, exigirAdmin } from './lib/acesso'
+import { agora, exigirAdmin, perfilLogado } from './lib/acesso'
+import { dentroDoLimite } from './lib/base'
 import { brPhone } from './lib/regras'
 import { momento, vAgora } from './loja'
 
@@ -71,9 +72,13 @@ export const premios = query({
 })
 
 /** Reserva vários números de uma vez (tudo ou nada). Reservar de novo os próprios números vale como sucesso. */
-export const reservar = mutation({
-  args: { numeros: v.array(v.number()), nome: v.string(), telefone: v.string() },
+export const reservar = internalMutation({   // interna: o site chama por POST /rifinha/reservar (que conhece o IP)
+  args: { numeros: v.array(v.number()), nome: v.string(), telefone: v.string(), ip: v.string() },
   handler: async (ctx, a) => {
+    // anti-abuso: 15 tentativas a cada 10 min por IP (a equipe logada não tem limite)
+    if (!(await perfilLogado(ctx)) && !(await dentroDoLimite(ctx, 'rifinha:' + a.ip, 15, 600))) {
+      throw new ConvexError('Muitas tentativas em pouco tempo. Aguarde alguns minutos e tente de novo.')
+    }
     const nome = a.nome.trim()
     const tel = brPhone(a.telefone)
     if (nome.length < 2 || nome.length > 100) return { ok: false as const, erro: 'nome_invalido' }
