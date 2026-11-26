@@ -22,7 +22,6 @@ export function SellersPage() {
 
   if (!list) return <Spinner />
   const active = list.filter((p) => !p.removido_em)
-  const removed = list.filter((p) => p.removido_em)
   const sellersCount = active.filter((p) => p.role === 'vendedor').length // limite de 4 vale para vendedores (ADMs que vendem não contam)
 
   return (
@@ -67,13 +66,7 @@ export function SellersPage() {
           </Card>
         ))}
       </div>
-      {removed.length > 0 && (
-        <>
-          <h2 className="mb-2 mt-6 text-xs uppercase tracking-wider text-white/40">Removidos (histórico preservado)</h2>
-          {removed.map((p) => <div key={p.id} className="text-sm text-white/40">{p.nome} · {p.email}</div>)}
-        </>
-      )}
-      <p className="mt-6 text-xs text-white/40"><b>Desativar</b> bloqueia o login temporariamente. <b>Remover</b> tira da equipe de vez, mantendo as vendas no histórico.</p>
+      <p className="mt-6 text-xs text-white/40"><b>Desativar</b> bloqueia o login temporariamente. <b>Remover</b> tira da equipe de vez, libera o e-mail para uma conta nova e mantém o nome nas vendas do histórico.</p>
 
       <Sheet open={open} onClose={() => setOpen(false)} title="Adicionar à equipe">
         <form className="flex flex-col gap-3" onSubmit={async (e) => {

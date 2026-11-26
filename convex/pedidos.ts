@@ -7,15 +7,19 @@
  * aguardando alguém assumir. Quem mexe: ADM ou quem vendeu/é responsável. Liberar envio: ADM ou responsável.
  */
 import { ConvexError, v } from 'convex/values'
-import { mutation, query, type MutationCtx, type QueryCtx } from './_generated/server'
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server'
+import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
 import { agora, exigirAdmin, exigirEquipe, perfilLogado, registrar } from './lib/acesso'
 import { avisar, config, devolverEstoque, expediente } from './lib/base'
 import { saida } from './lib/doc'
-import { brl, diaSP, minutosUteisEntre, primeiroNome, ROTULO_STATUS, somarMinutosUteis } from './lib/regras'
+import { brl, diaSP, estaPago, minutosUteisEntre, primeiroNome, ROTULO_STATUS, somarMinutosUteis } from './lib/regras'
 import { limitesISO, verificarMetas } from './lib/vendas'
-import { criarPedidoInterno, vPedidoEntrada } from './loja'
+import { criarPedidoInterno, momento, vAgora, vPedidoEntrada } from './loja'
 import { vPay, vStatus } from './schema'
+
+/** "Meta batida": roda logo depois do pagamento/venda, em outra transação (não atrasa nem conflita com a confirmação). */
+export const verificarMetasAgendada = internalMutation({ args: {}, handler: async (ctx) => { await verificarMetas(ctx) } })
 
 type Perfil = Doc<'profiles'>
 type Pedido = Doc<'orders'>
@@ -122,14 +126,15 @@ async function confirmarPagamentoInterno(ctx: MutationCtx, eu: Perfil, o: Pedido
   const prod = Math.round((valor - frete) * 100) / 100
   await atualizar(ctx, o._id, { status: 'pago', pago_valor: valor, pago_produtos: prod, pago_frete: frete, pago_forma: forma, pago_por: eu._id,
     pago_em: agora(), reservado_ate: null })
-  await historico(ctx, o, 'pago', eu, `Recebido ${brl(valor)} via ${forma}` + (frete > 0 ? ` (produtos ${brl(prod)} + frete ${brl(frete)})` : ''))
+  await historico(ctx, o, 'pago', eu, `Recebido ${brl(valor)} via ${forma}` + (frete > 0 ? ` (produtos ${brl(prod)} + frete ${brl(frete)})` : '')
+    + (Math.abs(valor - o.total) > 0.009 ? ` · atenção: ${brl(Math.abs(valor - o.total))} ${valor > o.total ? 'a mais' : 'a menos'} que o total do pedido (${brl(o.total)})` : ''))
   await registrar(ctx, eu, 'confirmar_pagamento', 'pedido', o.codigo, { status: o.status, total: o.total },
     { status: 'pago', valor_recebido: valor, produtos: prod, frete, forma })
   const vend = o.seller_id ? (await ctx.db.get(o.seller_id))?.nome : null
   await avisar(ctx, { tipo: 'pagamento_confirmado', titulo: `✅ Pagamento confirmado · ${primeiroNome(o.cliente_nome)}`,
     corpo: `${vend ?? 'Sem vendedor'} · ${brl(prod)}${frete > 0 ? ' + frete ' + brl(frete) : ''} via ${forma === 'pix' ? 'Pix' : 'crédito'} · ok de ${eu.nome}`,
     url: `/painel/pedidos?id=${o._id}`, payload: { order_id: o._id } })
-  await verificarMetas(ctx)
+  await ctx.scheduler.runAfter(0, internal.pedidos.verificarMetasAgendada, {})   // fora da transação do pagamento (recalcula todas as metas)
 }
 
 export const confirmarPagamento = mutation({
@@ -391,20 +396,23 @@ export const listarLinks = query({
 // ───────────── dashboard ─────────────
 
 export const dashboard = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { agora: vAgora },
+  handler: async (ctx, a) => {
     await exigirAdmin(ctx)
-    const hoje = diaSP(Date.now())
+    const msAgora = momento(a.agora)
+    const hoje = diaSP(msAgora)
     const [ini, fim] = limitesISO(hoje, hoje)
     const criadosHoje = await ctx.db.query('orders').withIndex('por_criacao', (q) => q.gte('created_at', ini).lt('created_at', fim)).collect()
     const validos = criadosHoje.filter((o) => o.status !== 'cancelado' && o.status !== 'reserva_expirada')
-    const pagosHoje = await ctx.db.query('orders').withIndex('por_pago_em', (q) => q.gte('pago_em', ini).lt('pago_em', fim)).collect()
+    // só pedidos ainda pagos (pago e depois cancelado não conta como recebido), igual aos relatórios
+    const pagosHoje = (await ctx.db.query('orders').withIndex('por_pago_em', (q) => q.gte('pago_em', ini).lt('pago_em', fim)).collect())
+      .filter((o) => estaPago(o.status))
     const todos = await ctx.db.query('orders').collect()
     const por_status: Record<string, number> = {}
     for (const o of todos) por_status[o.status] = (por_status[o.status] ?? 0) + 1
     const produtos = await ctx.db.query('products').collect()
     const semMedidas = produtos.filter((p) => p.ativo && !(Number(p.peso_g) > 0 && Number(p.altura_cm) > 0 && Number(p.largura_cm) > 0 && Number(p.comprimento_cm) > 0))
-    const ontem = new Date(Date.now() - 24 * 3600_000).toISOString()
+    const ontem = new Date(msAgora - 24 * 3600_000).toISOString()
     const erros = await ctx.db.query('shipping_errors').withIndex('por_criacao', (q) => q.gt('created_at', ontem)).collect()
     const acoes = await ctx.db.query('arremate_vendas').withIndex('por_data', (q) => q.eq('data', hoje)).collect()
     const soma = (xs: number[]) => Math.round(xs.reduce((s, x) => s + x, 0) * 100) / 100

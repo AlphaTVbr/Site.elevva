@@ -29,7 +29,7 @@ export function PushCard({ compact }: { compact?: boolean }) {
 
   async function enable() {
     try {
-      if (isDemo) throw new Error('Push precisa do Supabase configurado (não funciona no modo demonstração)')
+      if (isDemo) throw new Error('Push precisa do backend (Convex) configurado (não funciona no modo demonstração)')
       if (!VAPID) throw new Error('Falta VITE_VAPID_PUBLIC_KEY no .env')
       const perm = await Notification.requestPermission()
       if (perm !== 'granted') { setState('denied'); return }

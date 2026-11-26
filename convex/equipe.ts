@@ -152,7 +152,33 @@ export const definirAtivo = mutation({
   },
 })
 
-/** Remove preservando o histórico de vendas: bloqueia o login e marca como removido. */
+const SUFIXO_REMOVIDO = '@removido.invalid'
+
+/** Libera o e-mail de quem foi removido: o login e o cadastro passam a usar um marcador, e o nome fica no histórico. */
+async function liberarEmail(ctx: MutationCtx, p: Doc<'profiles'>) {
+  if ((p.email ?? '').endsWith(SUFIXO_REMOVIDO)) return false
+  const marca = `removido-${p._id}${SUFIXO_REMOVIDO}`
+  if (p.user_id) {
+    const r = await ctx.runMutation(components.authUsername.public.setUsername, { userId: p.user_id, username: marca })
+    if (!r.success) throw new ConvexError('Não foi possível liberar o e-mail do login antigo')
+  }
+  await ctx.db.patch(p._id, { email: marca })
+  return true
+}
+
+/** Uma vez só: libera os e-mails de todas as contas já removidas (rodar com `npx convex run --prod equipe:liberarRemovidos`). */
+export const liberarRemovidos = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const liberados: string[] = []
+    for (const p of await ctx.db.query('profiles').collect()) {
+      if (p.removido_em && await liberarEmail(ctx, p)) liberados.push(p.nome)
+    }
+    return liberados
+  },
+})
+
+/** Remove preservando o histórico de vendas: bloqueia o login, libera o e-mail e marca como removido. */
 export const remover = mutation({
   args: { id: v.string() },
   handler: async (ctx, a) => {
@@ -165,6 +191,7 @@ export const remover = mutation({
       await ctx.db.delete(s._id)
     }
     await registrar(ctx, adm, 'remover_vendedor', 'vendedor', p._id, { nome: p.nome, email: p.email }, { removido: true })
+    await liberarEmail(ctx, p)   // depois do registro, para o histórico guardar o e-mail verdadeiro
   },
 })
 
@@ -213,17 +240,36 @@ export const urlEnvioFoto = mutation({
   },
 })
 
-/** Grava (ou remove, com null) a foto já enviada pela URL de envio. Apaga a anterior. */
+/** O arquivo já é usado em outro lugar (foto de produto, folha de ação, foto de outra pessoa, imagem do site)? */
+async function arquivoEmUso(ctx: MutationCtx, id: Id<'_storage'>, exceto: Id<'profiles'>) {
+  const url = await ctx.storage.getUrl(id)
+  if ((await ctx.db.query('product_images').collect()).some((f) => f.storage_id === id)) return true
+  if ((await ctx.db.query('arremate_folhas').collect()).some((f) => f.foto_storage === id)) return true
+  if ((await ctx.db.query('profiles').collect()).some((p) => p._id !== exceto && p.avatar_storage === id)) return true
+  const s = await ctx.db.query('settings').first()
+  return !!(url && s && JSON.stringify(s.conteudo ?? {}).includes(url))
+}
+
+/**
+ * Grava (ou remove, com null) a foto de perfil já enviada pela URL de envio. Apaga a anterior.
+ * Segurança: só aceita um arquivo enviado há pouco e que não seja usado em nenhum outro lugar — senão alguém poderia
+ * "adotar" a foto de um produto (o id aparece na URL pública) e depois apagá-la ao trocar a própria foto.
+ */
 export const definirFoto = mutation({
   args: { storageId: v.union(v.id('_storage'), v.null()) },
   handler: async (ctx, a) => {
     const eu = await exigirEquipe(ctx)
     let url: string | null = null
     if (a.storageId) {
+      const arq = await ctx.db.system.get(a.storageId)
+      if (!arq || Date.now() - arq._creationTime > 15 * 60_000) throw new ConvexError('Foto inválida. Envie a foto de novo.')
+      if (await arquivoEmUso(ctx, a.storageId, eu._id)) throw new ConvexError('Foto inválida. Envie a foto de novo.')
       url = await ctx.storage.getUrl(a.storageId)
       if (!url) throw new ConvexError('Foto inválida')
     }
-    if (eu.avatar_storage) await ctx.storage.delete(eu.avatar_storage)
+    if (eu.avatar_storage && eu.avatar_storage !== a.storageId && !(await arquivoEmUso(ctx, eu.avatar_storage, eu._id))) {
+      await ctx.storage.delete(eu.avatar_storage)
+    }
     await ctx.db.patch(eu._id, { avatar_url: url, avatar_storage: a.storageId ?? undefined })
     return url
   },

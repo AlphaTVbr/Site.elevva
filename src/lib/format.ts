@@ -120,6 +120,14 @@ export const ACTION_LABEL: Record<string, string> = {
   alterar_responsavel_centro: 'Alterou responsável/substituta do centro',
   alterar_horario_comercial: 'Alterou horário comercial',
   alterar_papel: 'Alterou papel (vende)',
+  etiqueta_criada: 'Gerou a etiqueta de envio',
+  etiqueta_paga: 'Pagou a etiqueta de envio',
+  etiqueta_cancelada: 'Cancelou a etiqueta de envio',
+  pedido_registrado_painel: 'Registrou pedido no painel',
+  mensagem_rastreio_aberta: 'Abriu a mensagem de rastreio',
+  arremate_confirmado: 'Confirmou folha de ação no grupo',
+  arremate_venda_excluida: 'Excluiu venda de ação no grupo',
+  excluir_produto: 'Excluiu produto',
 }
 
 /** Formata um instante no fuso de São Paulo, ex.: "segunda-feira, 17/11 às 09:00" */

@@ -13,17 +13,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # o `convex export` exige o package.json do projeto (com a dependência convex)
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
       - name: Exportar dados e fotos do Convex
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
         run: |
           if [ -z "$CONVEX_DEPLOY_KEY" ]; then echo "::error::Falta o secret CONVEX_DEPLOY_KEY (veja o topo deste arquivo)"; exit 1; fi
           STAMP=$(date -u +%Y-%m-%d)
-          npx --yes convex@1.51.0 export --include-file-storage --path "backup-$STAMP.zip"
+          npx convex export --include-file-storage --path "backup-$STAMP.zip"
           ls -lh "backup-$STAMP.zip"
       - uses: actions/upload-artifact@v4
         with:

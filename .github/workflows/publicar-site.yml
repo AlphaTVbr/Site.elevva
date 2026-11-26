@@ -1,0 +1,49 @@
+# Publicação diária do site (Cloudflare): refaz as páginas de produto/categoria e o sitemap com o catálogo atual.
+# Sem isso, produto novo ou alterado no painel só aparece no HTML para buscadores no próximo `npm run deploy`.
+# Só publica o FRONT (o Convex continua sendo publicado à mão com `npm run deploy`). O segredo PROXY_SECRET do Worker
+# fica guardado no Cloudflare e é mantido a cada publicação.
+#
+# Configure UMA vez em GitHub > Settings > Secrets and variables > Actions > New repository secret:
+#   CLOUDFLARE_API_TOKEN  = token criado em dash.cloudflare.com > My Profile > API Tokens > modelo "Edit Cloudflare Workers"
+#   CLOUDFLARE_ACCOUNT_ID = id da conta (dash.cloudflare.com > Workers & Pages > coluna da direita "Account ID")
+# Agendamentos do GitHub só rodam a partir da branch padrão (main). Para testar à mão: Actions > publicar-site > Run workflow.
+name: publicar-site
+on:
+  schedule:
+    - cron: '0 8 * * *'   # 05:00 em Brasília
+  workflow_dispatch:
+concurrency:
+  group: publicar-site
+  cancel-in-progress: false
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Conferir os secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Faltam os secrets CLOUDFLARE_API_TOKEN e/ou CLOUDFLARE_ACCOUNT_ID (veja o topo deste arquivo)"; exit 1
+          fi
+      - name: Montar o site (com as páginas de produto)
+        env:
+          # valores PÚBLICOS (iguais ao .env.production, que não vai para o git)
+          VITE_CONVEX_URL: https://accomplished-echidna-224.convex.cloud
+          VITE_CONVEX_SITE_URL: /api
+          VITE_VAPID_PUBLIC_KEY: BBqgMH0bwWDOjAJ39Gq6fDYFZgbEPM1LXqsg2VC1DLfdV3sTMlPno-D9YW3K08I_pygQAid58mzi1j28HDntmkM
+          PRERENDER_OBRIGATORIO: '1'   # se o Convex não responder, o job falha e o site atual continua no ar
+        run: npm run build
+      - name: Publicar no Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy

@@ -1,10 +1,17 @@
 // Publicação do site no Cloudflare (Workers com arquivos estáticos). Build: `npx vite build`; publicar: `npx wrangler deploy`.
+// O Worker (worker/index.ts) só atende /api/*: repassa as rotas públicas ao Convex com o IP real e um segredo
+// (PROXY_SECRET, cadastrado com `npx wrangler secret put PROXY_SECRET`; o mesmo valor fica em `npx convex env set --prod PROXY_SECRET`).
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "elevva-pharma",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-11-01",
+  "vars": { "CONVEX_SITE": "https://accomplished-echidna-224.convex.site" },
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
+    // só /api/* passa pelo Worker; o resto é servido direto dos arquivos
+    "run_worker_first": ["/api/*"],
     // rotas do site (catálogo, /p/…, /pedido/…, /rifinha…) abrem o index.html; o painel tem regras em public/_redirects
     "not_found_handling": "single-page-application",
     "html_handling": "auto-trailing-slash"

@@ -1,4 +1,3 @@
-import type { SupabaseClient } from '@supabase/supabase-js'
 
 /** "Lista misteriosa": inscrição pública (sem login) e lista para o ADM. Separado do resto do site. */
 export interface SorteioParticipante { id: string; nome: string; telefone: string; created_at: string }
@@ -12,29 +11,6 @@ export interface SorteioApi {
   listar(): Promise<SorteioParticipante[]>
   /** Só ADM logado: apaga TODOS os cadastros. Devolve quantos foram apagados. */
   limpar(): Promise<number>
-}
-
-export function makeSorteioApi(sb: SupabaseClient, friendly: (m: string) => string): SorteioApi {
-  return {
-    async inscrever(nome, telefone) {
-      const { data, error } = await sb.rpc('sorteio_inscrever', { p_nome: nome, p_telefone: telefone })
-      if (error) throw new Error(friendly(error.message))
-      const r = (typeof data === 'string' ? JSON.parse(data) : data) as { ok?: boolean; erro?: string } | null
-      if (r?.ok) return { ok: true }
-      const erro = r?.erro
-      return { ok: false, erro: erro === 'nome_invalido' || erro === 'telefone_invalido' || erro === 'ja_cadastrado' ? erro : 'desconhecido' }
-    },
-    async listar() {
-      const { data, error } = await sb.rpc('sorteio_listar')
-      if (error) throw new Error(/denied|negado|permission/i.test(error.message) ? 'Acesso negado: só o ADM pode ver esta lista.' : friendly(error.message))
-      return (data ?? []) as SorteioParticipante[]
-    },
-    async limpar() {
-      const { data, error } = await sb.rpc('sorteio_limpar')
-      if (error) throw new Error(/denied|negado|permission/i.test(error.message) ? 'Acesso negado: só o ADM pode limpar a lista.' : friendly(error.message))
-      return Number(data ?? 0)
-    },
-  }
 }
 
 /** Modo demonstração: guarda só neste navegador. */

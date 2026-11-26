@@ -4,7 +4,7 @@
  * e aplicam o limite anti-abuso.
  */
 import { ConvexError, v } from 'convex/values'
-import { internalMutation, mutation, query, type MutationCtx } from './_generated/server'
+import { internalMutation, internalQuery, mutation, query, type MutationCtx } from './_generated/server'
 import type { Doc, Id } from './_generated/dataModel'
 import { agora, ehAdmin, perfilLogado } from './lib/acesso'
 import { avisar, config, CONFIG_PADRAO, dentroDoLimite, expediente, moverEstoque } from './lib/base'
@@ -39,21 +39,36 @@ export const iniciarConfig = internalMutation({
   },
 })
 
+/**
+ * Instante usado pelas consultas que dependem do relógio. O Convex guarda o resultado de uma consulta em cache e só a
+ * recalcula quando os dados lidos mudam — então `Date.now()` sozinho podia ficar "congelado" (loja aberta depois de
+ * fechar, link vencido aparecendo válido). O site manda a hora arredondada ao minuto (`agora`), o que faz o cache valer
+ * no máximo 1 minuto. Hora fora de ±10 min do relógio do servidor é ignorada.
+ */
+export const vAgora = v.optional(v.number())
+export function momento(agoraCliente: number | undefined) {
+  const real = Date.now()
+  return agoraCliente != null && Math.abs(agoraCliente - real) <= 10 * 60_000 ? agoraCliente : real
+}
+
 export const categorias = query({
   args: { incluirInativas: v.optional(v.boolean()) },
   handler: async (ctx, a) => {
     const todas = await ctx.db.query('categories').withIndex('por_ordem').collect()
-    return todas.filter((c) => a.incluirInativas || c.ativo).map(saida)
+    // como na v1: categoria inativa só aparece para a ADM
+    const verInativas = a.incluirInativas && ehAdmin(await perfilLogado(ctx))
+    return todas.filter((c) => verInativas || c.ativo).map(saida)
   },
 })
 
-/** Produtos com fotos. Com `incluirInativos` (painel) e ADM logado, inclui o custo. */
+/** Produtos com fotos. Inativos só para a equipe (como na v1); custo só para a ADM. */
 export const produtos = query({
   args: { incluirInativos: v.optional(v.boolean()) },
   handler: async (ctx, a) => {
     const todos = await ctx.db.query('products').withIndex('por_ordem').collect()
-    const lista = todos.filter((p) => a.incluirInativos || p.ativo)
-    const adm = a.incluirInativos && ehAdmin(await perfilLogado(ctx))
+    const eu = a.incluirInativos ? await perfilLogado(ctx) : null
+    const lista = todos.filter((p) => (a.incluirInativos && eu) || p.ativo)
+    const adm = ehAdmin(eu)
     return await Promise.all(lista.map(async (p) => {
       const fotos = await ctx.db.query('product_images').withIndex('por_produto', (q) => q.eq('product_id', p._id)).collect()
       const out: Record<string, unknown> = {
@@ -71,9 +86,9 @@ export const produtos = query({
 
 /** Unidades presas em pedidos abertos com reserva valendo: "Última unidade, reservada por outro cliente". */
 export const reservas = query({
-  args: {},
-  handler: async (ctx) => {
-    const agoraIso = agora()
+  args: { agora: vAgora },
+  handler: async (ctx, a) => {
+    const agoraIso = new Date(momento(a.agora)).toISOString()
     const porProduto = new Map<string, { qtd: number; libera_em: string }>()
     for (const st of STATUS_ABERTOS) {
       const pedidos = await ctx.db.query('orders').withIndex('por_status', (q) => q.eq('status', st)).collect()
@@ -93,21 +108,21 @@ export const reservas = query({
 })
 
 export const horario = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { agora: vAgora },
+  handler: async (ctx, a) => {
     const e = await expediente(ctx)
-    const ms = Date.now()
+    const ms = momento(a.agora)
     return { aberto: abertoEm(e, ms), proxima_abertura: new Date(proximaAbertura(e, ms)).toISOString() }
   },
 })
 
 export const linkPedido = query({
-  args: { token: v.string() },
+  args: { token: v.string(), agora: vAgora },
   handler: async (ctx, a) => {
     const l = await ctx.db.query('order_links').withIndex('por_token', (q) => q.eq('token', a.token)).first()
     if (!l) return { valid: false, motivo: 'Link não encontrado' }
     if (l.usado_em) return { valid: false, motivo: 'Este link já foi usado' }
-    if (l.expira_em < agora()) return { valid: false, motivo: 'Este link expirou (vale 24 horas)' }
+    if (l.expira_em < new Date(momento(a.agora)).toISOString()) return { valid: false, motivo: 'Este link expirou (vale 24 horas)' }
     const s = await ctx.db.get(l.seller_id)
     return {
       valid: true, token: l.token, seller_id: l.seller_id as string, seller_nome: s?.nome, seller_whatsapp: s?.whatsapp ?? null,
@@ -117,18 +132,33 @@ export const linkPedido = query({
   },
 })
 
-/** Cliente recorrente: só o primeiro nome e o endereço mascarado (privacidade). Limite de 30 consultas/10 min por IP. */
+/**
+ * Cliente recorrente. Visitante: só o primeiro nome e a confirmação de que há endereço salvo (nada de CEP, bairro ou cidade);
+ * o frete do endereço salvo é cotado no servidor pelo telefone (/loja/frete). Equipe logada: dados completos.
+ * Limite de 30 consultas/10 min por IP.
+ */
 export const consultarCliente = internalMutation({
   args: { telefone: v.string(), ip: v.string() },
   handler: async (ctx, a) => {
-    if (!(await perfilLogado(ctx)) && !(await dentroDoLimite(ctx, 'lookup:' + a.ip, 30, 600))) return { found: false }
+    const equipe = await perfilLogado(ctx)
+    if (!equipe && !(await dentroDoLimite(ctx, 'lookup:' + a.ip, 30, 600))) return { found: false }
     const c = await ctx.db.query('customers').withIndex('por_telefone', (q) => q.eq('telefone', brPhone(a.telefone))).first()
     if (!c) return { found: false }
+    if (!equipe) return { found: true, nome: primeiroNome(c.nome), endereco: 'Endereço salvo no seu cadastro' }
     return {
       found: true, nome: primeiroNome(c.nome),
       endereco: `${c.bairro || 'Endereço salvo'}, ${c.cidade ?? ''}/${c.uf ?? ''} — CEP ${(c.cep ?? '').slice(0, 3)}••-•••`,
       cep: c.cep ?? null, cidade: c.cidade ?? null, uf: c.uf ?? null,
     }
+  },
+})
+
+/** CEP do endereço salvo de um telefone (uso interno: cotar frete sem mostrar o CEP ao visitante). */
+export const cepSalvo = internalQuery({
+  args: { telefone: v.string() },
+  handler: async (ctx, a) => {
+    const c = await ctx.db.query('customers').withIndex('por_telefone', (q) => q.eq('telefone', brPhone(a.telefone))).first()
+    return c?.cep ?? null
   },
 })
 
@@ -223,6 +253,10 @@ export async function criarPedidoInterno(ctx: MutationCtx, p: PedidoEntrada, ip:
     if (link.parcelas_prefill) parcelas = link.parcelas_prefill
   }
   if (forma === 'pix') parcelas = 1
+  const s = await config(ctx)
+  // parcelas: inteiro entre 1 e o máximo configurado (o navegador não decide isso)
+  if (!Number.isInteger(parcelas) || parcelas < 1) parcelas = 1
+  if (parcelas > s.max_parcelas) throw new ConvexError(`O máximo de parcelas é ${s.max_parcelas}x`)
   if (!itens?.length) throw new ConvexError('Carrinho vazio')
 
   // proteção do site público: no máximo 3 pedidos em aberto por telefone e 20 pedidos/hora por IP
@@ -246,7 +280,11 @@ export async function criarPedidoInterno(ctx: MutationCtx, p: PedidoEntrada, ip:
       cidade: corta(c.cidade, 120), uf: corta(c.uf, 2), numero: corta(c.numero, 30), complemento: corta(c.complemento, 200),
       referencia: corta(c.referencia, 300), updated_at: agora(),
     }
-    if (cliente) { await ctx.db.patch(cliente._id, dados); cliente = (await ctx.db.get(cliente._id))! }
+    if (cliente && canal !== 'vendedor' && !eu) {
+      // site público: o cadastro de um cliente existente NÃO é sobrescrito por quem só digitou o telefone dele;
+      // o endereço informado vale só para este pedido (a equipe atualiza o cadastro se for o caso)
+      cliente = { ...cliente, ...dados }
+    } else if (cliente) { await ctx.db.patch(cliente._id, dados); cliente = (await ctx.db.get(cliente._id))! }
     else cliente = (await ctx.db.get(await ctx.db.insert('customers', { telefone: tel, documento: null, created_at: agora(), ...dados })))!
   }
 
@@ -258,7 +296,6 @@ export async function criarPedidoInterno(ctx: MutationCtx, p: PedidoEntrada, ip:
   if (fr.pendente) { fr.entrega = 'a_combinar'; fr.valor = null; fr.centro = null }
   const centro = fr.centro ? await ctx.db.get(fr.centro) : null
 
-  const s = await config(ctx)
   const exp = await expediente(ctx, s)
   const ms = Date.now()
   const resp = canal === 'site' ? null : seller

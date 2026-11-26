@@ -20,12 +20,25 @@ const CORS = {
 const json = (dados: unknown, status = 200) =>
   new Response(JSON.stringify(dados), { status, headers: { ...CORS, 'Content-Type': 'application/json' } })
 
-/** IP real de quem acessa (Cloudflare → cf-connecting-ip; senão o primeiro do x-forwarded-for). */
-export function ipDe(req: Request) {
-  return req.headers.get('cf-connecting-ip')
-    ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-    ?? req.headers.get('x-real-ip')
-    ?? 'desconhecido'
+/** Comparação em tempo constante (o segredo não vaza pelo tempo de resposta). */
+function iguais(a: string, b: string) {
+  if (a.length !== b.length) return false
+  let d = 0
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return d === 0
+}
+/**
+ * IP real de quem acessa. Em produção (PROXY_SECRET definido) só vale o IP que o Worker do site manda com o segredo:
+ * o Worker lê o cf-connecting-ip do Cloudflare, que o visitante não consegue falsificar. Chamada direta a *.convex.site
+ * (sem o segredo) devolve null e é recusada. Sem PROXY_SECRET (desenvolvimento local) mantém o comportamento antigo.
+ */
+export function ipDe(req: Request): string | null {
+  const segredo = process.env.PROXY_SECRET
+  if (segredo) {
+    if (!iguais(req.headers.get('x-elevva-secret') ?? '', segredo)) return null
+    return req.headers.get('x-elevva-ip')?.trim() || 'desconhecido'
+  }
+  return req.headers.get('cf-connecting-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'desconhecido'
 }
 /** Mensagem de erro de regra de negócio (sem o texto técnico que o Convex acrescenta). */
 export function mensagem(e: unknown) {
@@ -38,34 +51,55 @@ export function mensagem(e: unknown) {
   return limpo.trim() || 'Não foi possível concluir. Tente de novo.'
 }
 
-function rota(path: string, fn: (req: Request, corpo: any, ctx: Parameters<Parameters<typeof httpAction>[0]>[0]) => Promise<Response>) {
+function rota(path: string, fn: (req: Request, corpo: any, ctx: Parameters<Parameters<typeof httpAction>[0]>[0], ip: string) => Promise<Response>) {
   http.route({ path, method: 'OPTIONS', handler: httpAction(async () => new Response(null, { status: 204, headers: CORS })) })
   http.route({
     path, method: 'POST',
     handler: httpAction(async (ctx, req) => {
+      const ip = ipDe(req)
+      if (ip === null) return json({ error: 'Acesso direto não permitido. Use o site.' }, 403)
+      const tamanho = Number(req.headers.get('content-length') ?? 0)
+      if (tamanho > 64 * 1024) return json({ error: 'Pedido grande demais' }, 413)
       let corpo: any
       try { corpo = await req.json() } catch { return json({ error: 'Pedido inválido' }, 400) }
-      try { return await fn(req, corpo, ctx) } catch (e) { return json({ error: mensagem(e) }, 400) }
+      try { return await fn(req, corpo, ctx, ip) } catch (e) { return json({ error: mensagem(e) }, 400) }
     }),
   })
 }
 
-rota('/loja/pedido', async (req, corpo, ctx) => {
-  const r = await ctx.runMutation(internal.loja.criarPedido, { pedido: corpo.pedido, ip: ipDe(req) })
+rota('/loja/pedido', async (_req, corpo, ctx, ip) => {
+  const r = await ctx.runMutation(internal.loja.criarPedido, { pedido: corpo.pedido, ip: ip })
   return json(r)
 })
 
-rota('/loja/cliente', async (req, corpo, ctx) => {
-  const r = await ctx.runMutation(internal.loja.consultarCliente, { telefone: String(corpo.telefone ?? ''), ip: ipDe(req) })
+rota('/loja/cliente', async (_req, corpo, ctx, ip) => {
+  const r = await ctx.runMutation(internal.loja.consultarCliente, { telefone: String(corpo.telefone ?? ''), ip: ip })
   return json(r)
 })
 
-rota('/loja/frete', async (req, corpo, ctx) => {
+rota('/rifinha/reservar', async (_req, corpo, ctx, ip) => {
+  const r = await ctx.runMutation(internal.rifinha.reservar, {
+    numeros: Array.isArray(corpo.numeros) ? corpo.numeros : [], nome: String(corpo.nome ?? ''), telefone: String(corpo.telefone ?? ''), ip: ip })
+  return json(r)
+})
+
+rota('/sorteio/inscrever', async (_req, corpo, ctx, ip) => {
+  const r = await ctx.runMutation(internal.sorteio.inscrever, { nome: String(corpo.nome ?? ''), telefone: String(corpo.telefone ?? ''), ip: ip })
+  return json(r)
+})
+
+rota('/loja/frete', async (_req, corpo, ctx, ip) => {
   // 40 cotações a cada 10 min por IP (protege a cota da SuperFrete)
-  const ok = await ctx.runMutation(internal.loja.limite, { chave: 'frete:' + ipDe(req), limite: 40, janelaSeg: 600 })
+  const ok = await ctx.runMutation(internal.loja.limite, { chave: 'frete:' + ip, limite: 40, janelaSeg: 600 })
   if (!ok) return json({ erro: 'limite', mensagem: 'Muitas consultas de frete. Aguarde alguns minutos.' }, 429)
   try {
-    const r = await ctx.runAction(internal.frete.cotar, { cep: String(corpo.cep ?? ''), items: Array.isArray(corpo.items) ? corpo.items : [] })
+    // endereço salvo: o site só manda o telefone; o CEP é resolvido aqui, sem nunca chegar ao navegador do visitante
+    let cep = String(corpo.cep ?? '')
+    if (!cep && corpo.telefone) {
+      cep = (await ctx.runQuery(internal.loja.cepSalvo, { telefone: String(corpo.telefone) })) ?? ''
+      if (!cep) return json({ erro: 'cep_invalido', mensagem: 'Não encontramos o endereço salvo. Informe o CEP.' }, 400)
+    }
+    const r = await ctx.runAction(internal.frete.cotar, { cep, items: Array.isArray(corpo.items) ? corpo.items : [] })
     if ('status' in r && 'erro' in r) return json({ erro: r.erro, mensagem: r.mensagem }, Number(r.status))
     return json(r)
   } catch (e) {
@@ -73,22 +107,6 @@ rota('/loja/frete', async (req, corpo, ctx) => {
     // nunca travar a venda: devolve "a combinar"
     return json({ quote_id: null, modalidade: 'a_combinar', motivo: 'Erro inesperado na cotação', centro: null, distancia_km: null, sedex: null })
   }
-})
-
-// ───────────── TEMPORÁRIO: recebe as tabelas da v1 (migração). Apagar depois da virada. ─────────────
-http.route({
-  path: '/migracao/receber', method: 'POST',
-  handler: httpAction(async (ctx, req) => {
-    const esperado = process.env.MIGRACAO_HASH
-    if (!esperado) return json({ error: 'migração desligada' }, 404)
-    let corpo: any
-    try { corpo = await req.json() } catch { return json({ error: 'json inválido' }, 400) }
-    const dig = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(corpo?.chave ?? '')))
-    const hash = Array.from(new Uint8Array(dig)).map((b) => b.toString(16).padStart(2, '0')).join('')
-    if (hash !== esperado) return json({ error: 'acesso negado' }, 403)
-    const n = await ctx.runMutation(internal.migracao.receber, { tabela: String(corpo.tabela), linhas: corpo.linhas })
-    return json({ ok: true, tabela: corpo.tabela, linhas: n })
-  }),
 })
 
 export default http

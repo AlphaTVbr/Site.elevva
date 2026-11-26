@@ -80,11 +80,12 @@ export const limpeza = internalMutation({
     for (const q of await ctx.db.query('shipping_quotes').withIndex('por_expira', (x) => x.lt('expira_em', dias(30))).collect()) {
       if ((q.valido_ate ?? q.expira_em) < dias(30)) await ctx.db.delete(q._id)
     }
-    for (const n of await ctx.db.query('notifications_outbox').collect()) {
-      if (n.created_at < dias(30) && (n.enviado_em || n.erro)) await ctx.db.delete(n._id)
+    // em lotes por rodada (a rotina roda todo dia; uma mutation não pode apagar milhares de uma vez)
+    for (const n of await ctx.db.query('notifications_outbox').withIndex('por_criacao', (x) => x.lt('created_at', dias(30))).take(500)) {
+      if (n.enviado_em || n.erro) await ctx.db.delete(n._id)
     }
     for (const e of await ctx.db.query('shipping_errors').withIndex('por_criacao', (x) => x.lt('created_at', dias(90))).collect()) await ctx.db.delete(e._id)
     const limite = Math.floor(ms / 1000) - 2 * 86400
-    for (const r of await ctx.db.query('rate_limits').collect()) if (r.janela < limite) await ctx.db.delete(r._id)
+    for (const r of await ctx.db.query('rate_limits').withIndex('por_janela', (x) => x.lt('janela', limite)).take(1000)) await ctx.db.delete(r._id)
   },
 })

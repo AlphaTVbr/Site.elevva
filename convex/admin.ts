@@ -24,6 +24,14 @@ const CAMPOS_PRODUTO = ['category_id', 'nome', 'slug', 'descricao', 'preco_venda
 
 const slugDe = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'produto'
 
+/** Número digitado no painel: aceita vírgula decimal ("12,50"); vazio → null; inválido/negativo → erro claro (nunca NaN). */
+function numero(valor: unknown, campo: string): number | null {
+  if (valor === null || valor === undefined || valor === '') return null
+  const n = typeof valor === 'number' ? valor : Number(String(valor).trim().replace(/\./g, (m, i, s) => (s.includes(',') ? '' : m)).replace(',', '.'))
+  if (!Number.isFinite(n) || n < 0) throw new ConvexError(`Valor inválido em "${campo}"`)
+  return n
+}
+
 async function slugLivre(ctx: MutationCtx, tabela: 'products' | 'categories', slug: string, proprio?: string) {
   const outro = await ctx.db.query(tabela).withIndex('por_slug', (q) => q.eq('slug', slug)).first()
   if (outro && outro._id !== proprio) throw new ConvexError('Já existe um item com esse nome')
@@ -36,9 +44,9 @@ export const salvarProduto = mutation({
     const p = a.produto ?? {}
     const dados: Record<string, any> = escolher(p, CAMPOS_PRODUTO)
     if ('category_id' in dados) dados.category_id = dados.category_id ? ctx.db.normalizeId('categories', dados.category_id) : null
-    for (const k of ['preco_venda', 'estoque', 'ordem', 'estoque_minimo']) if (k in dados) dados[k] = Number(dados[k] ?? 0)
+    for (const k of ['preco_venda', 'estoque', 'ordem', 'estoque_minimo']) if (k in dados) dados[k] = numero(dados[k], k) ?? 0
     for (const k of ['peso_g', 'altura_cm', 'largura_cm', 'comprimento_cm', 'qtd_atacado', 'preco_atacado']) {
-      if (k in dados) dados[k] = dados[k] === '' || dados[k] == null ? null : Number(dados[k])
+      if (k in dados) dados[k] = numero(dados[k], k)
     }
     if (dados.slug !== undefined) dados.slug = slugDe(String(dados.slug || dados.nome || ''))
 
@@ -78,7 +86,7 @@ export const salvarProduto = mutation({
       } as any)
     }
     if (p.custo !== undefined && p.custo !== null && p.custo !== '') {
-      const custo = Number(p.custo)
+      const custo = numero(p.custo, 'custo')!
       const c = await ctx.db.query('product_costs').withIndex('por_produto', (q) => q.eq('product_id', id)).first()
       if (c) {
         if (c.custo !== custo) {
@@ -192,7 +200,7 @@ export const excluirCategoria = mutation({
     await exigirAdmin(ctx)
     const cid = ctx.db.normalizeId('categories', a.id)
     if (!cid) return
-    const emUso = (await ctx.db.query('products').collect()).some((p) => p.category_id === cid)
+    const emUso = !!(await ctx.db.query('products').withIndex('por_categoria', (q) => q.eq('category_id', cid)).first())
     if (emUso) throw new ConvexError('Não é possível excluir: este item está em uso')
     await ctx.db.delete(cid)
   },
@@ -213,7 +221,14 @@ export const salvarConfiguracoes = mutation({
     const dados: Record<string, any> = escolher(a.config ?? {}, CAMPOS_CONFIG)
     if ('centro_padrao_id' in dados) dados.centro_padrao_id = dados.centro_padrao_id ? ctx.db.normalizeId('shipping_centers', dados.centro_padrao_id) : null
     for (const k of ['raio_motoboy_km', 'reserva_horas', 'max_parcelas', 'resumo_diario_hora', 'fator_rota', 'cotacao_cache_min', 'lembrete_assumir_min',
-      'pacote_peso_g', 'pacote_altura_cm', 'pacote_largura_cm', 'pacote_comprimento_cm']) if (k in dados && dados[k] != null) dados[k] = Number(dados[k])
+      'pacote_peso_g', 'pacote_altura_cm', 'pacote_largura_cm', 'pacote_comprimento_cm']) {
+      if (!(k in dados)) continue
+      const n = numero(dados[k], k)
+      if (n === null) delete dados[k]   // campo apagado: mantém o valor atual (esses campos são obrigatórios)
+      else dados[k] = n
+    }
+    for (const k of ['origem_lat', 'origem_lng']) if (k in dados) dados[k] = dados[k] === '' || dados[k] == null ? null : Number(String(dados[k]).replace(',', '.'))
+    for (const k of ['origem_lat', 'origem_lng']) if (k in dados && dados[k] !== null && !Number.isFinite(dados[k])) throw new ConvexError(`Valor inválido em "${k}"`)
     if (antes._id) await ctx.db.patch(antes._id, { ...dados, updated_at: agora() })
     else {
       const { _id, _creationTime, ...base } = antes
@@ -346,10 +361,11 @@ export const limparErrosFrete = mutation({
 })
 
 export const historico = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { limite: v.optional(v.number()) },
+  handler: async (ctx, a) => {
     await exigirAdmin(ctx)
-    return (await ctx.db.query('audit_log').withIndex('por_criacao').order('desc').take(300)).map(saida)
+    const limite = Math.min(Math.max(Math.floor(a.limite ?? 300), 1), 3000)   // o painel pede mais registros em lotes de 300
+    return (await ctx.db.query('audit_log').withIndex('por_criacao').order('desc').take(limite)).map(saida)
   },
 })
 

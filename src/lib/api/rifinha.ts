@@ -1,4 +1,3 @@
-import type { SupabaseClient } from '@supabase/supabase-js'
 import { brPhone } from '../format'
 import type { PixConfig } from '../../features/rifinha/pix'
 
@@ -47,91 +46,6 @@ export interface RifinhaApi {
 export const TOTAL_PADRAO = 40
 export const TOTAL_MIN = 5
 export const TOTAL_MAX = 200
-
-const ERROS: RifinhaErro[] = ['nome_invalido', 'telefone_invalido', 'numero_invalido', 'numero_ocupado', 'limite_por_telefone']
-
-export function makeRifinhaApi(sb: SupabaseClient, friendly: (m: string) => string): RifinhaApi {
-  const falha = (e: { message: string }) =>
-    new Error(/denied|negado|permission/i.test(e.message) ? 'Acesso negado: só o ADM pode fazer isto.' : friendly(e.message))
-  return {
-    async total() {
-      const { data, error } = await sb.rpc('rifinha_total')
-      if (error || data == null) return TOTAL_PADRAO   // função ainda não existe ou sem conexão: usa o padrão
-      return Number(data)
-    },
-    async totalSalvar(total) {
-      const { data, error } = await sb.rpc('rifinha_total_salvar', { p_total: total })
-      if (error) throw falha(error)
-      const r = (typeof data === 'string' ? JSON.parse(data) : data) as any
-      return r?.ok ? { ok: true, total: Number(r.total) } : { ok: false, erro: String(r?.erro ?? 'desconhecido'), maior: r?.maior != null ? Number(r.maior) : undefined }
-    },
-    async ocupados() {
-      const { data, error } = await sb.rpc('rifinha_ocupados')
-      if (error) throw falha(error)
-      return ((data ?? []) as number[]).map(Number)
-    },
-    async reservar(numeros, nome, telefone) {
-      const { data, error } = await sb.rpc('rifinha_reservar', { p_numeros: numeros, p_nome: nome, p_telefone: telefone })
-      if (error) throw falha(error)
-      const r = (typeof data === 'string' ? JSON.parse(data) : data) as any
-      if (r?.ok) return { ok: true, numeros: (r.numeros ?? []).map(Number), pix: r.pix ?? null, segundos: r.segundos != null ? Number(r.segundos) : undefined }
-      const erro: RifinhaErro = ERROS.includes(r?.erro) ? r.erro : 'desconhecido'
-      return { ok: false, erro, ocupados: (r?.ocupados ?? []).map(Number), restantes: r?.restantes != null ? Number(r.restantes) : undefined }
-    },
-    async status(telefone, numeros) {
-      const { data, error } = await sb.rpc('rifinha_status_reserva', { p_telefone: telefone, p_numeros: numeros })
-      if (error) return null   // função ainda não existe no servidor ou sem conexão: o site usa só o relógio local
-      return ((typeof data === 'string' ? JSON.parse(data) : data) ?? []).map((x: any) => ({ numero: Number(x.numero), estado: x.estado as RifinhaEstado, segundos: x.segundos != null ? Number(x.segundos) : null }))
-    },
-    async expiradas() {
-      const { data, error } = await sb.rpc('rifinha_expiradas')
-      if (error) { if (/does not exist|schema cache|PGRST202|42883/i.test(error.message)) return []; throw falha(error) }
-      return ((data ?? []) as RifinhaExpirada[]).map((r) => ({ ...r, id: Number(r.id), numero: Number(r.numero) }))
-    },
-    async reativar(id, pago = true) {
-      const { data, error } = await sb.rpc('rifinha_reativar', { p_id: id, p_pago: pago })
-      if (error) throw falha(error)
-      const r = (typeof data === 'string' ? JSON.parse(data) : data) as any
-      return r?.ok ? { ok: true } : { ok: false, erro: String(r?.erro ?? 'desconhecido') }
-    },
-    async listar() {
-      const { data, error } = await sb.rpc('rifinha_listar')
-      if (error) throw falha(error)
-      return ((data ?? []) as RifinhaNumero[]).map((r) => ({ ...r, numero: Number(r.numero) }))
-    },
-    async marcarPago(numero, pago) {
-      const { error } = await sb.rpc('rifinha_marcar_pago', { p_numero: numero, p_pago: pago })
-      if (error) throw falha(error)
-    },
-    async liberar(numero) {
-      const { error } = await sb.rpc('rifinha_liberar', { p_numero: numero })
-      if (error) throw falha(error)
-    },
-    async limpar() {
-      const { data, error } = await sb.rpc('rifinha_limpar')
-      if (error) throw falha(error)
-      return Number(data ?? 0)
-    },
-    async configObter() {
-      const { data, error } = await sb.rpc('rifinha_config_obter')
-      if (error) throw falha(error)
-      return (data as PixConfig | null) ?? null
-    },
-    async configSalvar(c) {
-      const { error } = await sb.rpc('rifinha_config_salvar', { p_tipo: c.tipo, p_chave: c.chave, p_recebedor: c.recebedor, p_cidade: c.cidade, p_banco: c.banco ?? null, p_contato_nome: c.contato_nome === undefined ? null : (c.contato_nome ?? ''), p_contato_whatsapp: c.contato_whatsapp === undefined ? null : (c.contato_whatsapp ?? '') })
-      if (error) throw falha(error)
-    },
-    async premios() {
-      const { data, error } = await sb.rpc('rifinha_premios')
-      if (error) throw falha(error)
-      return Array.isArray(data) && data.length ? (data as unknown[]).map(String) : null
-    },
-    async premiosSalvar(premios) {
-      const { error } = await sb.rpc('rifinha_premios_salvar', { p_premios: premios })
-      if (error) throw falha(/premios_invalidos/.test(error.message) ? { message: 'Prêmios inválidos: use de 1 a 5 prêmios, cada um com 2 a 120 caracteres.' } : error)
-    },
-  }
-}
 
 /** Modo demonstração: mesmas regras, guardado só neste navegador. */
 export function makeRifinhaDemo(): RifinhaApi {

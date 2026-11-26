@@ -7,7 +7,7 @@ import { internalMutation, internalQuery, mutation, query } from './_generated/s
 import type { Doc, Id } from './_generated/dataModel'
 import { agora, exigirAdmin, registrar } from './lib/acesso'
 import { saida } from './lib/doc'
-import { verificarMetas } from './lib/vendas'
+import { internal } from './_generated/api'
 
 const n2 = (x: number) => Math.round(x * 100) / 100
 const folhaSaida = (f: Doc<'arremate_folhas'>) => {
@@ -265,7 +265,7 @@ export const confirmar = mutation({
     total = n2(total)
     await ctx.db.patch(f._id, { status: 'confirmada', confirmada_em: agora(), confirmada_por: eu._id })
     await registrar(ctx, eu, 'arremate_confirmado', 'arremate', d._id, null, { dinamica: d.nome, linhas: n, total })
-    await verificarMetas(ctx)
+    await ctx.scheduler.runAfter(0, internal.pedidos.verificarMetasAgendada, {})   // fora da transação (recalcula todas as metas)
     return { linhas: n, total }
   },
 })

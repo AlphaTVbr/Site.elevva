@@ -7,8 +7,10 @@
 import { ConvexError, v } from 'convex/values'
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server'
 import type { Doc } from './_generated/dataModel'
-import { agora, exigirAdmin } from './lib/acesso'
+import { agora, exigirAdmin, perfilLogado } from './lib/acesso'
+import { dentroDoLimite } from './lib/base'
 import { brPhone } from './lib/regras'
+import { momento, vAgora } from './loja'
 
 const PRAZO_MS = 5 * 60_000
 const MAX_POR_TELEFONE = 10
@@ -54,9 +56,9 @@ export const expirar = internalMutation({ args: {}, handler: (ctx) => expirarVen
 export const total = query({ args: {}, handler: (ctx) => totalAtual(ctx) })
 
 export const ocupados = query({
-  args: {},
-  handler: async (ctx) => {
-    const ms = Date.now()
+  args: { agora: vAgora },
+  handler: async (ctx, a) => {
+    const ms = momento(a.agora)
     return (await ctx.db.query('rifinha_numeros').collect()).filter((r) => vivo(r, ms)).map((r) => r.numero).sort((a, b) => a - b)
   },
 })
@@ -70,9 +72,13 @@ export const premios = query({
 })
 
 /** Reserva vários números de uma vez (tudo ou nada). Reservar de novo os próprios números vale como sucesso. */
-export const reservar = mutation({
-  args: { numeros: v.array(v.number()), nome: v.string(), telefone: v.string() },
+export const reservar = internalMutation({   // interna: o site chama por POST /rifinha/reservar (que conhece o IP)
+  args: { numeros: v.array(v.number()), nome: v.string(), telefone: v.string(), ip: v.string() },
   handler: async (ctx, a) => {
+    // anti-abuso: 15 tentativas a cada 10 min por IP (a equipe logada não tem limite)
+    if (!(await perfilLogado(ctx)) && !(await dentroDoLimite(ctx, 'rifinha:' + a.ip, 15, 600))) {
+      throw new ConvexError('Muitas tentativas em pouco tempo. Aguarde alguns minutos e tente de novo.')
+    }
     const nome = a.nome.trim()
     const tel = brPhone(a.telefone)
     if (nome.length < 2 || nome.length > 100) return { ok: false as const, erro: 'nome_invalido' }
@@ -108,9 +114,9 @@ export const reservar = mutation({
 
 /** Situação dos PRÓPRIOS números (pelo telefone): nunca mostra dados de outra pessoa. */
 export const status = query({
-  args: { telefone: v.string(), numeros: v.array(v.number()) },
+  args: { telefone: v.string(), numeros: v.array(v.number()), agora: vAgora },
   handler: async (ctx, a) => {
-    const tel = brPhone(a.telefone), ms = Date.now(), total = await totalAtual(ctx)
+    const tel = brPhone(a.telefone), ms = momento(a.agora), total = await totalAtual(ctx)
     const nums = [...new Set(a.numeros)].filter((n) => n >= 1 && n <= total).sort((x, y) => x - y).slice(0, MAX_POR_TELEFONE)
     const out = []
     for (const numero of nums) {
@@ -172,7 +178,8 @@ export const marcarPago = mutation({
   handler: async (ctx, a) => {
     await exigirAdmin(ctx)
     const r = await ctx.db.query('rifinha_numeros').withIndex('por_numero', (q) => q.eq('numero', a.numero)).first()
-    if (r) await ctx.db.patch(r._id, { pago: a.pago, expira_em: null })
+    // desmarcar o pagamento devolve a reserva ao prazo normal (senão o número ficaria preso para sempre: o cron só expira quem tem prazo)
+    if (r) await ctx.db.patch(r._id, { pago: a.pago, expira_em: a.pago ? null : new Date(Date.now() + PRAZO_MS).toISOString() })
     return !!r
   },
 })
