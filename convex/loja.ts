@@ -267,6 +267,10 @@ export async function criarPedidoInterno(ctx: MutationCtx, p: PedidoEntrada, ip:
     if (!(await dentroDoLimite(ctx, 'pedido:' + (ip ?? 'desconhecido'), 20, 3600))) {
       throw new ConvexError('Muitos pedidos em pouco tempo. Tente de novo em alguns minutos ou fale com a loja pelo WhatsApp.')
     }
+    // freio global: cada pedido reserva estoque; se alguém espalhar pedidos falsos por muitos IPs, o total por hora tem teto
+    if (!(await dentroDoLimite(ctx, 'pedido:global', 40, 3600))) {
+      throw new ConvexError('Estamos com muitos pedidos neste momento. Fale com a loja pelo WhatsApp para finalizar o seu.')
+    }
   }
 
   // cliente: reaproveita o endereço salvo ou grava/atualiza o informado
@@ -360,7 +364,8 @@ export async function criarPedidoInterno(ctx: MutationCtx, p: PedidoEntrada, ip:
   return {
     id: orderId as string, codigo, total, subtotal: sub, seller_id: o.seller_id ?? null, forma_pagamento: forma, parcelas,
     reservado_ate: o.reservado_ate!, entrega: fr.entrega, frete_pendente: fr.pendente, frete_valor: fr.valor, frete_prazo_dias: fr.prazo,
-    status, cliente: { nome: cliente.nome },
+    // visitante só recebe o primeiro nome (o telefone pode ser de outra pessoa: nunca devolver o nome completo do cadastro)
+    status, cliente: { nome: eu ? cliente.nome : primeiroNome(cliente.nome) },
   }
 }
 

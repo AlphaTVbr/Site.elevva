@@ -11,14 +11,19 @@ import { internal } from './_generated/api'
 
 const http = httpRouter()
 
-const CORS = {
+// CORS só no desenvolvimento local (chamada direta do navegador). Em produção (PROXY_SECRET definido) o site fala com o
+// Convex pelo Worker no mesmo domínio, então nenhum site de terceiros precisa (nem pode) chamar estas rotas pelo navegador.
+// Modo desenvolvimento: só vale com ELEVVA_DEV=1 (definido só no Convex de dev). Se PROXY_SECRET sumir da produção, o servidor
+// RECUSA em vez de voltar a confiar em cabeçalhos que o visitante consegue forjar.
+const modoDev = () => process.env.ELEVVA_DEV === '1'
+const cors = (): Record<string, string> => process.env.PROXY_SECRET || !modoDev() ? {} : {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'authorization, content-type',
   'Access-Control-Max-Age': '86400',
 }
 const json = (dados: unknown, status = 200) =>
-  new Response(JSON.stringify(dados), { status, headers: { ...CORS, 'Content-Type': 'application/json' } })
+  new Response(JSON.stringify(dados), { status, headers: { ...cors(), 'Content-Type': 'application/json' } })
 
 /** Comparação em tempo constante (o segredo não vaza pelo tempo de resposta). */
 function iguais(a: string, b: string) {
@@ -38,6 +43,7 @@ export function ipDe(req: Request): string | null {
     if (!iguais(req.headers.get('x-elevva-secret') ?? '', segredo)) return null
     return req.headers.get('x-elevva-ip')?.trim() || 'desconhecido'
   }
+  if (!modoDev()) return null   // sem segredo e fora do modo dev: não aceita (falha fechada)
   return req.headers.get('cf-connecting-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'desconhecido'
 }
 /** Mensagem de erro de regra de negócio (sem o texto técnico que o Convex acrescenta). */
@@ -52,7 +58,7 @@ export function mensagem(e: unknown) {
 }
 
 function rota(path: string, fn: (req: Request, corpo: any, ctx: Parameters<Parameters<typeof httpAction>[0]>[0], ip: string) => Promise<Response>) {
-  http.route({ path, method: 'OPTIONS', handler: httpAction(async () => new Response(null, { status: 204, headers: CORS })) })
+  http.route({ path, method: 'OPTIONS', handler: httpAction(async () => new Response(null, { status: 204, headers: cors() })) })
   http.route({
     path, method: 'POST',
     handler: httpAction(async (ctx, req) => {
@@ -95,12 +101,22 @@ rota('/loja/frete', async (_req, corpo, ctx, ip) => {
   try {
     // endereço salvo: o site só manda o telefone; o CEP é resolvido aqui, sem nunca chegar ao navegador do visitante
     let cep = String(corpo.cep ?? '')
-    if (!cep && corpo.telefone) {
+    const porTelefone = !cep && !!corpo.telefone
+    if (porTelefone) {
+      // consulta por telefone: mesmo limite da consulta de cliente (30 a cada 10 min por IP), e resposta sem localização
+      if (!(await ctx.runMutation(internal.loja.limite, { chave: 'lookup:' + ip, limite: 30, janelaSeg: 600 }))) {
+        return json({ erro: 'limite', mensagem: 'Muitas consultas. Aguarde alguns minutos.' }, 429)
+      }
       cep = (await ctx.runQuery(internal.loja.cepSalvo, { telefone: String(corpo.telefone) })) ?? ''
-      if (!cep) return json({ erro: 'cep_invalido', mensagem: 'Não encontramos o endereço salvo. Informe o CEP.' }, 400)
+      if (!cep) return json({ erro: 'cep_invalido', mensagem: 'Informe o CEP para calcular o frete.' }, 400)
     }
     const r = await ctx.runAction(internal.frete.cotar, { cep, items: Array.isArray(corpo.items) ? corpo.items : [] })
     if ('status' in r && 'erro' in r) return json({ erro: r.erro, mensagem: r.mensagem }, Number(r.status))
+    if (porTelefone) {
+      // só valor e prazo: sem distância, sem centro de envio e sem a lista de cotações (permitiriam triangular o CEP de alguém)
+      const { centro: _c, distancia_km: _d, cotacoes: _l, ...resto } = r as Record<string, unknown>
+      return json({ ...resto, centro: null, distancia_km: null })
+    }
     return json(r)
   } catch (e) {
     await ctx.runMutation(internal.frete.registrarErro, { etapa: 'servidor', mensagem: String(e) }).catch(() => undefined)

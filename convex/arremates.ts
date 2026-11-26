@@ -7,6 +7,7 @@ import { internalMutation, internalQuery, mutation, query } from './_generated/s
 import type { Doc, Id } from './_generated/dataModel'
 import { agora, exigirAdmin, registrar } from './lib/acesso'
 import { saida } from './lib/doc'
+import { exigirImagem } from './lib/imagens'
 import { internal } from './_generated/api'
 
 const n2 = (x: number) => Math.round(x * 100) / 100
@@ -174,6 +175,7 @@ export const registrarFoto = mutation({
   args: { dinamicaId: v.string(), storageId: v.id('_storage'), hash: v.string(), tipo: v.string() },
   handler: async (ctx, a) => {
     const eu = await exigirAdmin(ctx)
+    await exigirImagem(ctx, a.storageId)
     const d = await dinamicaDe(ctx, a.dinamicaId)
     if (await ctx.db.query('arremate_folhas').withIndex('por_hash', (q) => q.eq('foto_hash', a.hash)).first()) {
       await ctx.storage.delete(a.storageId)

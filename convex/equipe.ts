@@ -8,9 +8,10 @@ import { components } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
 import { agora, exigirAdmin, exigirEquipe, perfilLogado, registrar } from './lib/acesso'
 import { saida } from './lib/doc'
+import { exigirImagem } from './lib/imagens'
 import { vRole } from './schema'
 
-const MIN_SENHA = 8
+const MIN_SENHA = 10   // vale para senhas NOVAS (criar membro, redefinir); quem já tem senha de 8 ou 9 continua entrando
 const LIMITE_VENDEDORES = 4
 
 const perfilSaida = (p: Doc<'profiles'>) => {
@@ -264,6 +265,7 @@ export const definirFoto = mutation({
       const arq = await ctx.db.system.get(a.storageId)
       if (!arq || Date.now() - arq._creationTime > 15 * 60_000) throw new ConvexError('Foto inválida. Envie a foto de novo.')
       if (await arquivoEmUso(ctx, a.storageId, eu._id)) throw new ConvexError('Foto inválida. Envie a foto de novo.')
+      await exigirImagem(ctx, a.storageId)
       url = await ctx.storage.getUrl(a.storageId)
       if (!url) throw new ConvexError('Foto inválida')
     }
