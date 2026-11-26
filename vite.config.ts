@@ -4,7 +4,6 @@ import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { fileURLToPath, URL } from 'node:url'
 
-import { cloudflare } from "@cloudflare/vite-plugin";
 
 export default defineConfig({
   // "@/..." aponta para src/ (padrão shadcn: @/components/ui, @/lib/utils)
@@ -62,5 +61,5 @@ export default defineConfig({
         return html.replace(/<link rel="manifest" href="\/manifest\.webmanifest"\s*\/?>/g, '')
       },
     },
-  }, cloudflare()],
+  }],
 })
