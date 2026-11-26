@@ -4,6 +4,8 @@
  * O Convex (convex/http.ts) só aceita o IP quando o segredo confere; chamadas diretas a *.convex.site são recusadas.
  * Todo o resto (arquivos do site) é servido direto pelos assets, sem passar por aqui (run_worker_first: ["/api/*"]).
  */
+import { chaveDeIp } from './ip'
+
 interface Env {
   ASSETS: { fetch: (req: Request) => Promise<Response> }
   CONVEX_SITE: string      // ex.: https://xxxx.convex.site (público, em wrangler.jsonc)
@@ -24,7 +26,8 @@ export default {
     const corpo = await req.arrayBuffer()
     if (corpo.byteLength > LIMITE_CORPO) return new Response('Pedido grande demais', { status: 413 })
 
-    const ip = req.headers.get('cf-connecting-ip') ?? ''
+    // IPv6 agrupado pelo prefixo /64 (um único dono tem 2^64 endereços; sem isso os limites por IP não limitariam ninguém)
+    const ip = chaveDeIp(req.headers.get('cf-connecting-ip') ?? '')
     const headers = new Headers()
     const tipo = req.headers.get('content-type'); if (tipo) headers.set('content-type', tipo)
     const auth = req.headers.get('authorization'); if (auth) headers.set('authorization', auth)   // equipe logada
