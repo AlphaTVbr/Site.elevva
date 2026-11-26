@@ -31,4 +31,4 @@ export function ResultadoFrete({ r }: { r: ShippingResult }) {
 }
 
 /** "1 dia útil" / "3 dias úteis" (prazo da transportadora; 0 ou vazio = não mostra). */
-export const textoPrazo = (d: number) => `${d} ${d === 1 ? 'dia útil' : 'dias úteis'}`
+const textoPrazo = (d: number) => `${d} ${d === 1 ? 'dia útil' : 'dias úteis'}`

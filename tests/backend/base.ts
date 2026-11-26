@@ -3,7 +3,7 @@ import { convexTest } from 'convex-test'
 import schema from '../../convex/schema'
 import { CONFIG_PADRAO } from '../../convex/lib/base'
 
-export const modules = import.meta.glob('../../convex/**/*.*s')
+const modules = import.meta.glob('../../convex/**/*.*s')
 export const novoBanco = () => convexTest(schema, modules)   // o getAuthUserId é simulado em tests/backend/setup.ts
 export type Banco = ReturnType<typeof novoBanco>
 

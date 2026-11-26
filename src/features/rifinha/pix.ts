@@ -8,7 +8,7 @@ export interface PixConfig {
 const campo = (id: string, valor: string) => `${id}${String(valor.length).padStart(2, '0')}${valor}`
 
 /** CRC16-CCITT (poly 0x1021, init 0xFFFF), exigido pelo padrão no fim do código. */
-export function crc16(texto: string): string {
+function crc16(texto: string): string {
   let crc = 0xffff
   for (let i = 0; i < texto.length; i++) {
     crc ^= texto.charCodeAt(i) << 8

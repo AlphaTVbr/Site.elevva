@@ -38,7 +38,7 @@ const DEMO_CENTERS: ShippingCenter[] = [
 ]
 
 /** Data 'AAAA-MM-DD' no fuso de São Paulo */
-export const spDate = (iso: string) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })
+const spDate = (iso: string) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })
 const PAID = ['pago', 'aguardando_entrega', 'em_entrega', 'entregue']
 const r2 = (n: number) => Math.round(n * 100) / 100
 

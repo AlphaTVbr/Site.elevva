@@ -2,7 +2,7 @@
 // o que o ADM salvar sobrescreve campo a campo.
 import { useCatalog } from './store'
 
-export interface Pillar { icone: string; titulo: string; texto: string }
+interface Pillar { icone: string; titulo: string; texto: string }
 export interface Badge { icone: string; titulo: string; sub: string }
 
 export interface SiteContent {
