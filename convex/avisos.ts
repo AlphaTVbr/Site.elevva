@@ -21,14 +21,20 @@ export const enviar = internalAction({
   args: {},
   handler: async (ctx): Promise<string> => {
     const pub = process.env.VAPID_PUBLIC_KEY, priv = process.env.VAPID_PRIVATE_KEY
-    if (!pub || !priv) return 'chaves VAPID ausentes'
+    if (!pub || !priv) {
+      console.error('avisos: chaves VAPID ausentes (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY): nenhum aviso push será enviado')
+      return 'chaves VAPID ausentes'
+    }
     webpush.setVapidDetails(process.env.VAPID_SUBJECT ?? 'mailto:contato@elevvapharma.shop', pub, priv)
 
     const { lote, admins, inscricoes }: Lote = await ctx.runMutation(internal.avisosFila.reservarLote, {})
     if (!lote.length) return 'vazio'
     const adminIds = new Set(admins.map((x) => x.id))
     const ausentes = new Set(admins.filter((x) => x.ausente).map((x) => x.id))
+    let concluidos = 0, comErro = 0
     for (const n of lote) {
+     // um aviso com problema não derruba os demais; se algo inesperado acontecer, ele continua reservado e é refeito em até 5 min
+     try {
       const todas = inscricoes.filter((s) => adminIds.has(s.user_id) && s.user_id !== n.excluir_id)
       const disponiveis = todas.filter((s) => !ausentes.has(s.user_id))
       const alvo = n.destinatario_id ? inscricoes.filter((s) => s.user_id === n.destinatario_id) : n.urgente || !disponiveis.length ? todas : disponiveis
@@ -47,9 +53,21 @@ export const enviar = internalAction({
           else { erro = String(e?.body ?? e).slice(0, 500); passageira = true }
         }
       }
-      // falha passageira (rede, serviço de push fora) sem nenhuma entrega: volta para a fila em vez de se perder
-      if (erro) await ctx.runMutation(internal.avisosFila.registrarErro, { id: n.id, erro, reenfileirar: passageira && entregues === 0 })
+      // todas as inscrições do destino estavam vencidas (e foram removidas): sem entrega e sem erro registrado até aqui
+      if (!erro && alvo.length > 0 && entregues === 0) erro = 'todas as inscrições de push do destino estavam vencidas'
+      if (erro && passageira && entregues === 0) {
+        // falha passageira (rede, serviço de push fora) sem nenhuma entrega: volta para a fila (até 3 tentativas)
+        await ctx.runMutation(internal.avisosFila.registrarErro, { id: n.id, erro })
+      } else {
+        await ctx.runMutation(internal.avisosFila.concluirAviso, { id: n.id, erro })
+      }
+      concluidos++
+      if (erro) comErro++
+     } catch (e) {
+      console.error('avisos: falha inesperada ao enviar o aviso', n.id, e)
+     }
     }
+    console.log(`avisos: ${lote.length} no lote, ${concluidos} concluídos, ${comErro} com erro`)
     return `enviadas ${lote.length}`
   },
 })

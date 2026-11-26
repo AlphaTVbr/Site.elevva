@@ -148,6 +148,7 @@ export default defineSchema({
     tipo: v.string(), titulo: v.string(), corpo: v.string(), url: texto, payload: v.optional(v.any()),
     destinatario_id: nulo(v.id('profiles')), excluir_id: nulo(v.id('profiles')), urgente: v.boolean(), enviar_apos: data,
     enviado_em: data, erro: texto, created_at: v.string(), tentativas: v.optional(v.number()),
+    reservado_em: data,   // aviso "em envio": reservado por uma execução; se ela cair, a reserva vence em 5 min e outra assume
   }).index('por_pendente', ['enviado_em', 'created_at']).index('por_criacao', ['created_at']),
   push_subscriptions: defineTable({
     user_id: v.id('profiles'), endpoint: v.string(), p256dh: v.string(), auth: v.string(), user_agent: texto, created_at: v.string(),
