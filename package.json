@@ -8,6 +8,7 @@
     "build": "vite build && node scripts/prerender.mjs",
     "preview": "npm run build && wrangler dev",
     "typecheck": "tsc --noEmit",
+    "smoke": "node scripts/smoke.mjs",
     "seed:sql": "node scripts/gen-seed-sql.mjs",
     "icons": "pwa-assets-generator --preset minimal-2023 public/logo.svg",
     "deploy": "convex deploy --yes && npm run build && wrangler deploy"
