@@ -67,7 +67,7 @@ export default defineSchema({
     peso_g: numero, altura_cm: numero, largura_cm: numero, comprimento_cm: numero,
     estoque_minimo: v.number(), qtd_atacado: numero, preco_atacado: numero, apresentacao: texto,
     created_at: v.string(), updated_at: v.string(), legado_id: legado,
-  }).index('por_slug', ['slug']).index('por_ordem', ['ordem']).index('por_legado', ['legado_id']),
+  }).index('por_slug', ['slug']).index('por_ordem', ['ordem']).index('por_legado', ['legado_id']).index('por_categoria', ['category_id']),
   product_costs: defineTable({ product_id: v.id('products'), custo: v.number(), updated_at: v.string() }).index('por_produto', ['product_id']),
   product_images: defineTable({
     product_id: v.id('products'), url: v.string(), storage_id: v.optional(v.id('_storage')), storage_path: texto, ordem: v.number(), legado_id: legado,
@@ -147,12 +147,12 @@ export default defineSchema({
   notifications_outbox: defineTable({
     tipo: v.string(), titulo: v.string(), corpo: v.string(), url: texto, payload: v.optional(v.any()),
     destinatario_id: nulo(v.id('profiles')), excluir_id: nulo(v.id('profiles')), urgente: v.boolean(), enviar_apos: data,
-    enviado_em: data, erro: texto, created_at: v.string(),
-  }).index('por_pendente', ['enviado_em', 'created_at']),
+    enviado_em: data, erro: texto, created_at: v.string(), tentativas: v.optional(v.number()),
+  }).index('por_pendente', ['enviado_em', 'created_at']).index('por_criacao', ['created_at']),
   push_subscriptions: defineTable({
     user_id: v.id('profiles'), endpoint: v.string(), p256dh: v.string(), auth: v.string(), user_agent: texto, created_at: v.string(),
   }).index('por_usuario', ['user_id']).index('por_endpoint', ['endpoint']),
-  rate_limits: defineTable({ chave: v.string(), janela: v.number(), n: v.number() }).index('por_chave', ['chave', 'janela']),
+  rate_limits: defineTable({ chave: v.string(), janela: v.number(), n: v.number() }).index('por_chave', ['chave', 'janela']).index('por_janela', ['janela']),
   audit_log: defineTable({
     ator_id: nulo(v.id('profiles')), ator_nome: texto, acao: v.string(), entidade: v.string(), entidade_id: texto,
     antes: v.optional(v.any()), depois: v.optional(v.any()), created_at: v.string(),

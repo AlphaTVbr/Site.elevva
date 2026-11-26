@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { X, Loader2 } from 'lucide-react'
 import { create } from 'zustand'
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { STATUS_COLOR, STATUS_LABEL } from '../lib/format'
 import type { OrderStatus } from '../lib/types'
 
@@ -77,10 +77,19 @@ function useVisibleArea(active: boolean) {
 export function Sheet({ open, onClose, title, children, wide }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; wide?: boolean }) {
   const area = useVisibleArea(open)
   const tecladoAberto = !!area && window.innerHeight - area.height > 120
+  const tituloId = useId()
+  // Esc fecha o modal (teclado)
+  useEffect(() => {
+    if (!open) return
+    const f = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', f)
+    return () => window.removeEventListener('keydown', f)
+  }, [open, onClose])
   return (
     <AnimatePresence>
       {open && (
-        <motion.div className="fixed inset-x-0 top-0 z-50 flex h-dvh items-end justify-center sm:items-center"
+        <motion.div role="dialog" aria-modal="true" aria-labelledby={tituloId}
+          className="fixed inset-x-0 top-0 z-50 flex h-dvh items-end justify-center sm:items-center"
           style={area ? { top: area.top, height: area.height } : undefined}
           initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
           <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
@@ -92,7 +101,7 @@ export function Sheet({ open, onClose, title, children, wide }: { open: boolean;
               tecladoAberto ? 'pb-3' : 'safe-bottom', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}
           >
             <div className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-panel/95 px-5 py-4 backdrop-blur">
-              <h3 className="font-display text-lg tracking-wide">{title}</h3>
+              <h3 id={tituloId} className="font-display text-lg tracking-wide">{title}</h3>
               <button onClick={onClose} className="rounded-full p-2 hover:bg-white/10" aria-label="Fechar"><X className="size-5" /></button>
             </div>
             <div className="px-5 pb-6">{children}</div>

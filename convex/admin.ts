@@ -200,7 +200,7 @@ export const excluirCategoria = mutation({
     await exigirAdmin(ctx)
     const cid = ctx.db.normalizeId('categories', a.id)
     if (!cid) return
-    const emUso = (await ctx.db.query('products').collect()).some((p) => p.category_id === cid)
+    const emUso = !!(await ctx.db.query('products').withIndex('por_categoria', (q) => q.eq('category_id', cid)).first())
     if (emUso) throw new ConvexError('Não é possível excluir: este item está em uso')
     await ctx.db.delete(cid)
   },

@@ -1,6 +1,4 @@
-import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ArremateDetalhe, ArremateDinamica, ArremateFolha, ArremateItem, ArremateLeitura, ArremateLinha, ArrematePadrao, ArremateVenda, DashboardAcoes } from '../types'
-import { prepareImage } from '../image'
 
 /** Vendas de Arremate: só ADM. Nada vira venda antes de `confirmarFolha`. */
 export interface ArrematesApi {
@@ -35,111 +33,6 @@ const toBase64 = (blob: Blob) => new Promise<string>((ok, err) => {
   r.onerror = () => err(new Error('Não consegui preparar a imagem.'))
   r.readAsDataURL(blob)
 })
-const ehHeic = (f: File) => /heic|heif/i.test(f.type) || /\.(heic|heif)$/i.test(f.name)
-
-export function makeArrematesApi(sb: SupabaseClient, friendly: (m: string) => string): ArrematesApi {
-  const must = <T,>(r: { data: T | null; error: any }): T => { if (r.error) throw new Error(friendly(r.error.message)); return r.data as T }
-  const normItem = (i: any): ArremateItem => ({ ...i, preco: n2(i.preco), apelidos: i.apelidos ?? [] })
-  const normVenda = (v: any): ArremateVenda => ({ ...v, preco_unit: n2(v.preco_unit), valor: n2(v.valor) })
-
-  return {
-    async resumo(from, to) {
-      const r = must(await sb.rpc('dashboard_acoes', { p_from: from, p_to: to })) as any
-      const num = (o: any, ...k: string[]) => { const c = { ...o }; for (const x of k) c[x] = Number(c[x] ?? 0); return c }
-      return {
-        ...num(r, 'total', 'itens', 'linhas', 'clientes', 'dinamicas'),
-        por_dia: (r.por_dia ?? []).map((x: any) => num(x, 'total')),
-        por_produto: (r.por_produto ?? []).map((x: any) => num(x, 'un', 'total')),
-        por_grupo: (r.por_grupo ?? []).map((x: any) => num(x, 'total', 'itens', 'clientes')),
-        top_clientes: (r.top_clientes ?? []).map((x: any) => num(x, 'total', 'itens')),
-        por_dinamica: (r.por_dinamica ?? []).map((x: any) => num(x, 'total', 'itens')),
-      }
-    },
-    async listPadroes() {
-      return must(await sb.from('arremate_padroes').select('id,nome,descricao,ativo,ordem').eq('ativo', true).order('ordem')) as ArrematePadrao[]
-    },
-    async listDinamicas() {
-      // o servidor devolve no máximo 1000 linhas por consulta: busca em páginas para os totais não ficarem menores que o real
-      const vendas: any[] = []
-      for (let de = 0; ; de += 1000) {
-        const pag = must(await sb.from('arremate_vendas').select('dinamica_id,valor').order('id').range(de, de + 999)) as any[]
-        vendas.push(...pag)
-        if (pag.length < 1000) break
-      }
-      const ds = await sb.from('arremate_dinamicas').select('*').order('data', { ascending: false }).order('created_at', { ascending: false })
-      return (must(ds) as any[]).map((d) => {
-        const minhas = vendas.filter((v) => v.dinamica_id === d.id)
-        return { ...d, linhas: minhas.length, total: n2(minhas.reduce((s, v) => s + Number(v.valor), 0)) }
-      })
-    },
-    async getDinamica(id) {
-      const [d, i, f, v] = await Promise.all([
-        sb.from('arremate_dinamicas').select('*').eq('id', id).single(),
-        sb.from('arremate_itens').select('*').eq('dinamica_id', id).order('ordem').order('created_at'),
-        sb.from('arremate_folhas').select('*').eq('dinamica_id', id).order('created_at', { ascending: false }),
-        sb.from('arremate_vendas').select('*').eq('dinamica_id', id).order('created_at'),
-      ])
-      return { dinamica: must(d) as any, itens: (must(i) as any[]).map(normItem), folhas: must(f) as any, vendas: (must(v) as any[]).map(normVenda) }
-    },
-    async saveDinamica(d) {
-      const row = { nome: d.nome.trim(), data: d.data, status: d.status ?? 'aberta', ...(d.padrao_id !== undefined ? { padrao_id: d.padrao_id } : {}) }
-      if (d.id) { must(await sb.from('arremate_dinamicas').update(row).eq('id', d.id)); return d.id }
-      const { data: u } = await sb.auth.getUser()
-      return (must(await sb.from('arremate_dinamicas').insert({ ...row, criado_por: u.user?.id }).select('id').single()) as any).id
-    },
-    async deleteDinamica(id) {
-      const { error } = await sb.from('arremate_dinamicas').delete().eq('id', id)
-      if (error) throw new Error(/foreign key|violates/i.test(error.message) ? 'Esta dinâmica tem vendas confirmadas. Exclua as vendas antes.' : friendly(error.message))
-    },
-    async saveItem(i) {
-      const row = { dinamica_id: i.dinamica_id, product_id: i.product_id ?? null, nome: i.nome.trim(), apelidos: (i.apelidos ?? []).map((a) => a.trim()).filter(Boolean),
-        qtd_disponivel: Math.max(0, Math.floor(i.qtd_disponivel)), preco: n2(i.preco), ordem: i.ordem ?? 0 }
-      if (i.id) must(await sb.from('arremate_itens').update(row).eq('id', i.id))
-      else must(await sb.from('arremate_itens').insert(row))
-    },
-    async deleteItem(id) {
-      const { error } = await sb.from('arremate_itens').delete().eq('id', id)
-      if (error) throw new Error(/foreign key|violates/i.test(error.message) ? 'Este item já tem vendas confirmadas e não pode ser excluído.' : friendly(error.message))
-    },
-    async enviarFoto(dinamicaId, file) {
-      const hash = await sha256(file)
-      const { data: existe } = await sb.from('arremate_folhas').select('id,dinamica_id').eq('foto_hash', hash).maybeSingle()
-      if (existe) throw new Error('Esta foto já foi enviada antes. A mesma folha não pode ser registrada duas vezes.')
-      const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg'
-      const path = `${dinamicaId}/${hash}.${ext}`
-      const tipo = file.type || (ehHeic(file) ? 'image/heic' : 'image/jpeg')
-      const up = await sb.storage.from('arremates').upload(path, file, { contentType: tipo, upsert: false })
-      if (up.error && !/exists|duplicate/i.test(up.error.message)) throw new Error(friendly(up.error.message))
-      const { data: u } = await sb.auth.getUser()
-      const { data, error } = await sb.from('arremate_folhas')
-        .insert({ dinamica_id: dinamicaId, origem: 'foto', foto_path: path, foto_tipo: tipo, foto_hash: hash, criado_por: u.user?.id }).select('*').single()
-      if (error) throw new Error(/duplicate|unique/i.test(error.message) ? 'Esta foto já foi enviada antes.' : friendly(error.message))
-      return data as any
-    },
-    async criarFolhaManual(dinamicaId) {
-      const { data: u } = await sb.auth.getUser()
-      return must(await sb.from('arremate_folhas').insert({ dinamica_id: dinamicaId, origem: 'manual', status: 'lida', criado_por: u.user?.id }).select('*').single()) as any
-    },
-    async urlFoto(path) {
-      const { data } = await sb.storage.from('arremates').createSignedUrl(path, 600)
-      return data?.signedUrl ?? null
-    },
-    async confirmarFolha(folhaId, linhas) {
-      const payload = linhas.filter((l) => !l.ignorar).map((l) => ({
-        ref: l.ref, item_id: l.livre ? null : l.item_id, cliente: l.cliente, qtd: l.qtd, grupo: l.grupo ?? '', obs: l.obs ?? '',
-        valor: l.livre ? l.valor ?? null : null, produto_lido: l.livre ? l.produto_lido ?? '' : '',
-      }))
-      const r = must(await sb.rpc('arremate_confirmar', { p_folha: folhaId, p_linhas: payload })) as any
-      return { linhas: Number(r.linhas), total: n2(r.total) }
-    },
-    async descartarFolha(folha) {
-      if (folha.status === 'confirmada') throw new Error('Folha confirmada não pode ser descartada.')
-      if (folha.foto_path) await sb.storage.from('arremates').remove([folha.foto_path])
-      must(await sb.from('arremate_folhas').delete().eq('id', folha.id))
-    },
-    async excluirVenda(id) { must(await sb.rpc('arremate_excluir_venda', { p_venda: id })) },
-  }
-}
 
 /** Modo demonstração: tudo em memória; a "leitura" da foto é simulada a partir dos itens cadastrados. */
 export function makeArrematesDemo(): ArrematesApi {

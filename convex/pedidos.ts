@@ -7,7 +7,8 @@
  * aguardando alguém assumir. Quem mexe: ADM ou quem vendeu/é responsável. Liberar envio: ADM ou responsável.
  */
 import { ConvexError, v } from 'convex/values'
-import { mutation, query, type MutationCtx, type QueryCtx } from './_generated/server'
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server'
+import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
 import { agora, exigirAdmin, exigirEquipe, perfilLogado, registrar } from './lib/acesso'
 import { avisar, config, devolverEstoque, expediente } from './lib/base'
@@ -16,6 +17,9 @@ import { brl, diaSP, estaPago, minutosUteisEntre, primeiroNome, ROTULO_STATUS, s
 import { limitesISO, verificarMetas } from './lib/vendas'
 import { criarPedidoInterno, momento, vAgora, vPedidoEntrada } from './loja'
 import { vPay, vStatus } from './schema'
+
+/** "Meta batida": roda logo depois do pagamento/venda, em outra transação (não atrasa nem conflita com a confirmação). */
+export const verificarMetasAgendada = internalMutation({ args: {}, handler: async (ctx) => { await verificarMetas(ctx) } })
 
 type Perfil = Doc<'profiles'>
 type Pedido = Doc<'orders'>
@@ -130,7 +134,7 @@ async function confirmarPagamentoInterno(ctx: MutationCtx, eu: Perfil, o: Pedido
   await avisar(ctx, { tipo: 'pagamento_confirmado', titulo: `✅ Pagamento confirmado · ${primeiroNome(o.cliente_nome)}`,
     corpo: `${vend ?? 'Sem vendedor'} · ${brl(prod)}${frete > 0 ? ' + frete ' + brl(frete) : ''} via ${forma === 'pix' ? 'Pix' : 'crédito'} · ok de ${eu.nome}`,
     url: `/painel/pedidos?id=${o._id}`, payload: { order_id: o._id } })
-  await verificarMetas(ctx)
+  await ctx.scheduler.runAfter(0, internal.pedidos.verificarMetasAgendada, {})   // fora da transação do pagamento (recalcula todas as metas)
 }
 
 export const confirmarPagamento = mutation({

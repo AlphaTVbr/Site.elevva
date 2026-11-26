@@ -18,6 +18,15 @@
 /checkout
   X-Robots-Tag: noindex
 
+/
+  Cache-Control: no-cache
+
+/index.html
+  Cache-Control: no-cache
+
+/sitemap.xml
+  Cache-Control: public, max-age=3600
+
 /sw.js
   Cache-Control: no-cache
   Service-Worker-Allowed: /

@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { lazy, Suspense, useEffect, type ComponentType } from 'react'
 import { Spinner, Toaster } from './components/ui'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { GoldDust } from './components/fx'
 import { PublicLayout } from './features/catalog/PublicLayout'
 import { HomePage } from './features/catalog/HomePage'
@@ -61,12 +62,14 @@ function ScrollTop() {
 }
 
 export default function App() {
+  const { pathname } = useLocation()
   return (
     <>
       <div className="bg-cyber" />
       <GoldDust />
       <ScrollTop />
       <Toaster />
+      <ErrorBoundary resetKey={pathname}>
       <Suspense fallback={<Spinner label="Carregando…" />}>
         <Routes>
           <Route element={<PublicLayout />}>
@@ -107,6 +110,7 @@ export default function App() {
           <Route path="*" element={<RotaDesconhecida />} />
         </Routes>
       </Suspense>
+      </ErrorBoundary>
     </>
   )
 }

@@ -33,6 +33,7 @@ export const enviar = internalAction({
       const disponiveis = todas.filter((s) => !ausentes.has(s.user_id))
       const alvo = n.destinatario_id ? inscricoes.filter((s) => s.user_id === n.destinatario_id) : n.urgente || !disponiveis.length ? todas : disponiveis
       let erro: string | null = alvo.length ? null : n.destinatario_id ? 'destinatário sem push ativo' : 'nenhum ADM com push ativo'
+      let entregues = 0, passageira = false
       for (const s of alvo) {
         try {
           await webpush.sendNotification(
@@ -40,12 +41,14 @@ export const enviar = internalAction({
             JSON.stringify({ title: n.titulo, body: n.corpo, url: n.url, tag: `${n.tipo}-${n.id}`, urgente: n.urgente }),
             { urgency: n.urgente ? 'high' : 'normal', TTL: 60 * 60 * 24 },
           )
+          entregues++
         } catch (e: any) {
           if (e?.statusCode === 404 || e?.statusCode === 410) await ctx.runMutation(internal.avisosFila.removerInscricao, { id: s.id })
-          else erro = String(e?.body ?? e).slice(0, 500)
+          else { erro = String(e?.body ?? e).slice(0, 500); passageira = true }
         }
       }
-      if (erro) await ctx.runMutation(internal.avisosFila.registrarErro, { id: n.id, erro })
+      // falha passageira (rede, serviço de push fora) sem nenhuma entrega: volta para a fila em vez de se perder
+      if (erro) await ctx.runMutation(internal.avisosFila.registrarErro, { id: n.id, erro, reenfileirar: passageira && entregues === 0 })
     }
     return `enviadas ${lote.length}`
   },

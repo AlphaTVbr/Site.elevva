@@ -27,11 +27,17 @@ export const reservarLote = internalMutation({
   },
 })
 
+/** Registra a falha. Com `reenfileirar` (falha passageira e nenhuma entrega feita), devolve o aviso à fila, até 3 tentativas. */
 export const registrarErro = internalMutation({
-  args: { id: v.string(), erro: v.string() },
+  args: { id: v.string(), erro: v.string(), reenfileirar: v.optional(v.boolean()) },
   handler: async (ctx, a) => {
     const id = ctx.db.normalizeId('notifications_outbox', a.id)
-    if (id) await ctx.db.patch(id, { erro: a.erro })
+    if (!id) return
+    const n = await ctx.db.get(id)
+    if (!n) return
+    const tentativas = (n.tentativas ?? 0) + 1
+    if (a.reenfileirar && tentativas < 3) await ctx.db.patch(id, { enviado_em: null, tentativas, erro: a.erro })
+    else await ctx.db.patch(id, { erro: a.erro, tentativas })
   },
 })
 

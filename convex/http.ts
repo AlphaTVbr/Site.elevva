@@ -109,20 +109,4 @@ rota('/loja/frete', async (_req, corpo, ctx, ip) => {
   }
 })
 
-// ───────────── TEMPORÁRIO: recebe as tabelas da v1 (migração). Apagar depois da virada. ─────────────
-http.route({
-  path: '/migracao/receber', method: 'POST',
-  handler: httpAction(async (ctx, req) => {
-    const esperado = process.env.MIGRACAO_HASH
-    if (!esperado) return json({ error: 'migração desligada' }, 404)
-    let corpo: any
-    try { corpo = await req.json() } catch { return json({ error: 'json inválido' }, 400) }
-    const dig = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(corpo?.chave ?? '')))
-    const hash = Array.from(new Uint8Array(dig)).map((b) => b.toString(16).padStart(2, '0')).join('')
-    if (hash !== esperado) return json({ error: 'acesso negado' }, 403)
-    const n = await ctx.runMutation(internal.migracao.receber, { tabela: String(corpo.tabela), linhas: corpo.linhas })
-    return json({ ok: true, tabela: corpo.tabela, linhas: n })
-  }),
-})
-
 export default http
