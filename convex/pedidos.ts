@@ -122,7 +122,8 @@ async function confirmarPagamentoInterno(ctx: MutationCtx, eu: Perfil, o: Pedido
   const prod = Math.round((valor - frete) * 100) / 100
   await atualizar(ctx, o._id, { status: 'pago', pago_valor: valor, pago_produtos: prod, pago_frete: frete, pago_forma: forma, pago_por: eu._id,
     pago_em: agora(), reservado_ate: null })
-  await historico(ctx, o, 'pago', eu, `Recebido ${brl(valor)} via ${forma}` + (frete > 0 ? ` (produtos ${brl(prod)} + frete ${brl(frete)})` : ''))
+  await historico(ctx, o, 'pago', eu, `Recebido ${brl(valor)} via ${forma}` + (frete > 0 ? ` (produtos ${brl(prod)} + frete ${brl(frete)})` : '')
+    + (Math.abs(valor - o.total) > 0.009 ? ` · atenção: ${brl(Math.abs(valor - o.total))} ${valor > o.total ? 'a mais' : 'a menos'} que o total do pedido (${brl(o.total)})` : ''))
   await registrar(ctx, eu, 'confirmar_pagamento', 'pedido', o.codigo, { status: o.status, total: o.total },
     { status: 'pago', valor_recebido: valor, produtos: prod, frete, forma })
   const vend = o.seller_id ? (await ctx.db.get(o.seller_id))?.nome : null

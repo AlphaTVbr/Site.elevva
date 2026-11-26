@@ -25,6 +25,7 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
   const { settings } = useCatalog()
   const [busy, setBusy] = useState<string | null>(null)
   const [valor, setValor] = useState('')
+  const [ciente, setCiente] = useState(false)   // ciente da diferença entre o valor recebido e o total do pedido
   const [forma, setForma] = useState<PayMethod>('pix')
   const [desc, setDesc] = useState('')
   const [freteV, setFreteV] = useState('')
@@ -37,7 +38,7 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
 
   useEffect(() => {
     if (!o) return
-    setValor(o.total.toFixed(2)); setForma(o.forma_pagamento); setDesc(String(o.desconto_pct || ''))
+    setValor(o.total.toFixed(2)); setCiente(false); setForma(o.forma_pagamento); setDesc(String(o.desconto_pct || ''))
     setFreteV(o.frete_combinado_valor != null ? String(o.frete_combinado_valor) : ''); setFreteM(o.frete_combinado_meio ?? '')
     setRastreio(o.rastreio ?? ''); setReUser(o.responsavel_id ?? ''); setReCenter(o.envio_centro_id ?? ''); setReMotivo('')
   }, [o?.id, o?.total, o?.rastreio, o?.responsavel_id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -141,14 +142,23 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
     corpoPasso = (
       <>
         <div className="grid grid-cols-2 gap-2">
-          <Field label="Valor total recebido"><Input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value.replace(',', '.'))} /></Field>
+          <Field label="Valor total recebido"><Input inputMode="decimal" value={valor} onChange={(e) => { setValor(e.target.value.replace(',', '.')); setCiente(false) }} /></Field>
           <Field label="Forma"><Select value={forma} onChange={(e) => setForma(e.target.value as PayMethod)}><option value="pix">Pix</option><option value="credito">Crédito</option></Select></Field>
         </div>
         {o.entrega === 'sedex' && o.frete_sedex_valor != null && Number(valor) > 0 && (
           <p className="text-xs text-white/60">O sistema separa: produtos {brl(Number(valor) - Math.min(o.frete_sedex_valor, Number(valor)))} + frete {brl(Math.min(o.frete_sedex_valor, Number(valor)))} (repasse, fora do faturamento).</p>
         )}
-        {Math.abs(Number(valor) - o.total) > 0.009 && Number(valor) > 0 && <p className="text-xs text-amber-300">Atenção: o valor é diferente do total do pedido ({brl(o.total)}).</p>}
-        <Button className="w-full" loading={busy === 'pay'} onClick={() => run('pay', () => api.confirmPayment(o.id, Number(valor), forma), 'Pagamento confirmado')}>
+        {Math.abs(Number(valor) - o.total) > 0.009 && Number(valor) > 0 && (
+          <div className="rounded-xl border border-amber-300/40 bg-amber-300/10 p-3 text-xs text-amber-200">
+            <p className="font-semibold">Atenção: o valor recebido é {brl(Math.abs(Number(valor) - o.total))} {Number(valor) > o.total ? 'maior' : 'menor'} que o total do pedido ({brl(o.total)}).</p>
+            <p className="mt-1 text-amber-100/80">O caixa conta o que você recebeu, mas os relatórios, as metas e o lucro contam só os itens do pedido. {Number(valor) > o.total ? 'Se o cliente levou mais alguma coisa, feche e adicione o item ao pedido antes de confirmar.' : 'Se foi desconto, use o botão de desconto do pedido.'}</p>
+            <label className="mt-2 flex items-start gap-2 text-amber-100">
+              <input type="checkbox" className="mt-0.5" checked={ciente} onChange={(e) => setCiente(e.target.checked)} />
+              <span>Estou ciente da diferença e quero confirmar assim mesmo</span>
+            </label>
+          </div>
+        )}
+        <Button className="w-full" loading={busy === 'pay'} disabled={Number(valor) > 0 && Math.abs(Number(valor) - o.total) > 0.009 && !ciente} onClick={() => run('pay', () => api.confirmPayment(o.id, Number(valor), forma), 'Pagamento confirmado')}>
           <CheckCircle2 className="size-4" /> Confirmar pagamento
         </Button>
         {btnWhats('secundario')}
