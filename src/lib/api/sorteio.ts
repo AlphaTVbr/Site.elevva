@@ -1,8 +1,8 @@
 
 /** "Lista misteriosa": inscrição pública (sem login) e lista para o ADM. Separado do resto do site. */
 export interface SorteioParticipante { id: string; nome: string; telefone: string; created_at: string }
-export type SorteioErro = 'nome_invalido' | 'telefone_invalido' | 'ja_cadastrado'
-export type SorteioResultado = { ok: true } | { ok: false; erro: SorteioErro | 'desconhecido' }
+type SorteioErro = 'nome_invalido' | 'telefone_invalido' | 'ja_cadastrado'
+type SorteioResultado = { ok: true } | { ok: false; erro: SorteioErro | 'desconhecido' }
 
 export interface SorteioApi {
   /** Público: a função do banco devolve {ok:true} ou {ok:false, erro}. Nunca lança por regra de negócio. */

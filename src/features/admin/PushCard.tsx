@@ -10,7 +10,7 @@ function b64ToBytes(b64: string) {
   const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'))
   return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)))
 }
-export const isStandalone = () =>
+const isStandalone = () =>
   window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true
 
 /** Push só para ADM e só no PWA instalado na tela inicial. */
