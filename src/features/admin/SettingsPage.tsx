@@ -143,7 +143,7 @@ export function SettingsPage() {
             </Select>
           </Field>
         </div>
-        <p className="mt-2 text-[11px] text-white/40">O raio do motoboy é de cada centro (em Centros de envio). O token do provedor fica guardado no servidor (Supabase › Edge Functions › Secrets), nunca no site.</p>
+        <p className="mt-2 text-[11px] text-white/40">O raio do motoboy é de cada centro (em Centros de envio). O token do provedor fica guardado no servidor (painel do Convex › Settings › Environment Variables), nunca no site.</p>
         <div className={cx('mt-4 rounded-xl p-3 ring-1', testeLigado ? 'bg-amber-400/10 ring-amber-400/40' : 'bg-white/[.03] ring-white/10')}>
           <p className="mb-2 text-sm font-medium">Modo de teste {testeLigado && <span className="text-amber-300">— LIGADO</span>}</p>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!s.frete_preco_teste} onChange={(e) => up('frete_preco_teste', e.target.checked)} /> Preço do Sedex simulado pela distância (sem chamar o provedor)</label>
