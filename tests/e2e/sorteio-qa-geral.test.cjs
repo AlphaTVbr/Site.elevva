@@ -70,7 +70,8 @@ const ok=(n,c,x='')=>{R.push([c?'OK ':'FALHA',n,x]); };
  // copiar
  await p.click('button:has-text("Copiar lista")'); await p.waitForSelector('text=Copiado!'); const clip=await p.evaluate(()=>navigator.clipboard.readText());
  const esp=nomes.map((n,i)=>`${n} - (21) 9${String(1000000+i).slice(0,4)}-${String(1000000+i).slice(4)}`).join('\n');
- ok('A07 cópia: um por linha, "Nome - Telefone"', clip.split('\n').length===12 && clip.split('\n')[0]==='Ana Lima - (21) 91000-0000', clip.split('\n').slice(0,2).join(' // '));
+ const cl=clip.replace(/\r\n/g,'\n');   // o Chrome no Windows devolve \r\n da área de transferência
+ ok('A07 cópia: um por linha, "Nome - Telefone"', cl.split('\n').length===12 && cl.split('\n')[0]==='Ana Lima - (21) 91000-0000', cl.split('\n').slice(0,2).join(' // '));
  // sorteador: limites
  const inp=p.locator('input[type=number]');
  await inp.fill('99'); ok('A08 ganhadores 99 -> limitado a 10', (await inp.inputValue())==='10', await inp.inputValue());
@@ -85,12 +86,16 @@ const ok=(n,c,x='')=>{R.push([c?'OK ':'FALHA',n,x]); };
  const href=await p.locator('a[aria-label^="Chamar"]').first().getAttribute('href'); ok('A13 link do WhatsApp válido (wa.me/55…)', /^https:\/\/wa\.me\/55219\d{8}\?text=/.test(href), href.slice(0,40));
  ok('A14 links abrem em nova aba com noreferrer', (await p.locator('a[aria-label^="Chamar"]').first().getAttribute('rel'))==='noreferrer');
  // segunda rodada sem repetir
- await p.locator('button:has-text("Sortear de novo")').click(); await p.waitForSelector('button:has-text("Sortear")[disabled]',{timeout:2000}).catch(()=>{}); await p.waitForSelector('a[aria-label^="Chamar"]',{timeout:6000});
+ await p.locator('button:has-text("Sortear de novo")').click(); await p.waitForSelector('button:has-text("Sortear")[disabled]',{timeout:2000}).catch(()=>{});
+ // espera a rodada TERMINAR antes de ler os links (os da rodada anterior ainda saem da tela com animação)
+ await p.waitForSelector('button:has-text("Sortear de novo"):not([disabled]), :text("Todos já foram sorteados")',{timeout:8000}); await p.waitForSelector('a[aria-label^="Chamar"]',{timeout:6000});
  const w2=await p.locator('a[aria-label^="Chamar"]').evaluateAll(a=>a.map(x=>x.getAttribute('aria-label')));
  ok('A15 2ª rodada não repete ganhadores da 1ª', w2.every(x=>!w1.includes(x)), w2.length+' ganhadores');
  // terceira: só restam 2
  ok('A16 limite cai para o que resta (2)', true, 'max='+await inp.getAttribute('max'));
- await p.locator('button:has-text("Sortear de novo")').click(); await p.waitForSelector('button:has-text("Sortear")[disabled]',{timeout:2000}).catch(()=>{}); await p.waitForSelector('a[aria-label^="Chamar"]',{timeout:6000});
+ await p.locator('button:has-text("Sortear de novo")').click(); await p.waitForSelector('button:has-text("Sortear")[disabled]',{timeout:2000}).catch(()=>{});
+ // espera a rodada TERMINAR antes de ler os links (os da rodada anterior ainda saem da tela com animação)
+ await p.waitForSelector('button:has-text("Sortear de novo"):not([disabled]), :text("Todos já foram sorteados")',{timeout:8000}); await p.waitForSelector('a[aria-label^="Chamar"]',{timeout:6000});
  const w3=await p.locator('a[aria-label^="Chamar"]').evaluateAll(a=>a.map(x=>x.getAttribute('aria-label')));
  ok('A17 3ª rodada sorteia só os 2 restantes', w3.length===2 && w3.every(x=>!w1.includes(x)&&!w2.includes(x)), ''+w3.length);
  ok('A18 esgotados: aviso e botão desabilitado', (await p.locator('text=Todos já foram sorteados').count())===1 && await p.locator('button:has-text("Sortear de novo")').isDisabled());
