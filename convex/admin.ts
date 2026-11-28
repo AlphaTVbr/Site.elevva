@@ -30,7 +30,30 @@ const escolher = <T extends Record<string, unknown>>(obj: T, campos: readonly st
 // ───────────── produtos ─────────────
 
 const CAMPOS_PRODUTO = ['category_id', 'nome', 'slug', 'descricao', 'preco_venda', 'estoque', 'ativo', 'destaque', 'ordem', 'cor',
-  'peso_g', 'altura_cm', 'largura_cm', 'comprimento_cm', 'estoque_minimo', 'qtd_atacado', 'preco_atacado', 'apresentacao'] as const
+  'peso_g', 'altura_cm', 'largura_cm', 'comprimento_cm', 'estoque_minimo', 'qtd_atacado', 'preco_atacado', 'apresentacao',
+  'oferta_progressiva'] as const
+
+/**
+ * Oferta progressiva do produto: exatamente 3 opções (quantidade e preço TOTAL do pacote). null/vazio desliga.
+ * Regras: quantidades inteiras e diferentes; cada opção sai por unidade mais barata que a anterior.
+ */
+function ofertaValida(valor: unknown): { qtd: number; preco_total: number }[] | null {
+  if (valor === null || valor === undefined) return null
+  if (!Array.isArray(valor) || valor.length !== 3) throw new ConvexError('A oferta precisa ter exatamente 3 opções')
+  const ops = valor.map((o: any) => ({ qtd: Number(o?.qtd), preco_total: Math.round(Number(o?.preco_total) * 100) / 100 }))
+  for (const o of ops) {
+    if (!Number.isInteger(o.qtd) || o.qtd < 1 || o.qtd > 99) throw new ConvexError('Quantidade da oferta inválida (número inteiro de 1 a 99)')
+    if (!Number.isFinite(o.preco_total) || o.preco_total <= 0) throw new ConvexError('Preço total da oferta inválido')
+  }
+  ops.sort((a, b) => a.qtd - b.qtd)
+  for (let i = 1; i < ops.length; i++) {
+    if (ops[i].qtd === ops[i - 1].qtd) throw new ConvexError('As quantidades da oferta não podem repetir')
+    if (ops[i].preco_total / ops[i].qtd >= ops[i - 1].preco_total / ops[i - 1].qtd) {
+      throw new ConvexError(`Na oferta, ${ops[i].qtd} unidades precisam sair por menos que ${ops[i - 1].qtd} (preço por unidade cada vez menor)`)
+    }
+  }
+  return ops
+}
 
 const slugDe = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'produto'
 
@@ -82,6 +105,7 @@ export const salvarProduto = mutation({
     if ('nome' in dados) dados.nome = textoValido(dados.nome, 'nome', 200, 'Informe o nome do produto')   // também ao editar: não deixa esvaziar
     for (const k of ['descricao', 'apresentacao', 'cor']) if (k in dados && dados[k] != null) dados[k] = textoValido(dados[k], k, k === 'descricao' ? 5000 : 200)
     for (const k of ['ativo', 'destaque']) if (k in dados) dados[k] = booleano(dados[k], k)
+    if ('oferta_progressiva' in dados) dados.oferta_progressiva = ofertaValida(dados.oferta_progressiva)
     for (const k of ['preco_venda', 'estoque', 'ordem', 'estoque_minimo']) if (k in dados) dados[k] = numero(dados[k], k) ?? 0
     for (const k of ['peso_g', 'altura_cm', 'largura_cm', 'comprimento_cm', 'qtd_atacado', 'preco_atacado']) {
       if (k in dados) dados[k] = numero(dados[k], k)
@@ -104,6 +128,11 @@ export const salvarProduto = mutation({
           { nome: antes.nome, preco_venda: antes.preco_venda, qtd_atacado: antes.qtd_atacado ?? null, preco_atacado: antes.preco_atacado ?? null },
           { nome: resto.nome ?? antes.nome, preco_venda: resto.preco_venda ?? antes.preco_venda, qtd_atacado: resto.qtd_atacado ?? antes.qtd_atacado ?? null, preco_atacado: resto.preco_atacado ?? antes.preco_atacado ?? null })
       }
+      if (resto.oferta_progressiva !== undefined && JSON.stringify(resto.oferta_progressiva ?? null) !== JSON.stringify(antes.oferta_progressiva ?? null)) {
+        await registrar(ctx, eu, 'alterar_preco', 'produto', pid,
+          { nome: antes.nome, oferta_progressiva: antes.oferta_progressiva ?? null },
+          { nome: resto.nome ?? antes.nome, oferta_progressiva: resto.oferta_progressiva ?? null })
+      }
       if (estoque !== undefined && estoque !== antes.estoque) {
         const atual = (await ctx.db.get(pid))!
         const custo = (await ctx.db.query('product_costs').withIndex('por_produto', (q) => q.eq('product_id', pid)).first())?.custo ?? null
@@ -119,7 +148,7 @@ export const salvarProduto = mutation({
       const ultimo = await ctx.db.query('products').withIndex('por_ordem').order('desc').first()
       id = await ctx.db.insert('products', {
         category_id: null, descricao: '', preco_venda: 0, estoque: 0, ativo: true, destaque: false, ordem: (ultimo?.ordem ?? 0) + 1, cor: '#7c3aed',
-        peso_g: null, altura_cm: null, largura_cm: null, comprimento_cm: null, estoque_minimo: 0, qtd_atacado: null, preco_atacado: null, apresentacao: null,
+        peso_g: null, altura_cm: null, largura_cm: null, comprimento_cm: null, estoque_minimo: 0, qtd_atacado: null, preco_atacado: null, apresentacao: null, oferta_progressiva: null,
         ...dados, nome, slug, created_at: agora(), updated_at: agora(),
       } as any)
     }

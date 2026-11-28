@@ -1,4 +1,4 @@
-import type { OrderStatus, PayMethod } from './types'
+import type { OpcaoOferta, OrderStatus, PayMethod } from './types'
 
 export const brl = (v: number | null | undefined) =>
   (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -7,6 +7,35 @@ export const brl = (v: number | null | undefined) =>
 export function unitPrice(p: { preco_venda: number; qtd_atacado?: number | null; preco_atacado?: number | null }, qtd: number) {
   return p.qtd_atacado && p.preco_atacado != null && qtd >= p.qtd_atacado ? p.preco_atacado : p.preco_venda
 }
+
+// ── oferta progressiva (mesma regra do servidor: convex/lib/regras.ts › precoDaLinha) ──
+// Com oferta, o preço vem do PACOTE da quantidade escolhida, e só essas quantidades são vendáveis.
+type ComOferta = { preco_venda: number; qtd_atacado?: number | null; preco_atacado?: number | null; oferta_progressiva?: OpcaoOferta[] | null }
+
+/** Opções da oferta em ordem de quantidade (null = produto sem oferta). */
+export function ofertaDe(p: Pick<ComOferta, 'oferta_progressiva'>): OpcaoOferta[] | null {
+  const o = p.oferta_progressiva
+  return o && o.length ? [...o].sort((a, b) => a.qtd - b.qtd) : null
+}
+/** Opção da oferta para essa quantidade, se existir. */
+export const opcaoOferta = (p: Pick<ComOferta, 'oferta_progressiva'>, qtd: number) => ofertaDe(p)?.find((o) => o.qtd === qtd) ?? null
+/** A quantidade pode ser comprada? Com oferta, só as quantidades das opções. */
+export const qtdValida = (p: Pick<ComOferta, 'oferta_progressiva'>, qtd: number) => !ofertaDe(p) || !!opcaoOferta(p, qtd)
+/** Total de uma linha: o pacote da oferta, ou preço unitário × quantidade. */
+export function valorLinha(p: ComOferta, qtd: number): number {
+  const op = opcaoOferta(p, qtd)
+  return op ? op.preco_total : unitPrice(p, qtd) * qtd
+}
+/** Preço médio por unidade de um pacote (2 casas). */
+export const precoPorUnidade = (total: number, qtd: number) => Math.round((total / qtd) * 100) / 100
+/** Quanto se economiza em relação a comprar as mesmas unidades avulsas (preço de venda). */
+export function economiaOferta(p: Pick<ComOferta, 'preco_venda' | 'oferta_progressiva'>, qtd: number): number {
+  const op = opcaoOferta(p, qtd)
+  return op ? Math.max(0, Math.round((p.preco_venda * qtd - op.preco_total) * 100) / 100) : 0
+}
+/** Total de uma linha já gravada no pedido. */
+export const totalLinha = (i: { preco_unit: number; qtd: number; preco_total?: number | null }) =>
+  i.preco_total ?? Math.round(i.preco_unit * i.qtd * 100) / 100
 
 export const digits =(s: string) => (s ?? '').replace(/\D/g, '')
 

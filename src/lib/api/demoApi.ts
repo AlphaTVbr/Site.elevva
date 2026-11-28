@@ -10,7 +10,7 @@ import type {
   ShippingCenter, ShippingError, ShippingResult, ShippingOptions, ShippingOption,
 } from '../types'
 import { SEED_CATEGORIES, SEED_PRODUCTS } from '../../data/seed.js'
-import { unitPrice } from '../format'
+import { opcaoOferta, qtdValida, unitPrice, valorLinha } from '../format'
 import { cepCoords, haversineKm } from '../geo'
 
 const KEY = 'elevva-demo-v3'
@@ -68,6 +68,7 @@ function fresh(): DB {
       estoque: p.estoque, ativo: true, destaque: p.destaque, ordem: p.ordem, cor: p.cor, peso_g: 300, altura_cm: 10,
       largura_cm: 15, comprimento_cm: 20, images: [],
       apresentacao: p.apresentacao ?? null, qtd_atacado: p.qtd_atacado ?? null, preco_atacado: p.preco_atacado ?? null,
+      oferta_progressiva: p.oferta_progressiva ?? null,
     })),
     costs: Object.fromEntries(SEED_PRODUCTS.map((p: any) => [p.id, p.custo])),
     customers: [],
@@ -98,10 +99,10 @@ function demoHistory(): Order[] {
       const items = Array.from({ length: Math.floor(rnd() * 2) + 1 }, (_, i) => {
         const p: any = SEED_PRODUCTS[Math.floor(rnd() * SEED_PRODUCTS.length)]
         const qtd = rnd() < 0.15 ? 3 : 1
-        return { id: i + 1, product_id: p.id, nome: p.nome, qtd, preco_unit: unitPrice(p, qtd), custo_unit: p.custo }
+        return { id: i + 1, product_id: p.id, nome: p.nome, qtd, preco_unit: unitPrice(p, qtd), preco_total: unitPrice(p, qtd) * qtd, custo_unit: p.custo }
       })
       const desconto = rnd() < 0.08 ? 10 : 0
-      const subtotal = items.reduce((s, i) => s + i.preco_unit * i.qtd, 0)
+      const subtotal = items.reduce((s, i) => s + i.preco_total, 0)
       const total = Math.round(subtotal * (1 - desconto / 100) * 100) / 100
       const forma = rnd() < 0.6 ? 'pix' : 'credito'
       const seller = sellers[Math.floor(rnd() * sellers.length)]
@@ -288,12 +289,19 @@ export function createDemoApi(): Api {
         if (cust) Object.assign(cust, data)
         else { cust = { id: uid(), ...data }; db.customers.push(cust) }
       }
+      // oferta progressiva: confere antes de mexer no estoque (mesma regra do servidor)
+      for (const it of items) {
+        const pr = db.products.find((x) => x.id === it.product_id)
+        if (pr && !qtdValida(pr, it.qtd)) throw new Error(`${pr.nome}: escolha uma das opções de oferta`)
+      }
       const order_items = items.map((it, i) => {
         const pr = db.products.find((x) => x.id === it.product_id)!
         pr.estoque -= it.qtd
-        return { id: i + 1, product_id: pr.id, nome: pr.nome, qtd: it.qtd, preco_unit: unitPrice(pr, it.qtd), custo_unit: db.costs[pr.id] ?? 0 }
+        const total = valorLinha(pr, it.qtd)
+        return { id: i + 1, product_id: pr.id, nome: pr.nome, qtd: it.qtd, preco_unit: Math.round((total / it.qtd) * 100) / 100,
+          preco_total: total, oferta: opcaoOferta(pr, it.qtd) ? 'progressiva' : null, custo_unit: db.costs[pr.id] ?? 0 }
       })
-      const subtotal = order_items.reduce((s, i) => s + i.qtd * i.preco_unit, 0)
+      const subtotal = order_items.reduce((s, i) => s + i.preco_total, 0)
       const saved = p.frete_cotacao_id ? db.quotes?.[p.frete_cotacao_id] : undefined
       const cartKey = [...items].sort((a, b) => a.product_id.localeCompare(b.product_id)).map((i) => `${i.product_id}:${i.qtd}`).join(',')
       let q: any = saved && saved.cep === digits(cust.cep) && (saved.key === cartKey || (saved.r as any)?.pacote_fixo) ? saved.r : null

@@ -9,6 +9,8 @@ interface CartState {
   lines: CartLine[]
   add: (id: string, qtd?: number, max?: number) => void
   set: (id: string, qtd: number) => void
+  /** Oferta: o produto tem uma linha só; escolher a quantidade troca a linha (não soma). */
+  escolher: (id: string, qtd: number) => void
   remove: (id: string) => void
   clear: () => void
 }
@@ -23,6 +25,12 @@ export const useCart = create<CartState>()(
           return { lines: [...s.lines, { product_id: id, qtd: Math.min(max, qtd) }] }
         }),
       set: (id, qtd) => set((s) => ({ lines: qtd <= 0 ? s.lines.filter((l) => l.product_id !== id) : s.lines.map((l) => (l.product_id === id ? { ...l, qtd } : l)) })),
+      escolher: (id, qtd) =>
+        set((s) => ({
+          lines: s.lines.some((l) => l.product_id === id)
+            ? s.lines.map((l) => (l.product_id === id ? { ...l, qtd } : l))
+            : [...s.lines, { product_id: id, qtd }],
+        })),
       remove: (id) => set((s) => ({ lines: s.lines.filter((l) => l.product_id !== id) })),
       clear: () => set({ lines: [] }),
     }),

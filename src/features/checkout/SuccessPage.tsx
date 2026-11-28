@@ -176,7 +176,7 @@ export function SuccessPage() {
             <div className="px-5 pb-5">
               <ul className="space-y-1.5">
                 {o.itens.map((i, k) => (
-                  <li key={k} className="flex justify-between gap-3"><span className="text-white/75">{i.qtd}x {i.nome}</span><span>{brl(i.preco * i.qtd)}</span></li>
+                  <li key={k} className="flex justify-between gap-3"><span className="text-white/75">{i.qtd}x {i.nome}</span><span>{brl(i.valor ?? i.preco * i.qtd)}</span></li>
                 ))}
               </ul>
               <div className="my-3 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent" />

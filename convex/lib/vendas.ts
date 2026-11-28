@@ -39,7 +39,7 @@ export async function linhasVenda(ctx: Ctx, de: string, ate: string, vendedor?: 
       out.push({
         order_id: o._id, seller_id: o.seller_id ?? null, pago_em: o.pago_em, dia: diaSP(Date.parse(o.pago_em)), pago_forma: o.pago_forma ?? null,
         pago_valor: o.pago_valor ?? null, product_id: it.product_id ?? null, nome: it.nome, qtd: it.qtd,
-        receita: r2(it.preco_unit * it.qtd * (1 - o.desconto_pct / 100)), custo: r2((it.custo_unit ?? 0) * it.qtd),
+        receita: r2((it.preco_total ?? it.preco_unit * it.qtd) * (1 - o.desconto_pct / 100)), custo: r2((it.custo_unit ?? 0) * it.qtd),
         origem: 'pedido', canal: o.canal, pedido: o,
       })
     }

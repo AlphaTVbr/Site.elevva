@@ -68,6 +68,8 @@ export interface Product {
   /** Preço por quantidade: a partir de `qtd_atacado` unidades, cada uma sai por `preco_atacado`. */
   qtd_atacado?: number | null
   preco_atacado?: number | null
+  /** Oferta progressiva: 3 opções de compra; cada uma é um PACOTE com preço total. Vazio = sem oferta. */
+  oferta_progressiva?: OpcaoOferta[] | null
   /** Ex.: "Caixa com 4 unidades" */
   apresentacao?: string | null
   /** Alerta de estoque baixo quando estoque <= este número */
@@ -146,7 +148,15 @@ export interface CreatedOrder {
   status?: OrderStatus
 }
 
-interface OrderItem { id: number | string; product_id: string | null; nome: string; qtd: number; preco_unit: number; custo_unit?: number }
+export interface OpcaoOferta { qtd: number; preco_total: number }
+
+interface OrderItem {
+  id: number | string; product_id: string | null; nome: string; qtd: number; preco_unit: number; custo_unit?: number
+  /** Total negociado da linha (oferta: o pacote). Vazio em pedidos antigos: vale preco_unit × qtd. */
+  preco_total?: number | null
+  /** Modalidade da oferta usada na linha (ex.: "progressiva") */
+  oferta?: string | null
+}
 export interface StatusHistory { id: number | string; de: OrderStatus | null; para: OrderStatus; user_id: string | null; nota: string | null; created_at: string }
 
 export interface Order {

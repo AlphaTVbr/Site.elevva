@@ -8,7 +8,7 @@
 import { ConvexError } from 'convex/values'
 import { api } from '../_generated/api'
 import { brl, fone, type Pendente } from './ia'
-import { precoUnitario, ROTULO_STATUS } from './regras'
+import { precoDaLinha, ROTULO_STATUS } from './regras'
 
 const sem = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
 const digitos = (t: unknown) => String(t ?? '').replace(/\D/g, '')
@@ -112,14 +112,15 @@ export async function prepararPedido(ctx: any, a: any, pend: Pendente[]) {
     const juntos = itens.find((x) => x.product_id === p.id)
     const total = (juntos?.qtd ?? 0) + qtd
     if (p.estoque < total) return { erro: `Estoque insuficiente: ${p.nome} (disponível: ${p.estoque})` }
+    if (!precoDaLinha(p, total)) return { erro: `${p.nome}: a oferta vale só para ${(p.oferta_progressiva ?? []).map((o: any) => o.qtd).sort((a: number, b: number) => a - b).join(', ')} unidades` }
     if (juntos) juntos.qtd = total
     else itens.push({ product_id: p.id, qtd })
   }
   for (const it of itens) {
     const p = produtos.find((x) => x.id === it.product_id)
-    const unit = precoUnitario(p, it.qtd)
-    subtotal += unit * it.qtd
-    linhas.push({ rotulo: `${it.qtd}× ${p.nome}`, antes: it.qtd > 1 ? `${brl(unit)} cada` : '', depois: brl(unit * it.qtd) })
+    const linha = precoDaLinha(p, it.qtd)!
+    subtotal += linha.preco_total
+    linhas.push({ rotulo: `${it.qtd}× ${p.nome}`, antes: it.qtd > 1 ? `${brl(linha.preco_unit)} cada` : '', depois: brl(linha.preco_total) })
   }
   subtotal = Math.round(subtotal * 100) / 100
 

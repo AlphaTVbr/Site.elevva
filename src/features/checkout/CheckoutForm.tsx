@@ -5,7 +5,7 @@ import { MotoIcon, WhatsAppIcon } from '../../components/BrandIcons'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from '../../lib/api'
 import { useCatalog } from '../../lib/store'
-import { brPhone, brl, digits, maskCep, maskPhone, phoneOk, unitPrice } from '../../lib/format'
+import { brPhone, brl, digits, maskCep, maskPhone, phoneOk, unitPrice, valorLinha } from '../../lib/format'
 import { hasDims } from '../../lib/types'
 import { fetchViaCep } from '../../lib/geo'
 import { orderMessage, waLink } from '../../lib/whatsapp'
@@ -19,7 +19,7 @@ const EMPTY: CustomerData = { nome: '', telefone: '', cep: '', logradouro: '', b
 /** Resumo mostrado na tela de agradecimento (não mostra responsável nem centro). */
 export interface ThankYouSummary {
   codigo: string
-  itens: { nome: string; qtd: number; preco: number }[]
+  itens: { nome: string; qtd: number; preco: number; valor?: number }[]
   produtos: number
   frete: number | null
   prazo: number | null
@@ -199,7 +199,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
     return () => io.disconnect()
   }, [])
   const rows = lines.map((l) => ({ ...l, p: products.find((p) => p.id === l.product_id)! })).filter((r) => r.p)
-  const totalProdutos = rows.reduce((s, r) => s + unitPrice(r.p, r.qtd) * r.qtd, 0)
+  const totalProdutos = rows.reduce((s, r) => s + valorLinha(r.p, r.qtd), 0)
   const sedex = ship?.modalidade === 'sedex' ? ship.sedex : null
   const total = totalProdutos + (sedex?.valor ?? 0)
   const payLocked = !!link?.forma_pagamento
@@ -370,7 +370,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
       const centro = ship?.centro ? `${ship.centro.nome}${ship.centro.cidade ? ` — ${ship.centro.cidade}/${ship.centro.uf}` : ''}` : null
       const message = orderMessage({
         codigo: order.codigo,
-        itens: rows.map((r) => ({ nome: r.p.nome, qtd: r.qtd, preco: unitPrice(r.p, r.qtd) })),
+        itens: rows.map((r) => ({ nome: r.p.nome, qtd: r.qtd, preco: unitPrice(r.p, r.qtd), valor: valorLinha(r.p, r.qtd) })),
         total: order.total,
         totalProdutos: order.subtotal ?? totalProdutos,
         cliente: { ...c, nome: usarSalvo ? lookup?.nome ?? c.nome : c.nome },
@@ -385,7 +385,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
       const waUrl = target ? waLink(target, message) : ''
       const resumo: ThankYouSummary = {
         codigo: order.codigo,
-        itens: rows.map((r) => ({ nome: r.p.nome, qtd: r.qtd, preco: unitPrice(r.p, r.qtd) })),
+        itens: rows.map((r) => ({ nome: r.p.nome, qtd: r.qtd, preco: unitPrice(r.p, r.qtd), valor: valorLinha(r.p, r.qtd) })),
         produtos: order.subtotal ?? totalProdutos,
         frete: entrega === 'sedex' ? order.frete_valor ?? sedex?.valor ?? null : null,
         prazo: entrega === 'sedex' ? order.frete_prazo_dias ?? sedex?.prazo_dias ?? null : null,
@@ -640,7 +640,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
       <Card className="border-cyan-400/20">
         <div className="mb-3 space-y-1 text-sm">
           {rows.map((r) => (
-            <div key={r.product_id} className="flex justify-between text-white/70"><span>{r.qtd}x {r.p.nome}</span><span>{brl(unitPrice(r.p, r.qtd) * r.qtd)}</span></div>
+            <div key={r.product_id} className="flex justify-between text-white/70"><span>{r.qtd}x {r.p.nome}</span><span>{brl(valorLinha(r.p, r.qtd))}</span></div>
           ))}
           {sedex && <div className="flex justify-between text-white/70"><span>Frete {sedex.servico}{mode === 'caixa' && ship?.centro ? ` · ${ship.centro.nome}` : ''}</span><span>{brl(sedex.valor)}</span></div>}
           <div className="flex justify-between pt-2 text-base font-semibold"><span>Total</span><span className="font-display">{brl(total)}</span></div>

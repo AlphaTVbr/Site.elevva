@@ -3,7 +3,7 @@ import { WhatsAppIcon } from '../../components/BrandIcons'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from '../../lib/api'
 import { useCatalog } from '../../lib/store'
-import { brl, dateTime, ENTREGA_LABEL, maskCep, maskPhone, MOTIVO_LABEL, PAY_LABEL, STATUS_LABEL, timeLeft, waPhone } from '../../lib/format'
+import { brl, dateTime, ENTREGA_LABEL, maskCep, maskPhone, MOTIVO_LABEL, PAY_LABEL, STATUS_LABEL, timeLeft, totalLinha, waPhone } from '../../lib/format'
 import { contactMessage, mensagemConfirmacao } from '../../lib/whatsapp'
 import { EtiquetaBlock } from './EtiquetaBlock'
 import { proximoPasso } from './proximoPasso'
@@ -292,7 +292,7 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
         {/* 2) INFORMAÇÕES */}
         <Block title="Itens">
           {o.order_items.map((i) => (
-            <div key={i.id} className="flex justify-between text-sm"><span>{i.qtd}x {i.nome}</span><span>{brl(i.preco_unit * i.qtd)}</span></div>
+            <div key={i.id} className="flex justify-between text-sm"><span>{i.qtd}x {i.nome}</span><span>{brl(totalLinha(i))}{i.oferta && <span className="ml-1 text-[11px] text-emerald-300">· oferta progressiva · {brl(i.preco_unit)} cada</span>}</span></div>
           ))}
           <div className="mt-2 border-t border-white/10 pt-2 text-sm">
             {o.desconto_pct > 0 && <div className="flex justify-between text-white/60"><span>Subtotal</span><span>{brl(o.subtotal)}</span></div>}
