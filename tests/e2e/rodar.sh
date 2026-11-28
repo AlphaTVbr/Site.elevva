@@ -3,6 +3,7 @@
 # Uso: bash tests/e2e/rodar.sh                 (todos)
 #      bash tests/e2e/rodar.sh relogio         (só os que têm "relogio" no nome)
 #      bash tests/e2e/rodar.sh frete rifinha   (vários filtros: uma build só)
+# Um arquivo conta como problema se tiver FALHA, ERRO, não imprimir a linha TOTAL ou sair com código de erro.
 set -u
 cd "$(dirname "$0")/../.."
 PORT="${PORT:-5199}"
@@ -25,8 +26,12 @@ else for a in "$@"; do for f in tests/e2e/*"$a"*.test.cjs; do [ -e "$f" ] && [[ 
 for f in "${arquivos[@]}"; do
   nome=$(basename "$f" .test.cjs)
   timeout 170 node "$f" >"$E2E_OUT/$nome.out" 2>&1
-  r=$(grep -h "^TOTAL" "$E2E_OUT/$nome.out" | tail -1); n=$(grep -c '^FALHA' "$E2E_OUT/$nome.out"); e=$(grep -c '^ERRO' "$E2E_OUT/$nome.out")
-  printf "%-34s %s | %s falha(s) %s erro(s)\n" "$nome" "${r:-sem total}" "$n" "$e"; total=$((total+1)); [ "$n" != 0 ] || [ "$e" != 0 ] && falhas=$((falhas+1))
+  code=$?
+  r=$(grep -h "^TOTAL" "$E2E_OUT/$nome.out" | tail -1)
+  n=$(grep -c '^FALHA' "$E2E_OUT/$nome.out"); e=$(grep -c '^ERRO' "$E2E_OUT/$nome.out")
+  printf "%-34s %s | %s falha(s) %s erro(s) | saída %s\n" "$nome" "${r:-SEM TOTAL (conta como problema)}" "$n" "$e" "$code"
+  total=$((total+1))
+  if [ -z "$r" ] || [ "$code" != 0 ] || [ "$n" != 0 ] || [ "$e" != 0 ]; then falhas=$((falhas+1)); fi
 done
 echo "---- $total arquivos, $falhas com problema. Saídas em $E2E_OUT"
 [ "$falhas" = 0 ]
