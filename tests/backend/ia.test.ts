@@ -1,26 +1,52 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../../convex/_generated/api'
 import { novoPreco, filtrar } from '../../convex/lib/ia'
+import { candidatos, modelosGratuitos, paraJsonSchema } from '../../convex/lib/llm'
 import { equipe, novoBanco, semear } from './base'
 
-// Gemini simulado: cada chamada devolve a próxima resposta da fila (functionCall ou texto).
-type Parte = { text?: string; functionCall?: { name: string; args: Record<string, unknown> } }
-function gemini(...respostas: Parte[][]) {
+// OpenRouter simulado: /models devolve MODELOS; cada /chat/completions devolve a próxima resposta da fila
+// (lista de partes: texto ou chamada de ferramenta) ou um Response pronto (ex.: erro 429). `outra` atende o resto (frete).
+type Parte = { text?: string; functionCall?: { name: string; args: Record<string, unknown> | string } }
+const MODELOS = [
+  { id: 'a/visao:free', pricing: { prompt: '0', completion: '0' }, supported_parameters: ['tools'], architecture: { input_modalities: ['text', 'image'] }, context_length: 100000 },
+  { id: 'b/texto:free', pricing: { prompt: '0', completion: '0' }, supported_parameters: ['tools', 'temperature'], architecture: { input_modalities: ['text'] }, context_length: 200000 },
+  { id: 'c/sem-ferramentas:free', pricing: { prompt: '0', completion: '0' }, supported_parameters: ['temperature'], architecture: { input_modalities: ['text'] }, context_length: 300000 },
+  { id: 'd/pago', pricing: { prompt: '0.000001', completion: '0.000002' }, supported_parameters: ['tools'], architecture: { input_modalities: ['text', 'image'] }, context_length: 400000 },
+]
+let buscasModelos = 0
+function openrouter(respostas: (Parte[] | Response)[], outra?: (url: string, init: RequestInit) => Promise<Response>) {
   const corpos: any[] = []
   const fila = [...respostas]
-  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
-    expect(String(url)).toContain('generativelanguage.googleapis.com')
+  let n = 0
+  buscasModelos = 0
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+    const u = String(url)
+    if (!u.startsWith('https://openrouter.ai/')) { if (outra) return outra(url, init); throw new Error('rede inesperada: ' + u) }
+    expect((init.headers as any).authorization).toBe('Bearer chave-teste')
+    if (u.endsWith('/models')) { buscasModelos++; return new Response(JSON.stringify({ data: MODELOS }), { status: 200 }) }
     corpos.push(JSON.parse(String(init.body)))
-    const parts = fila.shift() ?? [{ text: 'ok' }]
-    return new Response(JSON.stringify({ candidates: [{ content: { role: 'model', parts } }] }), { status: 200 })
+    const prox = fila.shift() ?? [{ text: 'ok' }]
+    if (prox instanceof Response) return prox
+    const tool_calls = prox.filter((p) => p.functionCall).map((p) => ({ id: `call_${++n}`, type: 'function',
+      function: { name: p.functionCall!.name, arguments: typeof p.functionCall!.args === 'string' ? p.functionCall!.args : JSON.stringify(p.functionCall!.args) } }))
+    const content = prox.filter((p) => p.text).map((p) => p.text).join('') || null
+    const model = corpos.at(-1).model
+    return new Response(JSON.stringify({ model, choices: [{ message: { role: 'assistant', content, ...(tool_calls.length ? { tool_calls } : {}) } }] }), { status: 200 })
   }))
   return corpos
+}
+const simular = (...respostas: (Parte[] | Response)[]) => openrouter(respostas)
+/** Resultados das ferramentas enviados de volta ao modelo nesta chamada (mensagens "tool" do fim). */
+function ferr(corpo: any): any[] {
+  const out: any[] = []
+  for (let i = corpo.messages.length - 1; i >= 0 && corpo.messages[i].role === 'tool'; i--) out.unshift(JSON.parse(corpo.messages[i].content))
+  return out
 }
 const chamar = (name: string, args: Record<string, unknown>): Parte[] => [{ functionCall: { name, args } }]
 const pergunta = (texto: string) => ({ mensagens: [{ papel: 'usuario' as const, texto }] })
 
-beforeEach(() => { process.env.GEMINI_API_KEY = 'chave-teste' })
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); delete process.env.GEMINI_API_KEY })
+beforeEach(() => { process.env.OPENROUTER_API_KEY = 'chave-teste' })
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); delete process.env.OPENROUTER_API_KEY; delete process.env.OPENROUTER_MODELOS })
 
 async function cenario() {
   const t = novoBanco()
@@ -57,7 +83,7 @@ describe('quem pode', () => {
   it('vendedor e visitante são recusados em conversar, confirmar e urlEnvio', async () => {
     const { t } = await cenario()
     const vend = await equipe(t, 'vendedor')
-    gemini()
+    simular()
     await expect(vend.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/Sem permissão/)
     await expect(t.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/Sem permissão/)
     await expect(vend.como.action(api.ia.confirmar, { id: 'x' })).rejects.toThrow(/Sem permissão/)
@@ -65,33 +91,38 @@ describe('quem pode', () => {
   })
   it('sem chave configurada: mensagem clara', async () => {
     const { adm } = await cenario()
-    delete process.env.GEMINI_API_KEY
-    await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/GEMINI_API_KEY/)
+    delete process.env.OPENROUTER_API_KEY
+    await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/OPENROUTER_API_KEY/)
   })
   it('cota gratuita estourada (429): mensagem amigável', async () => {
     const { adm } = await cenario()
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 429 })))
-    await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/Limite gratuito/)
+    const corpos = simular(...[1, 2, 3, 4].map(() => new Response('{}', { status: 429 })))
+    await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/Limite gratuito do OpenRouter/)
+    expect(corpos.map((c) => c.model)).toEqual(['b/texto:free', 'a/visao:free'])   // tentou todos os gratuitos com ferramentas
   })
 })
 
 describe('leitura', () => {
   it('buscar_produtos devolve os dados do banco para a IA e a resposta final volta em texto', async () => {
     const { adm } = await cenario()
-    const corpos = gemini(chamar('buscar_produtos', { busca: 'teste' }), [{ text: 'O Produto Teste custa R$ 100,00.' }])
+    const corpos = simular(chamar('buscar_produtos', { busca: 'teste' }), [{ text: 'O Produto Teste custa R$ 100,00.' }])
     const r = await adm.como.action(api.ia.conversar, pergunta('quanto custa o produto teste?'))
-    expect(r).toEqual({ texto: 'O Produto Teste custa R$ 100,00.', proposta: null })
-    const resposta = corpos[1].contents.at(-1).parts[0].functionResponse
-    expect(resposta.name).toBe('buscar_produtos')
-    expect(resposta.response.resultado.produtos).toEqual([expect.objectContaining({ nome: 'Produto Teste', preco_venda: 100, categoria: 'Cat' })])
-    expect(corpos[0].system_instruction.parts[0].text).toContain('Ana ADM')
+    expect(r).toEqual({ texto: 'O Produto Teste custa R$ 100,00.', proposta: null, modelo: 'b/texto:free' })
+    const assistente = corpos[1].messages.at(-2)
+    expect(assistente.tool_calls[0].function.name).toBe('buscar_produtos')
+    expect(ferr(corpos[1])[0].produtos).toEqual([expect.objectContaining({ nome: 'Produto Teste', preco_venda: 100, categoria: 'Cat' })])
+    expect(corpos[0].messages[0]).toMatchObject({ role: 'system', content: expect.stringContaining('PK Assistente') })
+    expect(corpos[0].messages[0].content).toContain('Ana ADM')
+    // ferramentas no formato OpenAI, com JSON Schema em minúsculas
+    const f = corpos[0].tools.find((t: any) => t.function.name === 'alterar_precos')
+    expect(f).toMatchObject({ type: 'function', function: { parameters: { type: 'object', properties: { operacao: { type: 'string' }, produto_ids: { type: 'array', items: { type: 'string' } } } } } })
   })
 })
 
 describe('alterar preços', () => {
   it('cria só a prévia (banco intacto); confirmar aplica, audita como o ADM e registra ia_executou', async () => {
     const { t, cat, produto, outro, adm } = await cenario()
-    gemini(chamar('alterar_precos', { categoria_id: cat, operacao: 'percentual', valor: 10, campo: 'ambos', terminar_em: 0.9 }), [{ text: 'Confira a prévia.' }])
+    simular(chamar('alterar_precos', { categoria_id: cat, operacao: 'percentual', valor: 10, campo: 'ambos', terminar_em: 0.9 }), [{ text: 'Confira a prévia.' }])
     const r = await adm.como.action(api.ia.conversar, pergunta('aumenta 10% a categoria Cat terminando em 90'))
     expect(r.proposta!.itens).toEqual([
       { rotulo: 'Produto Teste', antes: 'varejo R$ 100,00 · atacado R$ 80,00', depois: 'varejo R$ 110,90 · atacado R$ 88,90' },
@@ -113,7 +144,7 @@ describe('alterar preços', () => {
 
   it('produto alterado por outra pessoa depois da prévia não é sobrescrito', async () => {
     const { t, produto, adm } = await cenario()
-    gemini(chamar('alterar_precos', { produto_ids: [produto], operacao: 'definir', valor: 120 }))
+    simular(chamar('alterar_precos', { produto_ids: [produto], operacao: 'definir', valor: 120 }))
     const r = await adm.como.action(api.ia.conversar, pergunta('produto teste por 120'))
     await t.run((ctx) => ctx.db.patch(produto as any, { preco_venda: 95 }))
     const c = await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
@@ -124,7 +155,7 @@ describe('alterar preços', () => {
   it('prévia vencida, cancelada ou de outro ADM é recusada', async () => {
     const { t, produto, adm } = await cenario()
     const outroAdm = await equipe(t, 'admin', 'Carla ADM')
-    gemini(chamar('alterar_precos', { produto_ids: [produto], operacao: 'somar', valor: 1 }), [], chamar('alterar_precos', { produto_ids: [produto], operacao: 'somar', valor: 2 }), [])
+    simular(chamar('alterar_precos', { produto_ids: [produto], operacao: 'somar', valor: 1 }), [], chamar('alterar_precos', { produto_ids: [produto], operacao: 'somar', valor: 2 }), [])
     const r1 = await adm.como.action(api.ia.conversar, pergunta('a'))
     const r2 = await adm.como.action(api.ia.conversar, pergunta('b'))
     await expect(outroAdm.como.action(api.ia.confirmar, { id: r1.proposta!.id })).rejects.toThrow(/não encontrada/)
@@ -137,17 +168,17 @@ describe('alterar preços', () => {
 
   it('filtro sem resultado volta como erro para a IA, sem proposta', async () => {
     const { adm } = await cenario()
-    const corpos = gemini(chamar('alterar_precos', { busca: 'inexistente', operacao: 'percentual', valor: 5 }), [{ text: 'Não achei.' }])
+    const corpos = simular(chamar('alterar_precos', { busca: 'inexistente', operacao: 'percentual', valor: 5 }), [{ text: 'Não achei.' }])
     const r = await adm.como.action(api.ia.conversar, pergunta('x'))
     expect(r.proposta).toBeNull()
-    expect(corpos[1].contents.at(-1).parts[0].functionResponse.response.resultado.erro).toMatch(/Nenhum produto/)
+    expect(ferr(corpos[1])[0].erro).toMatch(/Nenhum produto/)
   })
 })
 
 describe('editar produto', () => {
   it('prévia campo a campo; confirmar salva tudo de uma vez pelo salvarProduto', async () => {
     const { t, produto, adm } = await cenario()
-    gemini(chamar('editar_produto', { produto_id: produto, nome: 'Produto Novo', estoque: 25, ativo: false, preco_venda: 100 }))
+    simular(chamar('editar_produto', { produto_id: produto, nome: 'Produto Novo', estoque: 25, ativo: false, preco_venda: 100 }))
     const r = await adm.como.action(api.ia.conversar, pergunta('renomeia e ajusta'))
     expect(r.proposta!.itens).toEqual([
       { rotulo: 'Nome', antes: 'Produto Teste', depois: 'Produto Novo' },
@@ -171,11 +202,13 @@ describe('criar produto', () => {
   it('prévia com campos e fotos; nada é criado antes de confirmar; confirmar cria com as fotos na ordem', async () => {
     const { t, cat, adm } = await cenario()
     const [f1, f2] = await t.run(async (ctx) => [await ctx.storage.store(png()), await ctx.storage.store(png())])
-    const corpos = gemini(chamar('criar_produto', { nome: 'Sérum Facial', preco_venda: 89.9, categoria_id: cat, estoque: 12, descricao: 'Hidrata e ilumina.', fotos: [2, 1] }))
+    const corpos = simular(chamar('criar_produto', { nome: 'Sérum Facial', preco_venda: 89.9, categoria_id: cat, estoque: 12, descricao: 'Hidrata e ilumina.', fotos: [2, 1] }))
     const r = await adm.como.action(api.ia.conversar, comFotos('cadastra esse sérum por 89,90', [f1, f2]))
     // a IA recebe as imagens e o aviso da numeração
-    const ultima = corpos[0].contents.at(-1).parts
-    expect(ultima.filter((p: any) => p.inline_data)).toHaveLength(2)
+    const ultima = corpos[0].messages.at(-1).content
+    expect(ultima.filter((p: any) => p.type === 'image_url')).toHaveLength(2)
+    expect(ultima[0].image_url.url).toMatch(/^data:image\/png;base64,/)
+    expect(corpos[0].model).toBe('a/visao:free')   // com imagem, só o modelo que lê imagem
     expect(ultima.at(-1).text).toContain('numeradas de 1 a 2')
 
     const it0 = r.proposta!.itens
@@ -196,7 +229,7 @@ describe('criar produto', () => {
 
   it('nome repetido, sem preço ou foto que não existe voltam como erro para a IA', async () => {
     const { adm } = await cenario()
-    const corpos = gemini(
+    const corpos = simular(
       [{ functionCall: { name: 'criar_produto', args: { nome: 'produto teste', preco_venda: 10 } } },
         { functionCall: { name: 'criar_produto', args: { nome: 'X', preco_venda: 0 } } },
         { functionCall: { name: 'criar_produto', args: { nome: 'Y', preco_venda: 5, fotos: [1] } } }],
@@ -204,7 +237,7 @@ describe('criar produto', () => {
     )
     const r = await adm.como.action(api.ia.conversar, pergunta('x'))
     expect(r.proposta).toBeNull()
-    const erros = corpos[1].contents.at(-1).parts.map((p: any) => p.functionResponse.response.resultado.erro)
+    const erros = ferr(corpos[1]).map((r: any) => r.erro)
     expect(erros[0]).toMatch(/Já existe um produto/)
     expect(erros[1]).toMatch(/preço/)
     expect(erros[2]).toMatch(/Não há imagem 1/)
@@ -213,7 +246,7 @@ describe('criar produto', () => {
   it('arquivo que não é imagem é recusado na confirmação (mesma regra da tela de produtos)', async () => {
     const { t, adm } = await cenario()
     const txt = await t.run((ctx) => ctx.storage.store(new Blob(['<html>'], { type: 'text/html' })))
-    gemini(chamar('criar_produto', { nome: 'Kit Z', preco_venda: 50, fotos: [1] }))
+    simular(chamar('criar_produto', { nome: 'Kit Z', preco_venda: 50, fotos: [1] }))
     const r = await adm.como.action(api.ia.conversar, comFotos('cadastra', [txt]))
     const c = await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
     expect(c.resultado[0]).toMatchObject({ ok: false, erro: expect.stringMatching(/Arquivo não aceito/) })
@@ -223,7 +256,7 @@ describe('criar produto', () => {
 describe('categorias', () => {
   it('cria categoria nova e produto nela na mesma prévia (categoria roda primeiro)', async () => {
     const { t, adm } = await cenario()
-    gemini([
+    simular([
       { functionCall: { name: 'salvar_categoria', args: { nome: 'Skincare', icone: 'droplet' } } },
       { functionCall: { name: 'criar_produto', args: { nome: 'Tônico', preco_venda: 39.9, categoria_nova: 'Skincare' } } },
     ])
@@ -240,22 +273,22 @@ describe('categorias', () => {
 
   it('produto com categoria_nova que não foi preparada é recusado', async () => {
     const { adm } = await cenario()
-    const corpos = gemini(chamar('criar_produto', { nome: 'Tônico', preco_venda: 39.9, categoria_nova: 'Inexistente' }), [{ text: 'ok' }])
+    const corpos = simular(chamar('criar_produto', { nome: 'Tônico', preco_venda: 39.9, categoria_nova: 'Inexistente' }), [{ text: 'ok' }])
     await adm.como.action(api.ia.conversar, pergunta('x'))
-    expect(corpos[1].contents.at(-1).parts[0].functionResponse.response.resultado.erro).toMatch(/não existe/)
+    expect(ferr(corpos[1])[0].erro).toMatch(/não existe/)
   })
 
   it('edita categoria (renomear e desativar) com prévia campo a campo; nome repetido é recusado', async () => {
     const { t, cat, adm } = await cenario()
-    gemini(chamar('salvar_categoria', { categoria_id: cat, nome: 'Cosméticos', ativo: false }))
+    simular(chamar('salvar_categoria', { categoria_id: cat, nome: 'Cosméticos', ativo: false }))
     const r = await adm.como.action(api.ia.conversar, pergunta('renomeia Cat para Cosméticos e desativa'))
     expect(r.proposta!.itens).toEqual([{ rotulo: 'Nome', antes: 'Cat', depois: 'Cosméticos' }, { rotulo: 'Ativa', antes: 'sim', depois: 'não' }])
     await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
     expect(await t.run((ctx) => ctx.db.get(cat as any))).toMatchObject({ nome: 'Cosméticos', ativo: false, slug: 'cosmeticos' })
 
-    const corpos = gemini(chamar('salvar_categoria', { nome: 'cosmeticos' }), [{ text: 'ok' }])
+    const corpos = simular(chamar('salvar_categoria', { nome: 'cosmeticos' }), [{ text: 'ok' }])
     await adm.como.action(api.ia.conversar, pergunta('cria cosmeticos'))
-    expect(corpos[1].contents.at(-1).parts[0].functionResponse.response.resultado.erro).toMatch(/Já existe a categoria/)
+    expect(ferr(corpos[1])[0].erro).toMatch(/Já existe a categoria/)
   })
 })
 
@@ -264,7 +297,7 @@ describe('adicionar fotos', () => {
     const { t, produto, adm } = await cenario()
     const f = await t.run((ctx) => ctx.storage.store(png()))
     await t.run((ctx) => ctx.db.insert('product_images', { product_id: produto as any, url: 'https://x/antiga.jpg', ordem: 0 }))
-    gemini(chamar('adicionar_fotos', { produto_id: produto, fotos: [1] }))
+    simular(chamar('adicionar_fotos', { produto_id: produto, fotos: [1] }))
     const r = await adm.como.action(api.ia.conversar, comFotos('põe essa foto no produto teste', [f]))
     expect(r.proposta!.itens[0]).toMatchObject({ rotulo: 'Produto Teste', depois: '+1 foto' })
     await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
@@ -279,26 +312,18 @@ import { internal } from '../../convex/_generated/api'
 import { centro as centroEx, geoOk, internet, RJ } from './frete-base'
 import { pedidoPublico } from './base'
 
-/** Gemini simulado + internet do frete (CEP, geocodificação) no mesmo fetch. */
-function geminiComFrete(...respostas: Parte[][]) {
+/** OpenRouter simulado + internet do frete (CEP, geocodificação) no mesmo fetch. */
+function simularComFrete(...respostas: Parte[][]) {
   internet(geoOk)
-  const frete = globalThis.fetch as any
-  const corpos: any[] = []
-  const fila = [...respostas]
-  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
-    if (!String(url).includes('generativelanguage')) return frete(url, init)
-    corpos.push(JSON.parse(String(init.body)))
-    return new Response(JSON.stringify({ candidates: [{ content: { role: 'model', parts: fila.shift() ?? [{ text: 'ok' }] } }] }), { status: 200 })
-  }))
-  return corpos
+  return openrouter(respostas, globalThis.fetch as any)
 }
-const respostaFerramenta = (corpos: any[], i = 1) => corpos[i].contents.at(-1).parts[0].functionResponse.response.resultado
+const respostaFerramenta = (corpos: any[], i = 1) => ferr(corpos[i])[0]
 const cliente = { nome: 'Maria da Silva', telefone: '(21) 99999-0001', cep: '20230-010', logradouro: 'Rua do Lavradio', numero: '10', bairro: 'Centro', cidade: 'Rio de Janeiro', uf: 'rj' }
 
 describe('registrar venda paga (print)', () => {
   it('a combinar: prévia sem criar nada; confirmar cria o pedido pago, com desconto e auditado como o ADM', async () => {
     const { t, produto, adm } = await cenario()
-    geminiComFrete(chamar('registrar_pedido_pago', { cliente, itens: [{ produto_id: produto, qtd: 2 }], valor_recebido: 190, forma: 'pix', entrega: 'a_combinar' }))
+    simularComFrete(chamar('registrar_pedido_pago', { cliente, itens: [{ produto_id: produto, qtd: 2 }], valor_recebido: 190, forma: 'pix', entrega: 'a_combinar' }))
     const r = await adm.como.action(api.ia.conversar, pergunta('registra esse pedido'))
     const linhas = Object.fromEntries(r.proposta!.itens.map((i) => [i.rotulo, i.depois]))
     expect(linhas).toMatchObject({
@@ -325,7 +350,7 @@ describe('registrar venda paga (print)', () => {
       await ctx.db.patch(s!._id, { frete_preco_teste: true })
       await ctx.db.insert('shipping_centers', centroEx('Centro Lapa', '20040020', { lat: RJ.lat + 1, lng: RJ.lng + 1 }, { raio_motoboy_km: 5 }) as never)
     })
-    const corpos = geminiComFrete(chamar('registrar_pedido_pago', { cliente, itens: [{ produto_id: produto, qtd: 1 }], valor_recebido: 500, forma: 'credito', parcelas: 3, entrega: 'sedex' }))
+    const corpos = simularComFrete(chamar('registrar_pedido_pago', { cliente, itens: [{ produto_id: produto, qtd: 1 }], valor_recebido: 500, forma: 'credito', parcelas: 3, entrega: 'sedex' }))
     const r = await adm.como.action(api.ia.conversar, pergunta('registra'))
     expect(respostaFerramenta(corpos).erro).toBeUndefined()
     const frete = r.proposta!.itens.find((i) => i.rotulo === 'Frete')!.depois
@@ -340,7 +365,7 @@ describe('registrar venda paga (print)', () => {
 
   it('motoboy fora do raio, telefone ausente, estoque insuficiente e CEP faltando voltam como erro', async () => {
     const { produto, adm } = await cenario()
-    const corpos = geminiComFrete([
+    const corpos = simularComFrete([
       { functionCall: { name: 'registrar_pedido_pago', args: { cliente: { nome: 'Ana', telefone: '' }, itens: [{ produto_id: produto, qtd: 1 }], valor_recebido: 100, forma: 'pix', entrega: 'a_combinar' } } },
       { functionCall: { name: 'registrar_pedido_pago', args: { cliente, itens: [{ produto_id: produto, qtd: 99 }], valor_recebido: 100, forma: 'pix', entrega: 'a_combinar' } } },
       { functionCall: { name: 'registrar_pedido_pago', args: { cliente: { ...cliente, cep: '' }, itens: [{ produto_id: produto, qtd: 1 }], valor_recebido: 100, forma: 'pix', entrega: 'sedex' } } },
@@ -348,7 +373,7 @@ describe('registrar venda paga (print)', () => {
     ], [{ text: 'ok' }])
     const r = await adm.como.action(api.ia.conversar, pergunta('x'))
     expect(r.proposta).toBeNull()
-    const erros = corpos[1].contents.at(-1).parts.map((p: any) => p.functionResponse.response.resultado.erro)
+    const erros = ferr(corpos[1]).map((r: any) => r.erro)
     expect(erros[0]).toMatch(/Telefone/)
     expect(erros[1]).toMatch(/Estoque insuficiente/)
     expect(erros[2]).toMatch(/CEP/)
@@ -358,7 +383,7 @@ describe('registrar venda paga (print)', () => {
   it('print repetido: avisa o pedido parecido dos últimos dias na prévia', async () => {
     const { produto, adm } = await cenario()
     const args = { cliente, itens: [{ produto_id: produto, qtd: 1 }], valor_recebido: 100, forma: 'pix', entrega: 'a_combinar' }
-    geminiComFrete(chamar('registrar_pedido_pago', args), [], chamar('registrar_pedido_pago', args), [])
+    simularComFrete(chamar('registrar_pedido_pago', args), [], chamar('registrar_pedido_pago', args), [])
     const r1 = await adm.como.action(api.ia.conversar, pergunta('registra'))
     await adm.como.action(api.ia.confirmar, { id: r1.proposta!.id })
     const r2 = await adm.como.action(api.ia.conversar, pergunta('registra'))
@@ -370,7 +395,7 @@ describe('confirmar pagamento (comprovante)', () => {
   it('pedido aguardando pagamento: prévia com diferença e confirmação marca como pago', async () => {
     const { t, produto, adm } = await cenario()
     const ped: any = await adm.como.mutation(api.loja.criarPedidoEquipe, { pedido: { ...pedidoPublico(produto), canal: 'vendedor' } as any })
-    geminiComFrete(chamar('confirmar_pagamento', { pedido: ped.codigo, valor_recebido: 95, forma: 'pix' }))
+    simularComFrete(chamar('confirmar_pagamento', { pedido: ped.codigo, valor_recebido: 95, forma: 'pix' }))
     const r = await adm.como.action(api.ia.conversar, pergunta('chegou o pix desse pedido'))
     const linhas = Object.fromEntries(r.proposta!.itens.map((i) => [i.rotulo, [i.antes, i.depois]]))
     expect(linhas).toMatchObject({ 'Total do pedido': ['', 'R$ 100,00'], Recebido: ['', 'R$ 95,00 via Pix'], '⚠ Diferença': ['', 'R$ 5,00 a menos que o total'],
@@ -383,7 +408,7 @@ describe('confirmar pagamento (comprovante)', () => {
   it('pedido do site sem responsável: o ADM assume e confirma', async () => {
     const { t, produto, adm } = await cenario()
     const ped: any = await t.mutation(internal.loja.criarPedido, { pedido: pedidoPublico(produto) as any, ip: '1.1.1.1' })
-    geminiComFrete(chamar('confirmar_pagamento', { pedido: ped.codigo, valor_recebido: 100, forma: 'pix' }))
+    simularComFrete(chamar('confirmar_pagamento', { pedido: ped.codigo, valor_recebido: 100, forma: 'pix' }))
     const r = await adm.como.action(api.ia.conversar, pergunta('pagou'))
     expect(r.proposta!.itens.find((i) => i.rotulo === 'Atendimento')).toMatchObject({ depois: 'você assume o pedido' })
     await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
@@ -393,7 +418,7 @@ describe('confirmar pagamento (comprovante)', () => {
   it('pedido que mudou depois da prévia não é tocado; pedido já pago é recusado na prévia', async () => {
     const { t, produto, adm } = await cenario()
     const ped: any = await adm.como.mutation(api.loja.criarPedidoEquipe, { pedido: { ...pedidoPublico(produto), canal: 'vendedor' } as any })
-    const corpos = geminiComFrete(chamar('confirmar_pagamento', { pedido: ped.codigo, valor_recebido: 100, forma: 'pix' }), [], chamar('confirmar_pagamento', { pedido: ped.codigo, valor_recebido: 100, forma: 'pix' }), [{ text: 'ok' }])
+    const corpos = simularComFrete(chamar('confirmar_pagamento', { pedido: ped.codigo, valor_recebido: 100, forma: 'pix' }), [], chamar('confirmar_pagamento', { pedido: ped.codigo, valor_recebido: 100, forma: 'pix' }), [{ text: 'ok' }])
     const r = await adm.como.action(api.ia.conversar, pergunta('pagou'))
     await adm.como.mutation(api.pedidos.definirStatus, { id: ped.id, status: 'cancelado' })
     const c = await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
@@ -407,7 +432,7 @@ describe('prints apagados depois de 1 dia', () => {
   it('apaga os anexos antigos, mas não os que viraram foto de produto', async () => {
     const { t, produto, adm } = await cenario()
     const [print, foto] = await t.run(async (ctx) => [await ctx.storage.store(png()), await ctx.storage.store(png())])
-    gemini([{ text: 'ok' }])
+    simular([{ text: 'ok' }])
     await adm.como.action(api.ia.conversar, comFotos('olha', [print, foto]))
     await t.run(async (ctx) => {
       await ctx.db.insert('product_images', { product_id: produto as any, url: 'https://x/f.png', storage_id: foto, ordem: 0 })
@@ -431,7 +456,7 @@ const linhasDe = (r: any) => Object.fromEntries(r.proposta!.itens.map((i: any) =
 describe('pedidos: status, rastreio, desconto, reserva', () => {
   it('cancelar: prévia mostra o estoque que volta; confirmar cancela e devolve o estoque', async () => {
     const { t, produto, adm, ped } = await comPedido()
-    gemini(chamar('mudar_status_pedido', { pedido: '#' + ped.codigo, status: 'cancelado', nota: 'cliente desistiu' }))
+    simular(chamar('mudar_status_pedido', { pedido: '#' + ped.codigo, status: 'cancelado', nota: 'cliente desistiu' }))
     const r = await adm.como.action(api.ia.conversar, pergunta('cancela'))
     expect(r.proposta!.titulo).toBe(`Cancelar pedido #${ped.codigo}`)
     expect(linhasDe(r)).toMatchObject({ Situação: ['Aguardando pagamento', 'Cancelado'], 'Estoque volta': ['', '2× Produto Teste'], Motivo: ['', 'cliente desistiu'] })
@@ -443,14 +468,14 @@ describe('pedidos: status, rastreio, desconto, reserva', () => {
 
   it('mudança não permitida volta como erro explicando o que pode', async () => {
     const { adm, ped } = await comPedido()
-    const corpos = gemini(chamar('mudar_status_pedido', { pedido: ped.codigo, status: 'entregue' }), [{ text: 'ok' }])
+    const corpos = simular(chamar('mudar_status_pedido', { pedido: ped.codigo, status: 'entregue' }), [{ text: 'ok' }])
     await adm.como.action(api.ia.conversar, pergunta('marca como entregue'))
     expect(respostaFerramenta(corpos).erro).toBe('Não dá para ir de "Aguardando pagamento" para "Entregue". Permitido: Cancelado')
   })
 
   it('desconto: prévia com o total novo; não aplica se o pedido mudou depois', async () => {
     const { t, adm, ped } = await comPedido()
-    gemini(chamar('aplicar_desconto', { pedido: ped.codigo, pct: 10 }), [], chamar('aplicar_desconto', { pedido: ped.codigo, pct: 5 }), [])
+    simular(chamar('aplicar_desconto', { pedido: ped.codigo, pct: 10 }), [], chamar('aplicar_desconto', { pedido: ped.codigo, pct: 5 }), [])
     const r = await adm.como.action(api.ia.conversar, pergunta('10% de desconto'))
     expect(linhasDe(r)).toMatchObject({ Desconto: ['0%', '10%'], Total: ['R$ 200,00', 'R$ 180,00'] })
     await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
@@ -464,7 +489,7 @@ describe('pedidos: status, rastreio, desconto, reserva', () => {
 
   it('rastreio e reserva', async () => {
     const { t, adm, ped } = await comPedido()
-    gemini([
+    simular([
       { functionCall: { name: 'informar_rastreio', args: { pedido: ped.codigo, rastreio: 'aa123456789br' } } },
       { functionCall: { name: 'estender_reserva', args: { pedido: ped.codigo, horas: 4 } } },
     ])
@@ -483,14 +508,14 @@ describe('pedidos: status, rastreio, desconto, reserva', () => {
 describe('metas, configurações, feriados e centros', () => {
   it('cria meta da loja e depois edita só o valor (prévia mostra só o que muda)', async () => {
     const { t, adm } = await cenario()
-    gemini(chamar('salvar_meta', { periodo: 'mes', metrica: 'faturamento', inicio: '2026-12-01', valor_meta: 50000 }))
+    simular(chamar('salvar_meta', { periodo: 'mes', metrica: 'faturamento', inicio: '2026-12-01', valor_meta: 50000 }))
     const r = await adm.como.action(api.ia.conversar, pergunta('meta de 50 mil em dezembro'))
     expect(linhasDe(r)).toEqual({ Quem: ['', 'Loja (geral)'], Período: ['', 'mês desde 01/12/2026'], Meta: ['', 'R$ 50.000,00'] })
     await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
     const [g] = await t.run((ctx) => ctx.db.query('sales_goals').collect())
     expect(g).toMatchObject({ seller_id: null, periodo: 'mes', metrica: 'faturamento', inicio: '2026-12-01', valor_meta: 50000, ativo: true })
 
-    gemini(chamar('salvar_meta', { meta_id: g._id, valor_meta: 60000 }))
+    simular(chamar('salvar_meta', { meta_id: g._id, valor_meta: 60000 }))
     const r2 = await adm.como.action(api.ia.conversar, pergunta('sobe para 60 mil'))
     expect(linhasDe(r2)).toEqual({ Meta: ['R$ 50.000,00', 'R$ 60.000,00'] })
     await adm.como.action(api.ia.confirmar, { id: r2.proposta!.id })
@@ -499,7 +524,7 @@ describe('metas, configurações, feriados e centros', () => {
 
   it('configurações: só os campos liberados; o resto é ignorado', async () => {
     const { t, adm } = await cenario()
-    gemini(chamar('alterar_configuracoes', { reserva_horas: 6, whatsapp_loja: '(21) 98888-7777', frete_provedor: 'outro' }))
+    simular(chamar('alterar_configuracoes', { reserva_horas: 6, whatsapp_loja: '(21) 98888-7777', frete_provedor: 'outro' }))
     const r = await adm.como.action(api.ia.conversar, pergunta('reserva de 6h e troca o whats'))
     expect(linhasDe(r)).toEqual({ 'Reserva (horas)': ['4', '6'], 'WhatsApp da loja': ['(21) 90000-0000', '(21) 98888-7777'] })
     await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
@@ -507,14 +532,14 @@ describe('metas, configurações, feriados e centros', () => {
     expect(s).toMatchObject({ reserva_horas: 6, whatsapp_loja: '21988887777' })
     expect(s.frete_provedor).not.toBe('outro')
 
-    const corpos = gemini(chamar('alterar_configuracoes', { frete_provedor: 'outro' }), [{ text: 'ok' }])
+    const corpos = simular(chamar('alterar_configuracoes', { frete_provedor: 'outro' }), [{ text: 'ok' }])
     await adm.como.action(api.ia.conversar, pergunta('muda o provedor'))
     expect(respostaFerramenta(corpos).erro).toMatch(/Nada mudaria/)
   })
 
   it('feriado: adiciona e remove', async () => {
     const { t, adm } = await cenario()
-    gemini(chamar('salvar_feriado', { dia: '2026-12-25', descricao: 'Natal' }), [], chamar('remover_feriado', { dia: '2026-12-25' }), [])
+    simular(chamar('salvar_feriado', { dia: '2026-12-25', descricao: 'Natal' }), [], chamar('remover_feriado', { dia: '2026-12-25' }), [])
     const r = await adm.como.action(api.ia.conversar, pergunta('fecha no natal'))
     expect(r.proposta!.itens[0]).toMatchObject({ rotulo: '25/12/2026', depois: 'Natal (loja fechada)' })
     await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
@@ -528,12 +553,12 @@ describe('metas, configurações, feriados e centros', () => {
     const { t, adm } = await cenario()
     const vend = await equipe(t, 'vendedor')
     const cid = await t.run((ctx) => ctx.db.insert('shipping_centers', centroEx('Centro Lapa', '20040020', RJ) as never))
-    const corpos = gemini(
+    const corpos = simular(
       [{ functionCall: { name: 'editar_centro', args: { centro_id: cid, responsavel_id: vend.perfil } } }, { functionCall: { name: 'editar_centro', args: { centro_id: cid, ativo: false, raio_motoboy_km: 15 } } }],
       [{ text: 'ok' }],
     )
     const r = await adm.como.action(api.ia.conversar, pergunta('desativa a lapa'))
-    expect(corpos[1].contents.at(-1).parts[0].functionResponse.response.resultado.erro).toMatch(/precisam ser ADM/)
+    expect(ferr(corpos[1])[0].erro).toMatch(/precisam ser ADM/)
     expect(linhasDe(r)).toEqual({ Ativo: ['sim', 'não'], 'Raio do motoboy': ['40 km', '15 km'] })
     await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
     expect(await t.run((ctx) => ctx.db.get(cid))).toMatchObject({ ativo: false, raio_motoboy_km: 15 })
@@ -541,16 +566,97 @@ describe('metas, configurações, feriados e centros', () => {
 
   it('leituras: configurações, centros, feriados, metas e caixa respondem para a IA', async () => {
     const { adm } = await cenario()
-    const corpos = gemini([
+    const corpos = simular([
       { functionCall: { name: 'ver_configuracoes', args: {} } }, { functionCall: { name: 'listar_centros', args: {} } },
       { functionCall: { name: 'listar_feriados', args: {} } }, { functionCall: { name: 'ver_metas', args: {} } },
       { functionCall: { name: 'caixa_do_dia', args: { dia: '2026-11-28' } } },
     ], [{ text: 'ok' }])
     await adm.como.action(api.ia.conversar, pergunta('resumo'))
-    const res = corpos[1].contents.at(-1).parts.map((p: any) => p.functionResponse.response.resultado)
+    const res = ferr(corpos[1])
     expect(res[0]).toMatchObject({ reserva_horas: 4, whatsapp_loja: '21900000000' })
     expect(res[0].frete_provedor).toBeUndefined()
     expect(res.slice(1, 4)).toEqual([[], [], []])
     expect(res[4]).toEqual({ linhas: [], total: 0 })
+  })
+})
+
+// ───────────── OpenRouter: modelos gratuitos e troca automática ─────────────
+
+describe('OpenRouter', () => {
+  it('catálogo: só gratuitos com ferramentas, maior contexto primeiro; com imagem só os que leem imagem', () => {
+    const lista = modelosGratuitos(MODELOS)
+    expect(lista).toEqual([{ id: 'b/texto:free', imagem: false, contexto: 200000 }, { id: 'a/visao:free', imagem: true, contexto: 100000 }])
+    expect(candidatos({ lista, ultimo_ok: null }, false, null, '')).toEqual(['b/texto:free', 'a/visao:free'])
+    expect(candidatos({ lista, ultimo_ok: null }, true, null, '')).toEqual(['a/visao:free'])
+    // o último que funcionou vai para a frente; o preferido do turno vem antes de tudo
+    expect(candidatos({ lista, ultimo_ok: 'a/visao:free' }, false, null, '')).toEqual(['a/visao:free', 'b/texto:free'])
+    expect(candidatos({ lista, ultimo_ok: 'a/visao:free' }, false, 'b/texto:free', '')).toEqual(['b/texto:free', 'a/visao:free'])
+    // lista fixa: respeita a ordem; com imagem tira só os que o catálogo sabe que não leem imagem
+    expect(candidatos({ lista, ultimo_ok: 'b/texto:free' }, false, null, 'x/novo:free, a/visao:free')).toEqual(['x/novo:free', 'a/visao:free'])
+    expect(candidatos({ lista, ultimo_ok: null }, true, null, 'b/texto:free,x/novo:free,a/visao:free')).toEqual(['x/novo:free', 'a/visao:free'])
+    expect(paraJsonSchema({ type: 'OBJECT', properties: { a: { type: 'ARRAY', items: { type: 'NUMBER' } }, b: { type: 'STRING', enum: ['x'] } } }))
+      .toEqual({ type: 'object', properties: { a: { type: 'array', items: { type: 'number' } }, b: { type: 'string', enum: ['x'] } } })
+  })
+
+  it('modelo lotado (429) ou com erro: tenta o próximo; o que respondeu vira o primeiro da próxima vez', async () => {
+    const { t, adm } = await cenario()
+    const corpos = simular(new Response('{}', { status: 429 }), [{ text: 'oi!' }], [{ text: 'de novo' }])
+    const r = await adm.como.action(api.ia.conversar, pergunta('oi'))
+    expect(r).toMatchObject({ texto: 'oi!', modelo: 'a/visao:free' })
+    expect(corpos.map((c) => c.model)).toEqual(['b/texto:free', 'a/visao:free'])
+    expect((await t.run((ctx) => ctx.db.query('ia_modelos').first()))!.ultimo_ok).toBe('a/visao:free')
+    await adm.como.action(api.ia.conversar, pergunta('oi'))
+    expect(corpos.at(-1).model).toBe('a/visao:free')
+  })
+
+  it('no mesmo turno continua com o modelo que já respondeu', async () => {
+    const { produto, adm } = await cenario()
+    const corpos = simular(new Response('{}', { status: 503 }), chamar('buscar_produtos', {}), chamar('editar_produto', { produto_id: produto, estoque: 3 }), [{ text: 'feito' }])
+    await adm.como.action(api.ia.conversar, pergunta('x'))
+    expect(corpos.map((c) => c.model)).toEqual(['b/texto:free', 'a/visao:free', 'a/visao:free', 'a/visao:free'])
+  })
+
+  it('chave inválida (401) para na hora, sem tentar outros modelos', async () => {
+    const { adm } = await cenario()
+    const corpos = simular(new Response('{}', { status: 401 }))
+    await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/OPENROUTER_API_KEY\) é inválida/)
+    expect(corpos).toHaveLength(1)
+  })
+
+  it('lista de modelos fica guardada por 6 h (não busca a cada mensagem)', async () => {
+    const { t, adm } = await cenario()
+    simular([{ text: '1' }], [{ text: '2' }], [{ text: '3' }])
+    await adm.como.action(api.ia.conversar, pergunta('a'))
+    await adm.como.action(api.ia.conversar, pergunta('b'))
+    expect(buscasModelos).toBe(1)
+    await t.run(async (ctx) => { const c = (await ctx.db.query('ia_modelos').first())!; await ctx.db.patch(c._id, { atualizado_em: Date.now() - 7 * 3600_000 }) })
+    await adm.como.action(api.ia.conversar, pergunta('c'))
+    expect(buscasModelos).toBe(2)
+  })
+
+  it('OPENROUTER_MODELOS fixa a ordem dos modelos', async () => {
+    const { adm } = await cenario()
+    process.env.OPENROUTER_MODELOS = 'a/visao:free,b/texto:free'
+    const corpos = simular([{ text: 'ok' }])
+    await adm.como.action(api.ia.conversar, pergunta('oi'))
+    expect(corpos[0].model).toBe('a/visao:free')
+  })
+
+  it('argumentos com JSON quebrado não derrubam a conversa: a ferramenta devolve erro ao modelo', async () => {
+    const { adm } = await cenario()
+    const corpos = simular([{ functionCall: { name: 'buscar_produtos', args: '{quebrado' } }], [{ text: 'desculpe' }])
+    const r = await adm.como.action(api.ia.conversar, pergunta('x'))
+    expect(r.texto).toBe('desculpe')
+    expect(ferr(corpos[1])[0].erro).toMatch(/Argumentos inválidos/)
+  })
+
+  it('imagem sem nenhum modelo gratuito que leia imagem: avisa para descrever em texto', async () => {
+    const { t, adm } = await cenario()
+    process.env.OPENROUTER_MODELOS = 'b/texto:free'
+    simular()
+    // catálogo já sabe que b não lê imagem
+    await t.run((ctx) => ctx.db.insert('ia_modelos', { lista: [{ id: 'b/texto:free', imagem: false, contexto: 1 }], ultimo_ok: null, atualizado_em: Date.now() }))
+    const f = await t.run((ctx) => ctx.storage.store(png()))
+    await expect(adm.como.action(api.ia.conversar, comFotos('lê esse print', [f]))).rejects.toThrow(/Descreva o print em texto/)
   })
 })

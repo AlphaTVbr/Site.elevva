@@ -11,6 +11,7 @@ interface Msg {
   anexos?: string[]
   previews?: string[]
   erro?: boolean
+  modelo?: string | null
   proposta?: IaProposta
   estado?: 'pendente' | 'confirmando' | 'feita' | 'cancelada'
   resultado?: IaItemResultado[]
@@ -38,7 +39,7 @@ function ler(): Msg[] {
   } catch { return [] }
 }
 
-/** O que vai para a IA: o texto de cada mensagem e, nas prévias, o que aconteceu com ela. */
+/** O que vai para o assistente: o texto de cada mensagem e, nas prévias, o que aconteceu com ela. */
 function paraApi(ms: Msg[]): IaMensagem[] {
   return ms.filter((m) => !m.erro).map((m) => {
     let texto = m.texto
@@ -75,7 +76,7 @@ export function IAPage() {
     setMsgs(lista); setTexto(''); setAnexos([]); setEnviando(true)
     try {
       const r = await api.ia.conversar(paraApi(lista))
-      setMsgs((ms) => [...ms, { id: novoId(), papel: 'ia', texto: r.texto, ...(r.proposta ? { proposta: r.proposta, estado: 'pendente' as const } : {}) }])
+      setMsgs((ms) => [...ms, { id: novoId(), papel: 'ia', texto: r.texto, modelo: r.modelo ?? null, ...(r.proposta ? { proposta: r.proposta, estado: 'pendente' as const } : {}) }])
     } catch (e) {
       setMsgs((ms) => [...ms, { id: novoId(), papel: 'ia', texto: (e as Error).message || 'Não consegui responder agora.', erro: true }])
     } finally {
@@ -122,8 +123,8 @@ export function IAPage() {
     <div className="mx-auto flex min-h-[calc(100dvh-16rem)] max-w-3xl flex-col lg:min-h-[calc(100dvh-4rem)]">
       <div className="mb-3 flex items-start justify-between gap-3">
         <div>
-          <h1 className="flex items-center gap-2 font-display text-2xl"><Sparkles className="size-5 text-cyan-300" /> IA</h1>
-          <p className="text-sm text-white/50">Peça em poucas palavras. Nada muda no site sem você confirmar a prévia.</p>
+          <h1 className="flex items-center gap-2 font-display text-2xl"><Sparkles className="size-5 text-cyan-300" /> PK Assistente</h1>
+          <p className="text-sm text-white/50">Peça ao PK em poucas palavras. Nada muda no site sem você confirmar a prévia.</p>
         </div>
         {msgs.length > 0 && (
           <Button variant="ghost" size="sm" onClick={() => setMsgs([])} disabled={enviando}><RotateCcw className="size-4" /> Nova conversa</Button>
@@ -163,13 +164,14 @@ export function IAPage() {
                 </div>
               )}
               {m.proposta && <Previa m={m} onConfirmar={() => confirmar(m)} onCancelar={() => cancelar(m)} />}
+              {m.modelo && <p className="px-1 text-xs text-white/30">respondido por {m.modelo.replace(/:free$/, '')}</p>}
             </div>
           </div>
         ))}
 
         {enviando && (
           <div className="flex justify-start">
-            <div className="glass flex items-center gap-1.5 rounded-2xl rounded-bl-md px-4 py-3" aria-label="A IA está pensando">
+            <div className="glass flex items-center gap-1.5 rounded-2xl rounded-bl-md px-4 py-3" aria-label="O PK Assistente está pensando">
               {[0, 1, 2].map((i) => <span key={i} className="size-2 animate-bounce rounded-full bg-cyan-300/70" style={{ animationDelay: `${i * 0.15}s` }} />)}
             </div>
           </div>
@@ -198,7 +200,7 @@ export function IAPage() {
             <ImagePlus className="size-5" />
           </button>
           <textarea ref={campo} value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={teclas} rows={1}
-            placeholder="Ex.: aumente 5% os preços de atacado da categoria Kits" aria-label="Mensagem para a IA"
+            placeholder="Ex.: aumente 5% os preços de atacado da categoria Kits" aria-label="Mensagem para o PK Assistente"
             className="max-h-40 min-h-10 flex-1 resize-none bg-transparent py-2 text-[15px] outline-none placeholder:text-white/30 [field-sizing:content]" />
           <Button size="sm" className="size-10 shrink-0 !px-0" onClick={() => enviar()} disabled={(!texto.trim() && !anexos.length) || subindo > 0} loading={enviando} aria-label="Enviar">
             {!enviando && <SendHorizontal className="size-4" />}

@@ -94,7 +94,8 @@ export default function App() {
             <Route path="links" element={<LinksPage />} />
             <Route path="dashboard" element={<DashboardPage />} />
             <Route path="produtos" element={<ProductsPage />} />
-            <Route path="ia" element={<IAPage />} />
+            <Route path="pk" element={<IAPage />} />
+            <Route path="ia" element={<Navigate to="/painel/pk" replace />} />
             <Route path="conteudo" element={<ContentPage />} />
             <Route path="relatorios" element={<ReportsPage />} />
             <Route path="caixa" element={<CashPage />} />
