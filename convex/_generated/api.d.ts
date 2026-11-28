@@ -24,6 +24,7 @@ import type * as lib_acesso from "../lib/acesso.js";
 import type * as lib_base from "../lib/base.js";
 import type * as lib_doc from "../lib/doc.js";
 import type * as lib_ia from "../lib/ia.js";
+import type * as lib_iaPainel from "../lib/iaPainel.js";
 import type * as lib_iaPedidos from "../lib/iaPedidos.js";
 import type * as lib_imagens from "../lib/imagens.js";
 import type * as lib_regras from "../lib/regras.js";
@@ -59,6 +60,7 @@ declare const fullApi: ApiFromModules<{
   "lib/base": typeof lib_base;
   "lib/doc": typeof lib_doc;
   "lib/ia": typeof lib_ia;
+  "lib/iaPainel": typeof lib_iaPainel;
   "lib/iaPedidos": typeof lib_iaPedidos;
   "lib/imagens": typeof lib_imagens;
   "lib/regras": typeof lib_regras;

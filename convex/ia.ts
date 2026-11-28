@@ -15,6 +15,7 @@ import { action, internalMutation, internalQuery, mutation } from './_generated/
 import { api, internal } from './_generated/api'
 import type { Id } from './_generated/dataModel'
 import { agora, exigirAdmin, perfilLogado, registrar } from './lib/acesso'
+import { ESCRITAS_PAINEL, executarPainel, FERRAMENTAS_PAINEL, LEITURAS_PAINEL, lerPainel, prepararPainel } from './lib/iaPainel'
 import { executarPagamento, executarPedido, FERRAMENTAS_PEDIDOS, prepararPagamento, prepararPedido, REGRAS_PEDIDOS } from './lib/iaPedidos'
 import { brl, filtrar, ICONES, novoPreco, slugDe, type CampoPreco, type Operacao, type Pendente, type ProdutoResumo, type Turno } from './lib/ia'
 
@@ -157,6 +158,7 @@ async function executar(ctx: any, acao: { tipo: string; args: any }): Promise<st
     case 'salvar_categoria': await ctx.runMutation(api.admin.salvarCategoria, acao.args); return
     case 'registrar_pedido': return executarPedido(ctx, acao.args)
     case 'confirmar_pagamento': return executarPagamento(ctx, acao.args)
+    case 'mutacao': return executarPainel(ctx, acao as any)
     default: throw new ConvexError('Ação desconhecida')
   }
 }
@@ -275,11 +277,12 @@ const SISTEMA = (nome: string) => `Você é o assistente administrativo do paine
 Fala com ${nome}, administrador(a). Responda em português do Brasil, curto e direto. Valores em reais (R$). Hoje é ${hoje()}.
 Regras:
 - Nunca invente ids, preços ou dados: consulte com as ferramentas (buscar_produtos, listar_categorias, buscar_pedidos…).
-- Alterações (alterar_precos, editar_produto, criar_produto, adicionar_fotos, salvar_categoria, registrar_pedido_pago, confirmar_pagamento) NÃO são executadas por você: elas geram uma prévia que o usuário confirma num botão. Depois de preparar, diga em uma frase o que vai mudar e peça para conferir e confirmar.
+- Alterações (toda ferramenta cuja descrição começa com PREPARA) NÃO são executadas por você: elas geram uma prévia que o usuário confirma num botão. Depois de preparar, diga em uma frase o que vai mudar e peça para conferir e confirmar.
 - Se o pedido for ambíguo (ex.: mais de um produto com o mesmo nome), pergunte antes de preparar.
 - Novo produto (criar_produto): precisa de nome e preço; se faltar o preço, pergunte. Use a categoria existente que combinar (listar_categorias); se não houver, pergunte se deve criar uma nova (salvar_categoria) e passe categoria_nova com o mesmo nome. Pode escrever uma descrição curta e vendedora a partir das fotos e do que o usuário disse, sem inventar dados técnicos.
 - Imagens: as da última mensagem são numeradas 1, 2, 3… na ordem. Para usar como fotos do produto, passe esses números em "fotos".
 ${REGRAS_PEDIDOS}
+- Configurações sensíveis (horário comercial, conteúdo do site, provedor de frete) e cadastro de equipe só pela tela do painel: indique onde fica.
 - Se não houver ferramenta para algo, diga que ainda não consegue fazer isso pelo chat.`
 
 
@@ -345,7 +348,10 @@ async function ferramenta(ctx: any, nome: string, args: any, turno: Turno): Prom
       const eq: any[] = await ctx.runQuery(api.equipe.listar, {})
       return eq.map((p) => ({ id: p.id, nome: p.nome, papel: p.role, ativo: p.ativo }))
     }
-    default: return { erro: 'Ferramenta desconhecida' }
+    default:
+      if (LEITURAS_PAINEL.has(nome)) return lerPainel(ctx, nome, args)
+      if (ESCRITAS_PAINEL.has(nome)) return prepararPainel(ctx, nome, args, pend)
+      return { erro: 'Ferramenta desconhecida' }
   }
 }
 
@@ -605,7 +611,7 @@ export const conversar = action({
       const r = await gemini({
         system_instruction: { parts: [{ text: SISTEMA(eu.nome) }] },
         contents,
-        tools: [{ function_declarations: [...FERRAMENTAS, ...FERRAMENTAS_PEDIDOS] }],
+        tools: [{ function_declarations: [...FERRAMENTAS, ...FERRAMENTAS_PEDIDOS, ...FERRAMENTAS_PAINEL] }],
         generationConfig: { temperature: 0.2 },
       })
       const conteudo = r?.candidates?.[0]?.content

@@ -93,7 +93,7 @@ export const versao = query({
 
 // ───────────── status, pagamento, reserva ─────────────
 
-const TRANSICOES: Record<string, string[]> = {
+export const TRANSICOES: Record<string, string[]> = {
   recebido: ['aguardando_pagamento', 'cancelado'], aguardando_atendimento: ['cancelado'], em_atendimento: ['aguardando_pagamento', 'cancelado'],
   aguardando_pagamento: ['cancelado'], pago: ['cancelado'], aguardando_entrega: ['cancelado'], em_entrega: ['entregue', 'cancelado'],
   enviado: ['entregue', 'cancelado'],

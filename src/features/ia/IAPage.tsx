@@ -24,6 +24,9 @@ const SUGESTOES = [
   'Quanto vendemos este mês?',
   'Cadastre este produto (anexe a foto): …, R$ …, categoria …',
   'Registre o pedido deste print (anexe o print)',
+  'Cancele o pedido #… (cliente desistiu)',
+  'Crie a meta de R$ 50 mil para dezembro',
+  'Feche a loja no dia 25/12 (Natal)',
 ]
 const novoId = () => Math.random().toString(36).slice(2)
 

@@ -418,3 +418,139 @@ describe('prints apagados depois de 1 dia', () => {
     expect(await t.run((ctx) => ctx.db.query('ia_anexos').collect())).toHaveLength(0)
   })
 })
+
+// ───────────── fase 4: resto do painel ─────────────
+
+async function comPedido() {
+  const c = await cenario()
+  const ped: any = await c.adm.como.mutation(api.loja.criarPedidoEquipe, { pedido: { ...pedidoPublico(c.produto, {}, {}), items: [{ product_id: c.produto, qtd: 2 }], canal: 'vendedor' } as any })
+  return { ...c, ped }
+}
+const linhasDe = (r: any) => Object.fromEntries(r.proposta!.itens.map((i: any) => [i.rotulo, [i.antes, i.depois]]))
+
+describe('pedidos: status, rastreio, desconto, reserva', () => {
+  it('cancelar: prévia mostra o estoque que volta; confirmar cancela e devolve o estoque', async () => {
+    const { t, produto, adm, ped } = await comPedido()
+    gemini(chamar('mudar_status_pedido', { pedido: '#' + ped.codigo, status: 'cancelado', nota: 'cliente desistiu' }))
+    const r = await adm.como.action(api.ia.conversar, pergunta('cancela'))
+    expect(r.proposta!.titulo).toBe(`Cancelar pedido #${ped.codigo}`)
+    expect(linhasDe(r)).toMatchObject({ Situação: ['Aguardando pagamento', 'Cancelado'], 'Estoque volta': ['', '2× Produto Teste'], Motivo: ['', 'cliente desistiu'] })
+    expect((await t.run((ctx) => ctx.db.get(produto as any)) as any).estoque).toBe(8)
+    await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
+    expect(await t.run((ctx) => ctx.db.get(ped.id))).toMatchObject({ status: 'cancelado' })
+    expect((await t.run((ctx) => ctx.db.get(produto as any)) as any).estoque).toBe(10)
+  })
+
+  it('mudança não permitida volta como erro explicando o que pode', async () => {
+    const { adm, ped } = await comPedido()
+    const corpos = gemini(chamar('mudar_status_pedido', { pedido: ped.codigo, status: 'entregue' }), [{ text: 'ok' }])
+    await adm.como.action(api.ia.conversar, pergunta('marca como entregue'))
+    expect(respostaFerramenta(corpos).erro).toBe('Não dá para ir de "Aguardando pagamento" para "Entregue". Permitido: Cancelado')
+  })
+
+  it('desconto: prévia com o total novo; não aplica se o pedido mudou depois', async () => {
+    const { t, adm, ped } = await comPedido()
+    gemini(chamar('aplicar_desconto', { pedido: ped.codigo, pct: 10 }), [], chamar('aplicar_desconto', { pedido: ped.codigo, pct: 5 }), [])
+    const r = await adm.como.action(api.ia.conversar, pergunta('10% de desconto'))
+    expect(linhasDe(r)).toMatchObject({ Desconto: ['0%', '10%'], Total: ['R$ 200,00', 'R$ 180,00'] })
+    await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
+    expect(await t.run((ctx) => ctx.db.get(ped.id))).toMatchObject({ desconto_pct: 10, total: 180 })
+
+    const r2 = await adm.como.action(api.ia.conversar, pergunta('5%'))
+    await adm.como.mutation(api.pedidos.definirStatus, { id: ped.id, status: 'cancelado' })
+    const c = await adm.como.action(api.ia.confirmar, { id: r2.proposta!.id })
+    expect(c.resultado[0]).toMatchObject({ ok: false, erro: expect.stringMatching(/mudou desde a prévia/) })
+  })
+
+  it('rastreio e reserva', async () => {
+    const { t, adm, ped } = await comPedido()
+    gemini([
+      { functionCall: { name: 'informar_rastreio', args: { pedido: ped.codigo, rastreio: 'aa123456789br' } } },
+      { functionCall: { name: 'estender_reserva', args: { pedido: ped.codigo, horas: 4 } } },
+    ])
+    const r = await adm.como.action(api.ia.conversar, pergunta('rastreio e mais 4h'))
+    expect(linhasDe(r).Rastreio).toEqual(['—', 'AA123456789BR'])
+    expect(linhasDe(r)['Reserva até'][1]).toBe('+4 h úteis')
+    const antes = (await t.run((ctx) => ctx.db.get(ped.id)) as any).reservado_ate
+    const c = await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
+    expect(c.resultado.every((x) => x.ok)).toBe(true)
+    const o: any = await t.run((ctx) => ctx.db.get(ped.id))
+    expect(o.rastreio).toBe('AA123456789BR')
+    expect(o.reservado_ate > antes).toBe(true)
+  })
+})
+
+describe('metas, configurações, feriados e centros', () => {
+  it('cria meta da loja e depois edita só o valor (prévia mostra só o que muda)', async () => {
+    const { t, adm } = await cenario()
+    gemini(chamar('salvar_meta', { periodo: 'mes', metrica: 'faturamento', inicio: '2026-12-01', valor_meta: 50000 }))
+    const r = await adm.como.action(api.ia.conversar, pergunta('meta de 50 mil em dezembro'))
+    expect(linhasDe(r)).toEqual({ Quem: ['', 'Loja (geral)'], Período: ['', 'mês desde 01/12/2026'], Meta: ['', 'R$ 50.000,00'] })
+    await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
+    const [g] = await t.run((ctx) => ctx.db.query('sales_goals').collect())
+    expect(g).toMatchObject({ seller_id: null, periodo: 'mes', metrica: 'faturamento', inicio: '2026-12-01', valor_meta: 50000, ativo: true })
+
+    gemini(chamar('salvar_meta', { meta_id: g._id, valor_meta: 60000 }))
+    const r2 = await adm.como.action(api.ia.conversar, pergunta('sobe para 60 mil'))
+    expect(linhasDe(r2)).toEqual({ Meta: ['R$ 50.000,00', 'R$ 60.000,00'] })
+    await adm.como.action(api.ia.confirmar, { id: r2.proposta!.id })
+    expect((await t.run((ctx) => ctx.db.get(g._id)))!.valor_meta).toBe(60000)
+  })
+
+  it('configurações: só os campos liberados; o resto é ignorado', async () => {
+    const { t, adm } = await cenario()
+    gemini(chamar('alterar_configuracoes', { reserva_horas: 6, whatsapp_loja: '(21) 98888-7777', frete_provedor: 'outro' }))
+    const r = await adm.como.action(api.ia.conversar, pergunta('reserva de 6h e troca o whats'))
+    expect(linhasDe(r)).toEqual({ 'Reserva (horas)': ['4', '6'], 'WhatsApp da loja': ['(21) 90000-0000', '(21) 98888-7777'] })
+    await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
+    const s: any = await t.run((ctx) => ctx.db.query('settings').first())
+    expect(s).toMatchObject({ reserva_horas: 6, whatsapp_loja: '21988887777' })
+    expect(s.frete_provedor).not.toBe('outro')
+
+    const corpos = gemini(chamar('alterar_configuracoes', { frete_provedor: 'outro' }), [{ text: 'ok' }])
+    await adm.como.action(api.ia.conversar, pergunta('muda o provedor'))
+    expect(respostaFerramenta(corpos).erro).toMatch(/Nada mudaria/)
+  })
+
+  it('feriado: adiciona e remove', async () => {
+    const { t, adm } = await cenario()
+    gemini(chamar('salvar_feriado', { dia: '2026-12-25', descricao: 'Natal' }), [], chamar('remover_feriado', { dia: '2026-12-25' }), [])
+    const r = await adm.como.action(api.ia.conversar, pergunta('fecha no natal'))
+    expect(r.proposta!.itens[0]).toMatchObject({ rotulo: '25/12/2026', depois: 'Natal (loja fechada)' })
+    await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
+    expect(await t.run((ctx) => ctx.db.query('business_closures').collect())).toHaveLength(1)
+    const r2 = await adm.como.action(api.ia.conversar, pergunta('abre no natal'))
+    await adm.como.action(api.ia.confirmar, { id: r2.proposta!.id })
+    expect(await t.run((ctx) => ctx.db.query('business_closures').collect())).toHaveLength(0)
+  })
+
+  it('centro: desativa e muda o raio; responsável precisa ser ADM', async () => {
+    const { t, adm } = await cenario()
+    const vend = await equipe(t, 'vendedor')
+    const cid = await t.run((ctx) => ctx.db.insert('shipping_centers', centroEx('Centro Lapa', '20040020', RJ) as never))
+    const corpos = gemini(
+      [{ functionCall: { name: 'editar_centro', args: { centro_id: cid, responsavel_id: vend.perfil } } }, { functionCall: { name: 'editar_centro', args: { centro_id: cid, ativo: false, raio_motoboy_km: 15 } } }],
+      [{ text: 'ok' }],
+    )
+    const r = await adm.como.action(api.ia.conversar, pergunta('desativa a lapa'))
+    expect(corpos[1].contents.at(-1).parts[0].functionResponse.response.resultado.erro).toMatch(/precisam ser ADM/)
+    expect(linhasDe(r)).toEqual({ Ativo: ['sim', 'não'], 'Raio do motoboy': ['40 km', '15 km'] })
+    await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
+    expect(await t.run((ctx) => ctx.db.get(cid))).toMatchObject({ ativo: false, raio_motoboy_km: 15 })
+  })
+
+  it('leituras: configurações, centros, feriados, metas e caixa respondem para a IA', async () => {
+    const { adm } = await cenario()
+    const corpos = gemini([
+      { functionCall: { name: 'ver_configuracoes', args: {} } }, { functionCall: { name: 'listar_centros', args: {} } },
+      { functionCall: { name: 'listar_feriados', args: {} } }, { functionCall: { name: 'ver_metas', args: {} } },
+      { functionCall: { name: 'caixa_do_dia', args: { dia: '2026-11-28' } } },
+    ], [{ text: 'ok' }])
+    await adm.como.action(api.ia.conversar, pergunta('resumo'))
+    const res = corpos[1].contents.at(-1).parts.map((p: any) => p.functionResponse.response.resultado)
+    expect(res[0]).toMatchObject({ reserva_horas: 4, whatsapp_loja: '21900000000' })
+    expect(res[0].frete_provedor).toBeUndefined()
+    expect(res.slice(1, 4)).toEqual([[], [], []])
+    expect(res[4]).toEqual({ linhas: [], total: 0 })
+  })
+})
