@@ -14,6 +14,7 @@ import { prepareImage } from '../image'
 import { TOTAL_PADRAO, type RifinhaApi } from './rifinha'
 import type { SorteioApi } from './sorteio'
 import type { ArrematesApi } from './arremates'
+import type { IaApi } from './ia'
 
 /** Traduz mensagens técnicas para português (mesmas regras da v1, adaptadas ao Convex). */
 const PT: [RegExp, string][] = [
@@ -370,7 +371,18 @@ export function createConvexApi(url: string, siteUrl: string): Api {
     },
   }
 
-  const completo = { arremates, sorteio, rifinha, ...impl, ...relatorios }
+  const ia: IaApi = {
+    async conversar(mensagens) { return a(fn.ia.conversar, { mensagens }) },
+    async confirmar(id) { return (await a<{ resultado: any[] }>(fn.ia.confirmar, { id })).resultado },
+    async cancelar(id) { await m(fn.ia.cancelar, { id }) },
+    async enviarImagem(original) {
+      // prints precisam de texto legível: lado maior até 1600 px
+      const file = await prepareImage(original, 1600, 0.85)
+      return enviarArquivo(await m<string>(fn.ia.urlEnvio), file)
+    },
+  }
+
+  const completo = { arremates, sorteio, rifinha, ia, ...impl, ...relatorios }
   return new Proxy(completo, {
     get: (t, k) => (k in t ? (t as any)[k] : typeof k === 'string' ? pendente(k) : undefined),
   }) as Api

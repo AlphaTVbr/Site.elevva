@@ -1,0 +1,51 @@
+/**
+ * Regras da área IA que não dependem do banco: cálculo dos preços novos (feito aqui, nunca pela IA),
+ * filtro de produtos e formatação da prévia. Testadas em tests/backend/ia.test.ts.
+ */
+import { r2 } from './doc'
+
+export type Operacao = 'percentual' | 'somar' | 'definir'
+export type CampoPreco = 'preco_venda' | 'preco_atacado'
+
+/** "12,9" → R$ 12,90; null → "—". */
+export const brl = (n: number | null | undefined) =>
+  n == null ? '—' : 'R$ ' + n.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+
+/**
+ * Preço novo. `terminarEm` (0 a 0,99) arredonda PARA CIMA até o próximo valor com esses centavos
+ * (ex.: 0,90 → 47,13 vira 47,90; 47,95 vira 48,90). Devolve null se o resultado ficar inválido (≤ 0).
+ */
+export function novoPreco(atual: number, op: Operacao, valor: number, terminarEm?: number | null): number | null {
+  if (!Number.isFinite(valor)) return null
+  let n = op === 'percentual' ? atual * (1 + valor / 100) : op === 'somar' ? atual + valor : valor
+  n = r2(n)
+  if (terminarEm != null) {
+    if (!(terminarEm >= 0 && terminarEm < 1)) return null
+    let c = r2(Math.floor(n) + terminarEm)
+    if (c < n) c = r2(c + 1)
+    n = c
+  }
+  return n > 0 ? n : null
+}
+
+const sem = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+
+/** Busca por nome: todas as palavras precisam aparecer (sem acento, sem maiúsculas). */
+export function casaBusca(nome: string, busca: string | null | undefined) {
+  if (!busca?.trim()) return true
+  const n = sem(nome)
+  return sem(busca).split(/\s+/).filter(Boolean).every((p) => n.includes(p))
+}
+
+export interface ProdutoResumo {
+  id: string; nome: string; category_id: string | null; preco_venda: number; preco_atacado: number | null
+  qtd_atacado: number | null; estoque: number; ativo: boolean
+}
+
+/** Produtos que a regra atinge: por ids, por categoria e/ou por busca (todos os filtros informados valem juntos). */
+export function filtrar(produtos: ProdutoResumo[], f: { produto_ids?: string[] | null; categoria_id?: string | null; busca?: string | null }) {
+  return produtos.filter((p) =>
+    (!f.produto_ids?.length || f.produto_ids.includes(p.id))
+    && (!f.categoria_id || p.category_id === f.categoria_id)
+    && casaBusca(p.nome, f.busca))
+}

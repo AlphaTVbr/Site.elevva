@@ -159,6 +159,17 @@ export default defineSchema({
     antes: v.optional(v.any()), depois: v.optional(v.any()), created_at: v.string(),
   }).index('por_criacao', ['created_at']),
 
+  /** Área IA do painel: alteração que a IA preparou e que só roda quando o ADM confirma (prévia antes → depois). */
+  ia_propostas: defineTable({
+    criado_por: v.id('profiles'),
+    status: v.union(v.literal('pendente'), v.literal('executando'), v.literal('executada'), v.literal('cancelada'), v.literal('falhou')),
+    titulo: v.string(),
+    /** Uma linha por item da prévia; `acao` é a chamada que roda na confirmação; `esperado` = valores lidos na prévia. */
+    itens: v.array(v.object({ rotulo: v.string(), antes: v.string(), depois: v.string(), acao: v.any(), esperado: v.optional(v.any()) })),
+    resultado: v.optional(v.any()),
+    expira_em: v.string(), created_at: v.string(), executada_em: data,
+  }).index('por_criacao', ['created_at']),
+
   // ───────────── Rifinha ─────────────
   /** Documento único: quantidade de números, prêmios, Pix e contato do comprovante. */
   rifinha_config: defineTable({
