@@ -43,7 +43,7 @@ function ofertaValida(valor: unknown): { qtd: number; preco_total: number }[] | 
   const ops = valor.map((o: any) => ({ qtd: Number(o?.qtd), preco_total: Math.round(Number(o?.preco_total) * 100) / 100 }))
   for (const o of ops) {
     if (!Number.isInteger(o.qtd) || o.qtd < 1 || o.qtd > 99) throw new ConvexError('Quantidade da oferta inválida (número inteiro de 1 a 99)')
-    if (!Number.isFinite(o.preco_total) || o.preco_total <= 0) throw new ConvexError('Preço total da oferta inválido')
+    if (!Number.isFinite(o.preco_total) || o.preco_total <= 0 || o.preco_total > 1_000_000) throw new ConvexError('Preço total da oferta inválido (entre R$ 0,01 e R$ 1.000.000)')
   }
   ops.sort((a, b) => a.qtd - b.qtd)
   for (let i = 1; i < ops.length; i++) {

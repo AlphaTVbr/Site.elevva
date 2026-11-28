@@ -166,7 +166,7 @@ function lines(sellerId: string | null | undefined): Line[] {
     .filter((o) => PAID.includes(o.status) && o.pago_em && (!sellerId || o.seller_id === sellerId))
     .flatMap((o) => o.order_items.map((i) => ({
       order_id: o.id, seller_id: o.seller_id, dia: spDate(o.pago_em!), product_id: i.product_id, nome: i.nome, qtd: i.qtd,
-      receita: r2(i.preco_unit * i.qtd * (1 - o.desconto_pct / 100)), custo: r2((i.custo_unit ?? 0) * i.qtd),
+      receita: r2((i.preco_total ?? i.preco_unit * i.qtd) * (1 - o.desconto_pct / 100)), custo: r2((i.custo_unit ?? 0) * i.qtd),
     })))
 }
 /** ADM pode filtrar por vendedor; vendedor sempre vê só o próprio. */

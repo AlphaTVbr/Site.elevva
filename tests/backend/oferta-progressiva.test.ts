@@ -158,6 +158,57 @@ describe('oferta progressiva: cadastro pelo painel do ADM', () => {
   })
 })
 
+describe('oferta progressiva: canal da equipe e entradas inválidas', () => {
+  it('pedido lançado pela equipe usa o mesmo preço de pacote', async () => {
+    const t = novoBanco(); const produto = await comOferta(t)
+    const vend = await equipe(t, 'vendedor')
+    const r: any = await vend.como.mutation(api.loja.criarPedidoEquipe, {
+      pedido: { ...pedidoPublico(produto, { items: [{ product_id: produto, qtd: 3 }], canal: 'vendedor' }), canal: 'vendedor' } as any,
+    })
+    expect(r.subtotal).toBe(579.99)
+    expect((await t.run((ctx) => ctx.db.get(produto as never)))?.estoque).toBe(17)
+  })
+
+  it('equipe: quantidade fora da oferta é recusada', async () => {
+    const t = novoBanco(); const produto = await comOferta(t)
+    const vend = await equipe(t, 'vendedor')
+    await expect(vend.como.mutation(api.loja.criarPedidoEquipe, {
+      pedido: { ...pedidoPublico(produto, { items: [{ product_id: produto, qtd: 5 }], canal: 'vendedor' }), canal: 'vendedor' } as any,
+    })).rejects.toThrow(/opções de oferta/)
+  })
+
+  it('quantidade zero ou negativa é recusada, mesmo com oferta', async () => {
+    const t = novoBanco(); const produto = await comOferta(t)
+    await expect(criar(t, produto, 0, 20)).rejects.toThrow(/Quantidade inválida/)
+    await expect(criar(t, produto, -2, 21)).rejects.toThrow(/Quantidade inválida/)
+  })
+
+  it('quantidade fracionária vira a opção inteira (nunca preço de quantidade quebrada)', async () => {
+    const t = novoBanco(); const produto = await comOferta(t)
+    const r = await criar(t, produto, 2.9, 22)   // Math.floor → 2 → pacote de 2
+    expect(r.subtotal).toBe(389.99)
+  })
+
+  it('admin não aceita preço de oferta acima do teto', async () => {
+    const t = novoBanco(); const { produto } = await semear(t)
+    const adm = await equipe(t, 'admin')
+    await expect(adm.como.mutation(api.admin.salvarProduto, { produto: { id: produto, oferta_progressiva: [
+      { qtd: 1, preco_total: 199.99 }, { qtd: 2, preco_total: 389.99 }, { qtd: 3, preco_total: 2_000_000 }] } }))
+      .rejects.toThrow(/Preço total da oferta inválido/)
+  })
+
+  it('admin não aceita quantidade fracionária nem zero na oferta', async () => {
+    const t = novoBanco(); const { produto } = await semear(t)
+    const adm = await equipe(t, 'admin')
+    await expect(adm.como.mutation(api.admin.salvarProduto, { produto: { id: produto, oferta_progressiva: [
+      { qtd: 1.5, preco_total: 199.99 }, { qtd: 2, preco_total: 389.99 }, { qtd: 3, preco_total: 579.99 }] } }))
+      .rejects.toThrow(/Quantidade da oferta inválida/)
+    await expect(adm.como.mutation(api.admin.salvarProduto, { produto: { id: produto, oferta_progressiva: [
+      { qtd: 0, preco_total: 199.99 }, { qtd: 2, preco_total: 389.99 }, { qtd: 3, preco_total: 579.99 }] } }))
+      .rejects.toThrow(/Quantidade da oferta inválida/)
+  })
+})
+
 describe('oferta progressiva: regra pura', () => {
   it('precoDaLinha devolve o pacote e null para quantidade fora da oferta', () => {
     const p = { preco_venda: 199.99, qtd_atacado: null, preco_atacado: null, oferta_progressiva: OFERTA }

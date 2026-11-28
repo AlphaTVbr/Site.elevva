@@ -19,7 +19,8 @@ export function ProductPage() {
   const escolher = useCart((s) => s.escolher)
   const inCart = useCart((s) => s.lines.find((l) => l.product_id === products.find((p) => p.slug === slug)?.id)?.qtd ?? 0)
   const [qtd, setQtd] = useState(1)
-  const [escolhida, setEscolhida] = useState<number | null>(null)
+  // a seleção vale só para o produto em que foi feita (a rota troca o slug sem desmontar a página)
+  const [sel, setSel] = useState<{ slug?: string; qtd: number } | null>(null)
   const [img, setImg] = useState(0)
 
   if (!loaded) return <Spinner />
@@ -30,6 +31,7 @@ export function ProductPage() {
   const max = Math.max(0, st.disponivel - inCart)
 
   // oferta progressiva: 3 pacotes; a seleção padrão é a primeira opção que tem estoque
+  const escolhida = sel && sel.slug === slug ? sel.qtd : null
   const ofertas = ofertaDe(p)
   const opcao = ofertas
     ? (opcaoOferta(p, escolhida ?? -1) ?? ofertas.find((o) => o.qtd <= st.disponivel) ?? ofertas[0])
@@ -77,7 +79,7 @@ export function ProductPage() {
                   const eco = economiaOferta(p, o.qtd)
                   return (
                     <button key={o.qtd} type="button" role="radio" aria-checked={ativa} disabled={sem}
-                      onClick={() => setEscolhida(o.qtd)}
+                      onClick={() => setSel({ slug, qtd: o.qtd })}
                       className={cx('relative flex flex-col items-center gap-1 rounded-2xl px-2 py-3 text-center ring-1 transition disabled:opacity-35',
                         ativa ? 'bg-cyan-400/15 ring-cyan-300 glow-ring' : 'bg-white/5 ring-white/10 hover:ring-white/25')}>
                       {ativa && <span className="absolute right-2 top-2 grid size-4 place-items-center rounded-full bg-cyan-300 text-ink"><Check className="size-3" aria-hidden="true" /></span>}
