@@ -18,16 +18,12 @@ interface Msg {
 }
 
 const CHAVE = 'elevva-ia-conversa'
+// só as sugestões do dia a dia (as outras funções continuam no chat, só não aparecem aqui)
 const SUGESTOES = [
-  'Aumente 10% os preços da categoria …, terminando em ,90',
-  'Quanto fica o frete para o CEP 20040-020?',
+  'Aumente 10% os preços da categoria …',
   'Quais pedidos estão aguardando pagamento?',
-  'Quanto vendemos este mês?',
-  'Cadastre este produto (anexe a foto): …, R$ …, categoria …',
   'Registre o pedido deste print (anexe o print)',
-  'Cancele o pedido #… (cliente desistiu)',
-  'Crie a meta de R$ 50 mil para dezembro',
-  'Feche a loja no dia 25/12 (Natal)',
+  'Quanto fica o frete para o CEP …?',
 ]
 const novoId = () => Math.random().toString(36).slice(2)
 
