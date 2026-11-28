@@ -16,10 +16,19 @@ import { internal } from '../_generated/api'
 
 const BASE = 'https://openrouter.ai/api/v1'
 
-/** ÚNICO ponto de configuração do modelo. Gratuito, da NVIDIA, 1M de contexto, feito para uso com ferramentas. */
-export const MODELO_PADRAO = 'nvidia/nemotron-3.5-lightning:free'
-// Reserva documentada, NÃO ativada por padrão: nvidia/nemotron-3-super-120b-a12b:free
-// (só entra se a pessoa colocar esse id em OPENROUTER_MODELOS)
+/**
+ * ÚNICO ponto de configuração do modelo.
+ *
+ * O padrão é GRATUITO e multimodal (confirmado na lista do OpenRouter em 28/11/2026: aceita imagem e ferramentas, preço zero,
+ * 1M de contexto), pensado SÓ PARA TESTES COM DADOS FICTÍCIOS: modelo gratuito registra o uso e o provedor pode usar o conteúdo.
+ * Os prints do assistente têm nome, telefone e endereço de clientes: em produção, com dados reais, defina OPENROUTER_MODEL com o
+ * modelo pago escolhido e aprovado pelo responsável (que aceite imagem e ferramentas, e cuja política de dados ele tenha conferido).
+ *
+ * Reserva só de texto (sem imagem), NÃO ativa por padrão, só via OPENROUTER_MODELOS. Atenção: o id
+ * `nvidia/nemotron-3-super-120b-a12b:free` NÃO existe no OpenRouter (só a versão paga, sem ":free"). Gratuitos de texto que existem:
+ * `nvidia/nemotron-3.5-lightning:free` e `nvidia/nemotron-3-ultra-550b-a55b:free`.
+ */
+export const MODELO_PADRAO = 'nvidia/nemotron-3.5-super-vl:free'
 
 export const modeloPrincipal = (env = process.env.OPENROUTER_MODEL) => (env ?? '').trim() || MODELO_PADRAO
 export const listaReserva = (env = process.env.OPENROUTER_MODELOS) => (env ?? '').split(',').map((x) => x.trim()).filter(Boolean)
@@ -83,7 +92,7 @@ async function catalogo(ctx: any): Promise<{ lista: Modelo[]; ultimo_ok: string 
   } catch (e) {
     if (e instanceof ConvexError) throw e
     if (c?.lista.length) return c
-    throw new ConvexError('Não consegui consultar os modelos gratuitos do OpenRouter agora. Tente de novo em instantes.')
+    throw new ConvexError('O PK Assistente está indisponível agora. Tente de novo em instantes.')
   }
 }
 
@@ -107,10 +116,12 @@ export async function chamar(ctx: any, o: { mensagens: Msg[]; ferramentas: Retur
   const fila = candidatos(cat, o.comImagem, o.preferido)
   if (!fila.length) {
     throw new ConvexError(o.comImagem
-      ? 'Nenhum modelo gratuito que lê imagens está disponível agora. Descreva o print em texto ou tente mais tarde.'
-      : 'Nenhum modelo gratuito com ferramentas está disponível agora. Tente mais tarde.')
+      ? 'Nenhum modelo configurado lê imagens agora. Descreva o print em texto ou tente mais tarde.'
+      : 'O PK Assistente está indisponível agora. Tente de novo em instantes.')
   }
   const falhas: number[] = []
+  // 400/404/422 com imagem: o modelo não lê imagem (o OpenRouter responde assim quando não há endpoint com entrada de imagem)
+  const SEM_IMAGEM = [400, 404, 422]
   for (const modelo of fila.slice(0, TENTATIVAS)) {
     let r: Response
     try {
@@ -128,8 +139,12 @@ export async function chamar(ctx: any, o: { mensagens: Msg[]; ferramentas: Retur
     if (modelo !== cat.ultimo_ok) await ctx.runMutation(internal.ia.modeloOk, { id: modelo })
     return { mensagem: mensagem as { content: string | null; tool_calls?: ChamadaFerramenta[] }, modelo: usado }
   }
+  // mensagens ao usuário: claras, sem nome de modelo, código de erro nem detalhe do provedor
   if (falhas.length && falhas.every((s) => s === 429)) {
-    throw new ConvexError('Limite gratuito do OpenRouter atingido por agora. Espere alguns minutos; se acontecer todo dia, adicione créditos no OpenRouter para ampliar o limite diário.')
+    throw new ConvexError('O PK Assistente atingiu o limite de uso por agora. Espere alguns minutos e tente de novo.')
   }
-  throw new ConvexError('Os modelos gratuitos estão indisponíveis agora. Tente de novo em instantes.')
+  if (o.comImagem && falhas.length && falhas.every((s) => SEM_IMAGEM.includes(s))) {
+    throw new ConvexError('O modelo configurado não consegue ler imagens. Descreva o print em texto ou peça para configurar um modelo que aceite imagem.')
+  }
+  throw new ConvexError('O PK Assistente está indisponível agora. Tente de novo em instantes.')
 }

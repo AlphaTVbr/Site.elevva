@@ -98,7 +98,7 @@ describe('quem pode', () => {
   it('cota gratuita estourada (429): mensagem amigável', async () => {
     const { adm } = await cenario()
     const corpos = simular(...[1, 2, 3, 4].map(() => new Response('{}', { status: 429 })))
-    await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/Limite gratuito do OpenRouter/)
+    await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/atingiu o limite de uso/)
     expect(corpos.map((c) => c.model)).toEqual(['b/texto:free', 'a/visao:free'])   // tentou todos os gratuitos com ferramentas
   })
 })
@@ -662,15 +662,15 @@ describe('OpenRouter', () => {
   })
 })
 
-describe('modelo principal (padrão: nvidia/nemotron-3.5-lightning:free)', () => {
-  it('sem variáveis, usa só o Lightning, sem consultar o catálogo nem trocar de modelo', async () => {
+describe('modelo principal (padrão: nvidia/nemotron-3.5-super-vl:free)', () => {
+  it('sem variáveis, usa só o modelo multimodal padrão, sem consultar o catálogo nem trocar de modelo', async () => {
     delete process.env.OPENROUTER_MODELOS
     const { adm } = await cenario()
     const corpos = simular([{ text: 'oi' }])
     const r = await adm.como.action(api.ia.conversar, pergunta('oi'))
-    expect(corpos.map((c) => c.model)).toEqual(['nvidia/nemotron-3.5-lightning:free'])
+    expect(corpos.map((c) => c.model)).toEqual(['nvidia/nemotron-3.5-super-vl:free'])
     expect(buscasModelos).toBe(0)
-    expect(r.modelo).toBe('nvidia/nemotron-3.5-lightning:free')
+    expect(r.modelo).toBe('nvidia/nemotron-3.5-super-vl:free')
   })
 
   it('OPENROUTER_MODEL troca o principal (ponto único), sem reserva', async () => {
@@ -687,14 +687,59 @@ describe('modelo principal (padrão: nvidia/nemotron-3.5-lightning:free)', () =>
     delete process.env.OPENROUTER_MODELOS
     const { adm } = await cenario()
     const corpos = simular(new Response('{}', { status: 429 }))
-    await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/Limite gratuito do OpenRouter/)
-    expect(corpos.map((c) => c.model)).toEqual(['nvidia/nemotron-3.5-lightning:free'])
+    await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/atingiu o limite de uso/)
+    expect(corpos.map((c) => c.model)).toEqual(['nvidia/nemotron-3.5-super-vl:free'])
   })
 
   it('candidatos: padrão é só o principal; com reserva, o principal não entra sozinho', () => {
     const vazio = { lista: [], ultimo_ok: null }
-    expect(candidatos(vazio, false, null, '')).toEqual(['nvidia/nemotron-3.5-lightning:free'])
+    expect(candidatos(vazio, false, null, '')).toEqual(['nvidia/nemotron-3.5-super-vl:free'])
     expect(candidatos(vazio, false, 'x/y:free', '')).toEqual(['x/y:free'])
     expect(candidatos(vazio, false, null, 'nvidia/nemotron-3-super-120b-a12b:free')).toEqual(['nvidia/nemotron-3-super-120b-a12b:free'])
   })
 })
+
+describe('mensagens ao usuário e imagem no modelo padrão', () => {
+  const vaza = /nemotron|nvidia|openrouter|\b(429|404|500|503)\b|http/i
+
+  it('o modelo padrão recebe a imagem (modelo multimodal), sem trocar nem consultar o catálogo', async () => {
+    delete process.env.OPENROUTER_MODELOS
+    const { t, adm } = await cenario()
+    const f = await t.run((ctx) => ctx.storage.store(png()))
+    const corpos = simular([{ text: 'li o print' }])
+    const r = await adm.como.action(api.ia.conversar, comFotos('lê esse print', [f]))
+    expect(r.texto).toBe('li o print')
+    expect(corpos.map((c) => c.model)).toEqual(['nvidia/nemotron-3.5-super-vl:free'])
+    expect(corpos[0].messages.at(-1).content.some((p: any) => p.type === 'image_url')).toBe(true)
+    expect(buscasModelos).toBe(0)
+  })
+
+  it('429 e indisponibilidade: texto claro, sem nome de modelo, código nem provedor', async () => {
+    delete process.env.OPENROUTER_MODELOS
+    const { adm } = await cenario()
+    for (const status of [429, 503, 500]) {
+      simular(new Response('{"error":{"message":"provider foo internal"}}', { status }))
+      const e: any = await adm.como.action(api.ia.conversar, pergunta('oi')).catch((x) => x)
+      expect(String(e.message)).toMatch(status === 429 ? /atingiu o limite de uso/ : /indisponível agora/)
+      expect(String(e.message)).not.toMatch(vaza)
+      expect(String(e.message)).not.toMatch(/provider foo/)
+    }
+  })
+
+  it('modelo que não lê imagem (erro 404 do provedor com imagem): mensagem pede descrever o print em texto', async () => {
+    delete process.env.OPENROUTER_MODELOS
+    process.env.OPENROUTER_MODEL = 'nvidia/nemotron-3.5-lightning:free'   // só texto
+    const { t, adm } = await cenario()
+    const f = await t.run((ctx) => ctx.storage.store(png()))
+    simular(new Response('{"error":{"message":"No endpoints found that support image input"}}', { status: 404 }))
+    const e: any = await adm.como.action(api.ia.conversar, comFotos('lê esse print', [f])).catch((x) => x)
+    expect(String(e.message)).toMatch(/não consegue ler imagens/)
+    expect(String(e.message)).not.toMatch(vaza)
+    // sem imagem, o mesmo 404 não é tratado como "sem imagem"
+    simular(new Response('{}', { status: 404 }))
+    const e2: any = await adm.como.action(api.ia.conversar, pergunta('oi')).catch((x) => x)
+    expect(String(e2.message)).toMatch(/indisponível agora/)
+    delete process.env.OPENROUTER_MODEL
+  })
+})
+
