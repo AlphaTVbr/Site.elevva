@@ -11,6 +11,7 @@
  * Chave: `npx convex env set GEMINI_API_KEY …` (Google AI Studio). Modelo: GEMINI_MODEL (padrão: o apelido gemini-flash-latest).
  */
 import { ConvexError, v } from 'convex/values'
+import { getFunctionName } from 'convex/server'
 import { action, internalMutation, internalQuery, mutation } from './_generated/server'
 import { api, internal } from './_generated/api'
 import type { Id } from './_generated/dataModel'
@@ -560,7 +561,17 @@ function base64(buf: ArrayBuffer) {
 const MODELO_PADRAO = 'gemini-flash-latest'
 const modeloGemini = () => (process.env.GEMINI_MODEL ?? '').trim() || MODELO_PADRAO
 
-async function gemini(body: unknown): Promise<any> {
+/**
+ * Raciocínio interno do modelo (Gemini 3.x vem com ele ligado e fica lento). Padrão `low`: respostas rápidas, suficiente
+ * para consultas e para montar prévias, já que as contas de preço são feitas no servidor. GEMINI_THINKING muda o nível
+ * (low, medium, high) e `off` não manda o parâmetro (usa o padrão do modelo).
+ */
+function geracao() {
+  const nivel = (process.env.GEMINI_THINKING ?? '').trim().toLowerCase() || 'low'
+  return { temperature: 0.2, ...(nivel === 'off' ? {} : { thinkingConfig: { thinkingLevel: nivel } }) }
+}
+
+async function gemini(body: any): Promise<any> {
   const chave = process.env.GEMINI_API_KEY
   if (!chave) throw new ConvexError('O PK Assistente ainda não foi configurado (falta a chave GEMINI_API_KEY no Convex).')
   const modelo = modeloGemini()
@@ -583,6 +594,13 @@ async function gemini(body: unknown): Promise<any> {
   // registro para diagnóstico (log do Convex): só o código e a mensagem do Google, NUNCA o conteúdo da conversa
   const j: any = await r!.json().catch(() => ({}))
   const detalhe = String(j?.error?.message ?? '').slice(0, 300)
+  // modelo que não aceita o nível de raciocínio pedido: tenta de novo sem ele (sem derrubar a conversa)
+  if (r!.status === 400 && body?.generationConfig?.thinkingConfig && /thinking/i.test(detalhe)) {
+    console.warn(`PK Assistente: modelo ${modelo} recusou thinkingConfig; seguindo sem ele`)
+    const { thinkingConfig, ...resto } = body.generationConfig
+    void thinkingConfig
+    return gemini({ ...body, generationConfig: resto })
+  }
   console.error(`PK Assistente: Gemini respondeu ${r!.status} (modelo ${modelo})${detalhe ? ': ' + detalhe : ''}`)
   if (r!.status === 429) throw new ConvexError('O PK Assistente atingiu o limite de uso por agora. Espere alguns minutos e tente de novo.')
   if ((r!.status === 400 || r!.status === 403) && /API key/i.test(detalhe)) throw new ConvexError('A chave do Gemini (GEMINI_API_KEY) é inválida.')
@@ -623,15 +641,33 @@ export const conversar = action({
     if (todosAnexos.length) await ctx.runMutation(internal.ia.anotarAnexos, { ids: todosAnexos })
     const turno: Turno = { pend: [], anexos: (msgs.at(-1)!.anexos ?? []) as Id<'_storage'>[] }
     const pend = turno.pend
+    // dentro de uma mesma resposta, a mesma consulta (ex.: lista de pedidos ou de produtos) roda uma vez só:
+    // várias ferramentas leem os mesmos dados e nada é gravado durante a conversa (gravar só na confirmação)
+    const consultas = new Map<string, Promise<any>>()
+    // herda tudo do ctx original (storage, runMutation, runAction…) e só troca o runQuery
+    const ctxTurno = Object.assign(Object.create(ctx), {
+      runQuery: (ref: any, args: any = {}) => {
+        const k = getFunctionName(ref) + JSON.stringify(args)
+        if (!consultas.has(k)) consultas.set(k, ctx.runQuery(ref, args))
+        return consultas.get(k)!
+      },
+    }) as typeof ctx
+    // medição (vai para o log do Convex): só tempos e nomes de ferramentas, nunca o conteúdo
+    const t0 = Date.now()
+    let tModelo = 0
+    let tFerramentas = 0
+    const usadas: string[] = []
     let texto = ''
     let modeloUsado = modeloGemini()
     for (let passo = 0; passo < MAX_PASSOS; passo++) {
+      const tm = Date.now()
       const r = await gemini({
         system_instruction: { parts: [{ text: SISTEMA(eu.nome) }] },
         contents,
         tools: [{ function_declarations: [...FERRAMENTAS, ...FERRAMENTAS_PEDIDOS, ...FERRAMENTAS_PAINEL] }],
-        generationConfig: { temperature: 0.2 },
+        generationConfig: geracao(),
       })
+      tModelo += Date.now() - tm
       if (r?.modelVersion) modeloUsado = String(r.modelVersion)
       const conteudo = r?.candidates?.[0]?.content
       const partes: any[] = conteudo?.parts ?? []
@@ -640,14 +676,20 @@ export const conversar = action({
       if (!chamadas.length) break
       contents.push(conteudo)
       const respostas: any[] = []
+      const tf = Date.now()
       for (const c of chamadas) {
         let saida: unknown
-        try { saida = await ferramenta(ctx, c.functionCall.name, c.functionCall.args ?? {}, turno) } catch (e) { saida = { erro: mensagem(e) } }
+        usadas.push(c.functionCall.name)
+        try { saida = await ferramenta(ctxTurno, c.functionCall.name, c.functionCall.args ?? {}, turno) } catch (e) { saida = { erro: mensagem(e) } }
         respostas.push({ functionResponse: { name: c.functionCall.name, response: { resultado: saida } } })
       }
+      tFerramentas += Date.now() - tf
       contents.push({ role: 'user', parts: respostas })
       if (passo === MAX_PASSOS - 1) texto = texto || 'Precisei de passos demais para isso. Tente dividir o pedido em partes menores.'
     }
+
+    const seg = (ms: number) => (ms / 1000).toFixed(1) + ' s'
+    console.log(`PK Assistente: ${seg(Date.now() - t0)} no total (modelo ${seg(tModelo)}, ferramentas ${seg(tFerramentas)}); ${modeloUsado}; ferramentas: ${usadas.join(', ') || 'nenhuma'}`)
 
     let proposta = null
     if (pend.length) {
