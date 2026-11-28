@@ -1,8 +1,10 @@
 /**
  * Cliente do OpenRouter (formato OpenAI) para o PK Assistente, só com modelos GRATUITOS.
  *
- *  • Lista de modelos: OPENROUTER_MODELOS (ids separados por vírgula, em ordem de preferência) ou, sem ela, todos os modelos
- *    gratuitos que aceitam ferramentas, lidos de /api/v1/models e guardados por 6 h (tabela ia_modelos).
+ *  • Modelo principal: OPENROUTER_MODEL (padrão MODELO_PADRAO abaixo). É o único usado, a não ser que a lista de reserva
+ *    OPENROUTER_MODELOS esteja definida (ids separados por vírgula, em ordem de preferência).
+ *  • Reserva automática (só com OPENROUTER_MODELOS): os modelos gratuitos que aceitam ferramentas, lidos de /api/v1/models e
+ *    guardados por 6 h (tabela ia_modelos).
  *  • Mensagem com imagem: só modelos que aceitam imagem.
  *  • Troca automática: cada chamada tenta até 4 modelos; limite (429), falta de crédito (402), erro do provedor (5xx),
  *    demora ou resposta vazia passam para o próximo. O último que funcionou é tentado primeiro da próxima vez.
@@ -13,6 +15,14 @@ import { ConvexError } from 'convex/values'
 import { internal } from '../_generated/api'
 
 const BASE = 'https://openrouter.ai/api/v1'
+
+/** ÚNICO ponto de configuração do modelo. Gratuito, da NVIDIA, 1M de contexto, feito para uso com ferramentas. */
+export const MODELO_PADRAO = 'nvidia/nemotron-3.5-lightning:free'
+// Reserva documentada, NÃO ativada por padrão: nvidia/nemotron-3-super-120b-a12b:free
+// (só entra se a pessoa colocar esse id em OPENROUTER_MODELOS)
+
+export const modeloPrincipal = (env = process.env.OPENROUTER_MODEL) => (env ?? '').trim() || MODELO_PADRAO
+export const listaReserva = (env = process.env.OPENROUTER_MODELOS) => (env ?? '').split(',').map((x) => x.trim()).filter(Boolean)
 const CACHE_MS = 6 * 3600_000
 const TENTATIVAS = 4
 const TEMPO_MS = 45_000
@@ -77,20 +87,23 @@ async function catalogo(ctx: any): Promise<{ lista: Modelo[]; ultimo_ok: string 
   }
 }
 
-/** Ordem das tentativas: preferido (mesmo turno) → último que funcionou → lista configurada ou catálogo. */
+/** Ordem das tentativas. Padrão: modelo principal. Com OPENROUTER_MODELOS: a lista na ordem dada (o preferido do turno vem antes). */
 export function candidatos(cat: { lista: Modelo[]; ultimo_ok: string | null }, comImagem: boolean, preferido?: string | null, env = process.env.OPENROUTER_MODELOS) {
-  const fixos = (env ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+  const fixos = listaReserva(env)
+  // padrão: só o modelo principal (ou o que já respondeu no turno); sem reserva
+  if (!fixos.length) return [preferido || modeloPrincipal()]
   const info = new Map(cat.lista.map((m) => [m.id, m]))
   // na lista fixa, um modelo desconhecido do catálogo é aceito (o ADM escolheu); com imagem, só os que o catálogo diz aceitar
-  const ids = fixos.length ? fixos.filter((id) => !comImagem || (info.get(id)?.imagem ?? true)) : cat.lista.filter((m) => !comImagem || m.imagem).map((m) => m.id)
-  const frente = [preferido, fixos.length ? null : cat.ultimo_ok].filter((x): x is string => !!x && ids.includes(x))
+  const ids = fixos.filter((id) => !comImagem || (info.get(id)?.imagem ?? true))
+  const frente = [preferido, cat.ultimo_ok].filter((x): x is string => !!x && ids.includes(x))
   return [...new Set([...frente, ...ids])]
 }
 
 /** Uma resposta do modelo, com troca automática entre os gratuitos. */
 export async function chamar(ctx: any, o: { mensagens: Msg[]; ferramentas: ReturnType<typeof ferramentasOpenAI>; comImagem: boolean; preferido?: string | null }) {
   const cab = cabecalhos()
-  const cat = await catalogo(ctx)
+  // o catálogo só é consultado quando há reserva configurada
+  const cat = listaReserva().length ? await catalogo(ctx) : { lista: [], ultimo_ok: null }
   const fila = candidatos(cat, o.comImagem, o.preferido)
   if (!fila.length) {
     throw new ConvexError(o.comImagem

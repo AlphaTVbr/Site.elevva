@@ -45,8 +45,9 @@ function ferr(corpo: any): any[] {
 const chamar = (name: string, args: Record<string, unknown>): Parte[] => [{ functionCall: { name, args } }]
 const pergunta = (texto: string) => ({ mensagens: [{ papel: 'usuario' as const, texto }] })
 
-beforeEach(() => { process.env.OPENROUTER_API_KEY = 'chave-teste' })
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); delete process.env.OPENROUTER_API_KEY; delete process.env.OPENROUTER_MODELOS })
+// os testes de reserva partem de uma lista de reserva configurada (como antes); o padrão de um só modelo tem testes próprios
+beforeEach(() => { process.env.OPENROUTER_API_KEY = 'chave-teste'; process.env.OPENROUTER_MODELOS = 'b/texto:free,a/visao:free' })
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); delete process.env.OPENROUTER_API_KEY; delete process.env.OPENROUTER_MODELOS; delete process.env.OPENROUTER_MODEL })
 
 async function cenario() {
   const t = novoBanco()
@@ -586,11 +587,11 @@ describe('OpenRouter', () => {
   it('catálogo: só gratuitos com ferramentas, maior contexto primeiro; com imagem só os que leem imagem', () => {
     const lista = modelosGratuitos(MODELOS)
     expect(lista).toEqual([{ id: 'b/texto:free', imagem: false, contexto: 200000 }, { id: 'a/visao:free', imagem: true, contexto: 100000 }])
-    expect(candidatos({ lista, ultimo_ok: null }, false, null, '')).toEqual(['b/texto:free', 'a/visao:free'])
-    expect(candidatos({ lista, ultimo_ok: null }, true, null, '')).toEqual(['a/visao:free'])
+    expect(candidatos({ lista, ultimo_ok: null }, false, null, 'b/texto:free,a/visao:free')).toEqual(['b/texto:free', 'a/visao:free'])
+    expect(candidatos({ lista, ultimo_ok: null }, true, null, 'b/texto:free,a/visao:free')).toEqual(['a/visao:free'])
     // o último que funcionou vai para a frente; o preferido do turno vem antes de tudo
-    expect(candidatos({ lista, ultimo_ok: 'a/visao:free' }, false, null, '')).toEqual(['a/visao:free', 'b/texto:free'])
-    expect(candidatos({ lista, ultimo_ok: 'a/visao:free' }, false, 'b/texto:free', '')).toEqual(['b/texto:free', 'a/visao:free'])
+    expect(candidatos({ lista, ultimo_ok: 'a/visao:free' }, false, null, 'b/texto:free,a/visao:free')).toEqual(['a/visao:free', 'b/texto:free'])
+    expect(candidatos({ lista, ultimo_ok: 'a/visao:free' }, false, 'b/texto:free', 'b/texto:free,a/visao:free')).toEqual(['b/texto:free', 'a/visao:free'])
     // lista fixa: respeita a ordem; com imagem tira só os que o catálogo sabe que não leem imagem
     expect(candidatos({ lista, ultimo_ok: 'b/texto:free' }, false, null, 'x/novo:free, a/visao:free')).toEqual(['x/novo:free', 'a/visao:free'])
     expect(candidatos({ lista, ultimo_ok: null }, true, null, 'b/texto:free,x/novo:free,a/visao:free')).toEqual(['x/novo:free', 'a/visao:free'])
@@ -658,5 +659,42 @@ describe('OpenRouter', () => {
     await t.run((ctx) => ctx.db.insert('ia_modelos', { lista: [{ id: 'b/texto:free', imagem: false, contexto: 1 }], ultimo_ok: null, atualizado_em: Date.now() }))
     const f = await t.run((ctx) => ctx.storage.store(png()))
     await expect(adm.como.action(api.ia.conversar, comFotos('lê esse print', [f]))).rejects.toThrow(/Descreva o print em texto/)
+  })
+})
+
+describe('modelo principal (padrão: nvidia/nemotron-3.5-lightning:free)', () => {
+  it('sem variáveis, usa só o Lightning, sem consultar o catálogo nem trocar de modelo', async () => {
+    delete process.env.OPENROUTER_MODELOS
+    const { adm } = await cenario()
+    const corpos = simular([{ text: 'oi' }])
+    const r = await adm.como.action(api.ia.conversar, pergunta('oi'))
+    expect(corpos.map((c) => c.model)).toEqual(['nvidia/nemotron-3.5-lightning:free'])
+    expect(buscasModelos).toBe(0)
+    expect(r.modelo).toBe('nvidia/nemotron-3.5-lightning:free')
+  })
+
+  it('OPENROUTER_MODEL troca o principal (ponto único), sem reserva', async () => {
+    delete process.env.OPENROUTER_MODELOS
+    process.env.OPENROUTER_MODEL = 'outro/modelo:free'
+    const { adm } = await cenario()
+    const corpos = simular([{ text: 'oi' }])
+    await adm.como.action(api.ia.conversar, pergunta('oi'))
+    expect(corpos.map((c) => c.model)).toEqual(['outro/modelo:free'])
+    delete process.env.OPENROUTER_MODEL
+  })
+
+  it('erro 429 no principal: não troca para outro modelo (reserva só se configurada)', async () => {
+    delete process.env.OPENROUTER_MODELOS
+    const { adm } = await cenario()
+    const corpos = simular(new Response('{}', { status: 429 }))
+    await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/Limite gratuito do OpenRouter/)
+    expect(corpos.map((c) => c.model)).toEqual(['nvidia/nemotron-3.5-lightning:free'])
+  })
+
+  it('candidatos: padrão é só o principal; com reserva, o principal não entra sozinho', () => {
+    const vazio = { lista: [], ultimo_ok: null }
+    expect(candidatos(vazio, false, null, '')).toEqual(['nvidia/nemotron-3.5-lightning:free'])
+    expect(candidatos(vazio, false, 'x/y:free', '')).toEqual(['x/y:free'])
+    expect(candidatos(vazio, false, null, 'nvidia/nemotron-3-super-120b-a12b:free')).toEqual(['nvidia/nemotron-3-super-120b-a12b:free'])
   })
 })
