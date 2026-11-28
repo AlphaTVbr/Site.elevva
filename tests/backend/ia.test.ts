@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../../convex/_generated/api'
-import { novoPreco, filtrar } from '../../convex/lib/ia'
+import { novoPreco, filtrar, semMarkdown } from '../../convex/lib/ia'
 import { equipe, novoBanco, semear } from './base'
 
 // Gemini simulado: cada chamada devolve a próxima resposta da fila (lista de partes: texto ou chamada de ferramenta)
@@ -710,3 +710,46 @@ describe('Gemini', () => {
     expect(corpos).toHaveLength(1)
   })
 })
+
+// ───────────── respostas em texto natural ─────────────
+
+describe('semMarkdown: a tela mostra o texto cru, então a marcação sai', () => {
+  it('tira negrito, marcadores de lista, títulos, crases e itens numerados', () => {
+    expect(semMarkdown('**Sedex (Rio):** R$ 11,68 (1 dia útil)')).toBe('Sedex (Rio): R$ 11,68 (1 dia útil)')
+    expect(semMarkdown('* Jadlog\n- Correios\n+ Outro')).toBe('Jadlog\nCorreios\nOutro')
+    expect(semMarkdown('## Resumo\ntexto')).toBe('Resumo\ntexto')
+    expect(semMarkdown('pedido `EL-1234` pronto')).toBe('pedido EL-1234 pronto')
+    expect(semMarkdown('1. primeiro\n2. segundo')).toBe('primeiro\nsegundo')
+    expect(semMarkdown('*itálico* e __forte__')).toBe('itálico e forte')
+  })
+
+  it('preserva valores, códigos e medidas', () => {
+    expect(semMarkdown('R$ 11,68 · 8 x 10 cm · 3 * 4 = 12 · EL-1234')).toBe('R$ 11,68 · 8 x 10 cm · 3 * 4 = 12 · EL-1234')
+    expect(semMarkdown('Total: R$ 1.250,00')).toBe('Total: R$ 1.250,00')
+  })
+
+  it('limpa quebras em excesso e espaços das pontas', () => {
+    expect(semMarkdown('  oi\n\n\n\ntudo bem  ')).toBe('oi\n\ntudo bem')
+  })
+})
+
+describe('texto natural no chat', () => {
+  it('o prompt do sistema pede frases corridas e proíbe markdown', async () => {
+    const { adm } = await cenario()
+    const corpos = simular([{ text: 'ok' }])
+    await adm.como.action(api.ia.conversar, pergunta('oi'))
+    const sistema: string = corpos[0].system_instruction.parts[0].text
+    expect(sistema).toMatch(/frases corridas/)
+    expect(sistema).toMatch(/Não use markdown/)
+  })
+
+  it('a resposta devolvida à tela não leva asteriscos nem cerquilhas', async () => {
+    const { adm } = await cenario()
+    simular([{ text: '**Sedex:** R$ 11,68.\n* Jadlog: R$ 15,69.\n## Obs\nUse `EL-1234`.' }])
+    const r = await adm.como.action(api.ia.conversar, pergunta('frete'))
+    expect(r.texto).not.toMatch(/[*#`]/)
+    expect(r.texto).toContain('R$ 11,68')
+    expect(r.texto).toContain('EL-1234')
+  })
+})
+
