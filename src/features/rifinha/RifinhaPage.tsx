@@ -57,6 +57,7 @@ export function RifinhaPage() {
   const [semConexao, setSemConexao] = useState(false)
   const [escolhidos, setEscolhidos] = useState<number[]>([])
   const [premios, setPremios] = useState<string[]>(PREMIOS_PADRAO)
+  const [preco, setPreco] = useState<number>(RIFINHA.preco)   // vem do servidor: o ADM pode mudar
   const [qtdNumeros, setQtdNumeros] = useState<number>(RIFINHA.total)   // quantidade de números (o ADM escolhe no painel)
   const [nome, setNome] = useState('')
   const [tel, setTel] = useState('')
@@ -125,6 +126,7 @@ export function RifinhaPage() {
   }, [pronto?.telefone, pronto?.expirou, pronto?.numeros.join(','), conferirReserva])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { api.rifinha.premios().then((p) => { if (p?.length) setPremios(p) }).catch(() => { /* mantém os padrão */ }) }, [])
   useEffect(() => { api.rifinha.total().then(setQtdNumeros).catch(() => { /* mantém o padrão */ }) }, [])
+  useEffect(() => { api.rifinha.preco().then(setPreco).catch(() => { /* mantém o padrão */ }) }, [])
   useEffect(() => {
     atualizar()
     const t = setInterval(atualizar, 15_000)
@@ -195,7 +197,7 @@ export function RifinhaPage() {
     }
   }
 
-  const total = escolhidos.length * RIFINHA.preco
+  const total = escolhidos.length * preco
   // aviso do topo: cobra só o que falta pagar; com tudo pago (ou vencido), mostra os números sem valor
   const devendo = pronto && !pronto.expirou ? aPagar(pronto) : []
   const nsAviso = pronto ? (devendo.length ? devendo : pronto.numeros) : []
@@ -224,7 +226,7 @@ export function RifinhaPage() {
       <header className="text-center">
         <img src="/elevva-512.webp" alt="Elevva Pharma Shop" width={96} height={96} className="gold-ring mx-auto size-24 rounded-full" />
         <h1 className="mt-6 font-display text-4xl font-bold tracking-wide text-gold">Rifinha</h1>
-        <p className="mt-2 text-lg text-white/90">{brl(RIFINHA.preco)} por número</p>
+        <p className="mt-2 text-lg text-white/90">{brl(preco)} por número</p>
       </header>
 
       <section aria-label="Prêmios" className="glass relative mt-7 rounded-3xl p-5">
@@ -240,7 +242,7 @@ export function RifinhaPage() {
       </section>
 
       {pronto && verPagamento ? (
-        <PagamentoPix numeros={pronto.numeros} nome={pronto.nome} pix={pronto.pix} zap={pronto.zap} expiraEm={pronto.expiraEm} expirou={!!pronto.expirou} confirmado={!!pronto.confirmado} pagos={pronto.pagos ?? []} onFim={conferirReserva}
+        <PagamentoPix preco={preco} numeros={pronto.numeros} nome={pronto.nome} pix={pronto.pix} zap={pronto.zap} expiraEm={pronto.expiraEm} expirou={!!pronto.expirou} confirmado={!!pronto.confirmado} pagos={pronto.pagos ?? []} onFim={conferirReserva}
           onNovo={() => { guardarPagamento(null); setPronto(null); setVerPagamento(true) }} jaPaguei={!!pronto.jaPaguei}
           onJaPaguei={() => { const novo = { ...pronto, jaPaguei: true }; guardarPagamento(novo); setPronto(novo) }}
           onVerPix={() => { const novo = { ...pronto, jaPaguei: false }; guardarPagamento(novo); setPronto(novo) }}
@@ -252,7 +254,7 @@ export function RifinhaPage() {
               className="sticky top-3 z-30 mt-6 flex items-center gap-3 rounded-2xl bg-gradient-to-r from-[#3a2a10]/95 to-[#2a1250]/95 px-4 py-3 shadow-lg ring-1 ring-[#f5cd6b]/60 backdrop-blur">
               <div className="min-w-0 flex-1 leading-snug">
                 <div className={cx('text-sm font-semibold', pronto.expirou ? 'text-rose-200' : 'text-[#ffd977]')}>{pronto.expirou ? 'Reserva expirada' : devendo.length ? 'Aguardando pagamento' : 'Pagamento confirmado'}</div>
-                <div className="truncate text-xs text-white/85">{nsAviso.length === 1 ? 'Número' : 'Números'} {lista(nsAviso)}{devendo.length > 0 && ` (${brl(devendo.length * RIFINHA.preco)})`}</div>
+                <div className="truncate text-xs text-white/85">{nsAviso.length === 1 ? 'Número' : 'Números'} {lista(nsAviso)}{devendo.length > 0 && ` (${brl(devendo.length * preco)})`}</div>
               </div>
               <Button size="sm" onClick={() => setVerPagamento(true)}>{pronto.expirou ? 'Ver' : 'Ver pagamento'}</Button>
               <button type="button" aria-label="Dispensar este aviso" title="Dispensar o aviso (a reserva vale até o fim dos 5 minutos)"

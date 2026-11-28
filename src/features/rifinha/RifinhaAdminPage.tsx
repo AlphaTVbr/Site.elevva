@@ -67,6 +67,10 @@ export function RifinhaAdminPage() {
   const [fContatoZap, setFContatoZap] = useState('')
   const [fErro, setFErro] = useState<string | null>(null)
   const [total, setTotal] = useState<number>(RIFINHA.total)   // quantidade de números da rifinha
+  const [preco, setPreco] = useState<number>(RIFINHA.preco)   // preço por número (salvo no banco)
+  const [precoAberto, setPrecoAberto] = useState(false)
+  const [fPreco, setFPreco] = useState('')
+  const [pErroPreco, setPErroPreco] = useState<string | null>(null)
   const [totalAberto, setTotalAberto] = useState(false)
   const [fTotal, setFTotal] = useState('')
   const [tErro, setTErro] = useState<string | null>(null)
@@ -83,9 +87,9 @@ export function RifinhaAdminPage() {
     if (!silencioso) { setBusy(true); setErro(null) }
     try {
       // a atualização automática só busca o que muda sozinho (a lista e as expiradas); Pix e prêmios só no carregamento normal
-      const [l, c, pr, ex, tt] = await Promise.allSettled(silencioso
-        ? [api.rifinha.listar(), Promise.resolve(null), Promise.resolve(null), api.rifinha.expiradas(), Promise.resolve(null)]
-        : [api.rifinha.listar(), api.rifinha.configObter(), api.rifinha.premios(), api.rifinha.expiradas(), api.rifinha.total()])
+      const [l, c, pr, ex, tt, pp] = await Promise.allSettled(silencioso
+        ? [api.rifinha.listar(), Promise.resolve(null), Promise.resolve(null), api.rifinha.expiradas(), Promise.resolve(null), Promise.resolve(null)]
+        : [api.rifinha.listar(), api.rifinha.configObter(), api.rifinha.premios(), api.rifinha.expiradas(), api.rifinha.total(), api.rifinha.preco()])
       if (eu !== seq.current) return
       if (l.status === 'rejected') throw l.reason            // sem a lista não há o que mostrar
       setDados(l.value as RifinhaNumero[]); setDesatualizado(false)
@@ -93,6 +97,7 @@ export function RifinhaAdminPage() {
       if (!silencioso && c.status === 'fulfilled') setPix(c.value as PixConfig | null)          // Pix e prêmios são opcionais: se falharem, o resto continua
       if (!silencioso && pr.status === 'fulfilled') setPremios(pr.value as string[] | null)
       if (!silencioso && tt.status === 'fulfilled' && typeof tt.value === 'number') setTotal(tt.value)
+      if (!silencioso && pp.status === 'fulfilled' && typeof pp.value === 'number') setPreco(pp.value)
     }
     catch (e) { if (eu !== seq.current) return; if (silencioso) setDesatualizado(true); else setErro(e instanceof Error ? e.message : String(e)) }
     finally { if (!silencioso) setBusy(false) }
@@ -118,7 +123,7 @@ export function RifinhaAdminPage() {
 
   async function copiarModelo() {
     try {
-      await copiar(modeloGrupo(dados ?? [], premiosAtuais, total))
+      await copiar(modeloGrupo(dados ?? [], premiosAtuais, total, preco))
       toast.ok('Modelo copiado. É só colar no grupo.')
       setCopiado(true); setTimeout(() => setCopiado(false), 2500)
     } catch (e) { toast.err(e) }
@@ -154,6 +159,17 @@ export function RifinhaAdminPage() {
     } catch (e) { toast.err(e) } finally { setAgindo(false) }
   }
 
+  function abrirPreco() { setFPreco(String(preco).replace('.', ',')); setPErroPreco(null); setPrecoAberto(true) }
+  async function salvarPreco() {
+    const n = Number(fPreco.replace(/\./g, '').replace(',', '.'))
+    if (!(n >= 1 && n <= 1000)) return setPErroPreco('Escolha um valor entre R$ 1 e R$ 1.000.')
+    setAgindo(true); setPErroPreco(null)
+    try {
+      const r = await api.rifinha.precoSalvar(n)
+      if (!r.ok) return setPErroPreco('Escolha um valor entre R$ 1 e R$ 1.000.')
+      setPreco(r.preco); setPrecoAberto(false); toast.ok(`Cada número agora custa ${brl(r.preco)}. Os já pagos continuam com o valor antigo.`)
+    } catch (e) { setPErroPreco(e instanceof Error ? e.message : String(e)) } finally { setAgindo(false) }
+  }
   function abrirTotal() { setFTotal(String(total)); setTErro(null); setTotalAberto(true) }
   async function salvarTotal() {
     const n = Number(fTotal)
@@ -196,13 +212,13 @@ export function RifinhaAdminPage() {
   }
   async function copiarPixTeste() {
     if (!pix) return
-    try { await copiar(pixPayload(pix, RIFINHA.preco)); toast.ok(`Código de teste de ${brl(RIFINHA.preco)} copiado. Cole no app do seu banco para conferir o nome.`) }
+    try { await copiar(pixPayload(pix, preco)); toast.ok(`Código de teste de ${brl(preco)} copiado. Cole no app do seu banco para conferir o nome.`) }
     catch (e) { toast.err(e) }
   }
   /** Mensagem de cobrança com os números ainda não pagos dessa pessoa e o Pix já com o valor certo. */
   function linkCobrar(p: RifinhaNumero) {
     const dela = (dados ?? []).filter((x) => x.telefone === p.telefone && !x.pago)
-    const total = dela.length * RIFINHA.preco
+    const total = dela.length * preco
     const nums = dela.map((x) => pad2(x.numero)).join(', ')
     const linhas = [`Olá, ${p.nome.split(' ')[0]}! 💜 Seus números da Rifinha estão reservados:`, '', `🎟️ ${nums}, total *${brl(total)}*`]
     if (pix) linhas.push('', '*Para pagar por Pix*', `Chave (${rotuloTipo(pix.tipo).toLowerCase()}): ${pix.chave}`, `Em nome de ${pix.recebedor}${pix.banco ? ` (${pix.banco})` : ''}`, '', 'Ou use o Pix copia e cola (o valor já vem preenchido):', pixPayload(pix, total))
@@ -227,8 +243,8 @@ export function RifinhaAdminPage() {
   const stats: [string, string][] = [
     ['Reservados', `${reservados}/${total}`],
     ['Pagos', String(pagos)],
-    ['Recebido', oculto ? MASCARA : brl(pagos * RIFINHA.preco)],
-    ['A receber', oculto ? MASCARA : brl((reservados - pagos) * RIFINHA.preco)],
+    ['Recebido', oculto ? MASCARA : brl(pagos * preco)],
+    ['A receber', oculto ? MASCARA : brl((reservados - pagos) * preco)],
   ]
 
   return (
@@ -239,7 +255,8 @@ export function RifinhaAdminPage() {
         <img src="/elevva-512.webp" alt="" width={56} height={56} className="gold-ring size-14 shrink-0 rounded-full" />
         <div className="min-w-0">
           <h1 className="font-display text-2xl font-bold tracking-wide text-gold">Rifinha</h1>
-          <p className="text-sm text-white/55">{brl(RIFINHA.preco)} por número, {total} números
+          <p className="text-sm text-white/55">{brl(preco)} por número · {total} números
+            <button type="button" onClick={abrirPreco} className="ml-2 rounded-full px-2 py-0.5 text-xs font-medium text-cyan-200 underline underline-offset-2 hover:text-cyan-100">Alterar preço</button>
             <button type="button" onClick={abrirTotal} className="ml-2 rounded-full px-2 py-0.5 text-xs font-medium text-cyan-200 underline underline-offset-2 hover:text-cyan-100">Alterar quantidade</button>
           </p>
         </div>
@@ -389,6 +406,21 @@ export function RifinhaAdminPage() {
           <Button variant="danger" size="sm" onClick={() => { setConfirmacao(''); setLimparAberto(true) }}><Trash2 className="size-4" /> Zerar rifinha</Button>
         </div>
       )}
+
+      <Sheet open={precoAberto} onClose={() => !agindo && setPrecoAberto(false)} title="Preço por número">
+        <div className="flex flex-col gap-3">
+          <p className="text-sm text-white/60">Quanto custa cada número. Vale na hora para o site e para o Pix dos próximos pagamentos. Os números já pagos mantêm o valor que tinham.</p>
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-medium text-white/75">Valor (R$)</span>
+            <Input inputMode="decimal" value={fPreco} onChange={(e) => setFPreco(e.target.value.replace(/[^\d,.]/g, '').slice(0, 9))} disabled={agindo} aria-describedby={pErroPreco ? 'preco-erro' : undefined} />
+          </label>
+          {pErroPreco && <p id="preco-erro" role="alert" className="rounded-xl bg-rose-500/15 px-3 py-2 text-sm text-rose-100 ring-1 ring-rose-400/40">{pErroPreco}</p>}
+          <div className="flex gap-2">
+            <Button variant="ghost" className="flex-1" onClick={() => setPrecoAberto(false)} disabled={agindo}>Cancelar</Button>
+            <Button className="flex-1" onClick={salvarPreco} loading={agindo}>Salvar</Button>
+          </div>
+        </div>
+      </Sheet>
 
       <Sheet open={totalAberto} onClose={() => !agindo && setTotalAberto(false)} title="Quantidade de números">
         <div className="flex flex-col gap-3">

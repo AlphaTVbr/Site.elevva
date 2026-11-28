@@ -102,6 +102,14 @@ export const caixa = query({
         valor_recebido: soma(g.pedidos, (o) => o.pago_produtos ?? o.pago_valor ?? 0), frete_repasse: soma(g.pedidos, (o) => o.pago_frete ?? 0),
         confirmado_por: conf.join(', ') || null })
     }
+    // Rifinha: números pagos no dia (pago_em), pelo valor que tinham no momento do pagamento; entra como Pix
+    const rifa = (await ctx.db.query('rifinha_numeros').collect()).filter((r) => r.pago && r.pago_em && r.pago_em >= ini && r.pago_em < fim)
+    if (rifa.length) {
+      const quem = [...new Set((await Promise.all(rifa.map((r) => nome(r.pago_por)))).filter(Boolean))].sort()
+      out.push({ seller_id: null, vendedor: 'Rifinha', forma: 'pix', pagamentos: rifa.length,
+        valor_recebido: Math.round(rifa.reduce((s, r) => s + (r.pago_valor ?? 0), 0) * 100) / 100, frete_repasse: 0,
+        confirmado_por: quem.join(', ') || null })
+    }
     const acoes = new Map<string, Doc<'arremate_vendas'>[]>()
     for (const x of await ctx.db.query('arremate_vendas').withIndex('por_data', (q) => q.eq('data', a.dia)).take(5000)) {
       acoes.set(x.criado_por ?? '', [...(acoes.get(x.criado_por ?? '') ?? []), x])

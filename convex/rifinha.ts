@@ -15,12 +15,17 @@ import { momento, vAgora } from './loja'
 const PRAZO_MS = 5 * 60_000
 const MAX_POR_TELEFONE = 10
 const TOTAL_PADRAO = 40
+/** Preço por número quando o ADM ainda não salvou um. */
+export const PRECO_PADRAO = 20
 
 async function cfg(ctx: QueryCtx | MutationCtx): Promise<Doc<'rifinha_config'> | null> {
   return await ctx.db.query('rifinha_config').first()
 }
 async function totalAtual(ctx: QueryCtx | MutationCtx) {
   return (await cfg(ctx))?.total ?? TOTAL_PADRAO
+}
+export async function precoAtual(ctx: QueryCtx | MutationCtx): Promise<number> {
+  return (await cfg(ctx))?.preco ?? PRECO_PADRAO
 }
 async function salvarCfg(ctx: MutationCtx, campos: Partial<Doc<'rifinha_config'>>) {
   const c = await cfg(ctx)
@@ -159,15 +164,17 @@ export const expiradas = mutation({
 export const reativar = mutation({
   args: { id: v.string(), pago: v.optional(v.boolean()) },
   handler: async (ctx, a) => {
-    await exigirAdmin(ctx)
+    const eu = await exigirAdmin(ctx)
     await expirarVencidas(ctx)
     const eid = ctx.db.normalizeId('rifinha_expiradas', a.id)
     const e = eid && (await ctx.db.get(eid))
     if (!e) return { ok: false, erro: 'nao_encontrada' }
     if (await ctx.db.query('rifinha_numeros').withIndex('por_numero', (q) => q.eq('numero', e.numero)).first()) return { ok: false, erro: 'numero_ocupado' }
     const pago = a.pago ?? true
+    const pagoEm = pago ? agora() : null
     await ctx.db.insert('rifinha_numeros', { numero: e.numero, nome: e.nome, telefone: e.telefone, pago, created_at: e.reservado_em,
-      expira_em: pago ? null : new Date(Date.now() + PRAZO_MS).toISOString() })
+      expira_em: pago ? null : new Date(Date.now() + PRAZO_MS).toISOString(),
+      pago_em: pagoEm, pago_valor: pago ? await precoAtual(ctx) : null, pago_por: pago ? eu._id : null })
     await ctx.db.delete(e._id)
     return { ok: true, numero: e.numero }
   },
@@ -176,10 +183,14 @@ export const reativar = mutation({
 export const marcarPago = mutation({
   args: { numero: v.number(), pago: v.boolean() },
   handler: async (ctx, a) => {
-    await exigirAdmin(ctx)
+    const eu = await exigirAdmin(ctx)
     const r = await ctx.db.query('rifinha_numeros').withIndex('por_numero', (q) => q.eq('numero', a.numero)).first()
     // desmarcar o pagamento devolve a reserva ao prazo normal (senão o número ficaria preso para sempre: o cron só expira quem tem prazo)
-    if (r) await ctx.db.patch(r._id, { pago: a.pago, expira_em: a.pago ? null : new Date(Date.now() + PRAZO_MS).toISOString() })
+    // ao marcar como pago, guarda a data, o valor do momento e quem confirmou (o caixa lê isso)
+    if (r) await ctx.db.patch(r._id, {
+      pago: a.pago, expira_em: a.pago ? null : new Date(Date.now() + PRAZO_MS).toISOString(),
+      pago_em: a.pago ? agora() : null, pago_valor: a.pago ? await precoAtual(ctx) : null, pago_por: a.pago ? eu._id : null,
+    })
     return !!r
   },
 })
@@ -202,6 +213,20 @@ export const limpar = mutation({
     for (const r of todos) await ctx.db.delete(r._id)
     for (const e of await ctx.db.query('rifinha_expiradas').collect()) await ctx.db.delete(e._id)
     return todos.length
+  },
+})
+
+export const preco = query({ args: {}, handler: (ctx) => precoAtual(ctx) })
+
+export const precoSalvar = mutation({
+  args: { preco: v.number() },
+  handler: async (ctx, a) => {
+    await exigirAdmin(ctx)
+    // reais com centavos: de R$ 1 a R$ 1.000, até 2 casas (o valor dos números já pagos não muda)
+    const p = Math.round(a.preco * 100) / 100
+    if (!(p >= 1 && p <= 1000)) return { ok: false, erro: 'fora_do_limite' }
+    await salvarCfg(ctx, { preco: p })
+    return { ok: true, preco: p }
   },
 })
 
