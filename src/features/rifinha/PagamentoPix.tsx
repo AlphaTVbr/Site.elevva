@@ -83,7 +83,9 @@ function BotaoVoltar({ onClick, travado }: { onClick: () => void; travado: boole
   )
 }
 
-export function PagamentoPix({ numeros, nome, pix, zap, expiraEm, expirou, confirmado, pagos = [], onFim, onNovo, jaPaguei, onJaPaguei, onVerPix, onVoltar }: {
+export function PagamentoPix({ preco = RIFINHA.preco, numeros, nome, pix, zap, expiraEm, expirou, confirmado, pagos = [], onFim, onNovo, jaPaguei, onJaPaguei, onVerPix, onVoltar }: {
+  /** Preço por número (vem do servidor; sem ele usa o padrão) */
+  preco?: number
   numeros: number[]; nome: string; pix: PixConfig | null; zap: string | null
   /** Momento (ms) em que a reserva vence: o relógio de 5 min conta até ele */
   expiraEm: number
@@ -117,7 +119,7 @@ export function PagamentoPix({ numeros, nome, pix, zap, expiraEm, expirou, confi
   useEffect(() => { topo.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }, [jaPaguei, expirou])
   // valor e mensagens só com o que falta pagar (número já confirmado pela equipe não é cobrado de novo)
   const devidos = confirmado ? numeros : numeros.filter((n) => !pagos.includes(n))
-  const total = devidos.length * RIFINHA.preco
+  const total = devidos.length * preco
   const lista = devidos.map(pad2).join(', ')
   const payload = pix ? pixPayload(pix, total) : ''
   const chaveExibida = pix?.tipo === 'telefone' ? maskPhone(pix.chave.replace(/^\+55/, '')) : pix?.chave

@@ -15,6 +15,10 @@ type RifinhaResultado =
 export interface RifinhaApi {
   /** Público: quantos números a rifinha tem agora (o ADM escolhe de 5 a 200). */
   total(): Promise<number>
+  /** Público: preço de cada número em reais (o ADM muda no painel). */
+  preco(): Promise<number>
+  /** ADM: muda o preço por número (de R$ 1 a R$ 1.000). Não mexe nos números já pagos. */
+  precoSalvar(preco: number): Promise<{ ok: true; preco: number } | { ok: false; erro: string }>
   /** ADM: muda a quantidade. Nunca abaixo do maior número já reservado. */
   totalSalvar(total: number): Promise<{ ok: true; total: number } | { ok: false; erro: 'fora_do_limite' | 'abaixo_do_reservado' | string; maior?: number }>
   /** Público: só os números ocupados (nunca nomes ou telefones). */
@@ -44,6 +48,7 @@ export interface RifinhaApi {
 }
 
 export const TOTAL_PADRAO = 40
+export const PRECO_PADRAO = 20
 export const TOTAL_MIN = 5
 export const TOTAL_MAX = 200
 
@@ -72,6 +77,13 @@ export function makeRifinhaDemo(): RifinhaApi {
   const lerConfig = (): PixConfig | null => { try { return JSON.parse(localStorage.getItem(KEY + '-pix') ?? 'null') } catch { return null } }
   return {
     async total() { return lerTotal() },
+    async preco() { try { const n = Number(localStorage.getItem(KEY + '-preco')); return n >= 1 && n <= 1000 ? n : PRECO_PADRAO } catch { return PRECO_PADRAO } },
+    async precoSalvar(preco) {
+      const p = Math.round(preco * 100) / 100
+      if (!(p >= 1 && p <= 1000)) return { ok: false, erro: 'fora_do_limite' }
+      try { localStorage.setItem(KEY + '-preco', String(p)) } catch { /* noop */ }
+      return { ok: true, preco: p }
+    },
     async totalSalvar(total) {
       if (!Number.isInteger(total) || total < TOTAL_MIN || total > TOTAL_MAX) return { ok: false, erro: 'fora_do_limite' }
       const maior = ler().reduce((m, p) => Math.max(m, p.numero), 0)

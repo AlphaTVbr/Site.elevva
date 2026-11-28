@@ -175,13 +175,15 @@ export default defineSchema({
   // ───────────── Rifinha ─────────────
   /** Documento único: quantidade de números, prêmios, Pix e contato do comprovante. */
   rifinha_config: defineTable({
-    total: v.number(), premios: nulo(v.array(v.string())),
+    total: v.number(), premios: nulo(v.array(v.string())), preco: numero,
     pix_tipo: texto, pix_chave: texto, pix_recebedor: texto, pix_cidade: texto, pix_banco: texto,
     contato_nome: texto, contato_whatsapp: texto, updated_at: v.string(),
   }),
   /** Número ocupado (reservado ou pago). Livre = sem linha. Único por número (garantido nas mutações). */
   rifinha_numeros: defineTable({
     numero: v.number(), nome: v.string(), telefone: v.string(), pago: v.boolean(), created_at: v.string(), expira_em: data,
+    /** Quando e quanto foi pago (o caixa usa). Números pagos antes desta coluna não têm data: ficam fora do caixa. */
+    pago_em: data, pago_valor: numero, pago_por: nulo(v.id('profiles')),
   }).index('por_numero', ['numero']).index('por_telefone', ['telefone']).index('por_expira', ['pago', 'expira_em']),
   rifinha_expiradas: defineTable({
     numero: v.number(), nome: v.string(), telefone: v.string(), reservado_em: v.string(), expirou_em: v.string(),
