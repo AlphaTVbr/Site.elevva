@@ -1,0 +1,51 @@
+# Deploy do backend (Convex, PRODUÇÃO): publica a pasta convex/ (funções, tabelas e rotinas) depois de conferir tipos e testes.
+# Roda sozinho quando uma mudança em convex/ chega na main, e pode ser disparado à mão: Actions > deploy-convex > Run workflow.
+#
+# Usa o MESMO secret do backup diário (já cadastrado):
+#   CONVEX_DEPLOY_KEY = chave de deploy de PRODUÇÃO (dashboard.convex.dev > projeto elevva-pharma > Production >
+#                       Settings > URL & Deploy Key > Generate Production Deploy Key)
+#
+# O que este workflow NÃO faz:
+#   • não publica o site (isso é do `publicar-site`, que roda todo dia às 05:00 de Brasília). Como o backend sai primeiro,
+#     o site novo nunca fica no ar sem as funções que ele chama;
+#   • não guarda chaves de serviços externos. Variáveis do Convex (ex.: OPENROUTER_API_KEY, OPENROUTER_MODEL) são cadastradas
+#     UMA vez no painel do Convex (Settings > Environment Variables) ou com `npx convex env set --prod …`; o deploy não as altera.
+#
+# Se o deploy falhar (tipo errado, teste quebrado, tabela incompatível com os dados), nada muda em produção: o Convex só
+# troca de versão quando o deploy inteiro dá certo.
+name: deploy-convex
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'convex/**'
+  workflow_dispatch:
+concurrency:
+  group: deploy-convex          # um deploy por vez, sem cancelar o que já começou
+  cancel-in-progress: false
+jobs:
+  deploy:
+    # só a main vai para produção (um disparo manual numa outra branch é ignorado)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Conferir os secrets
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: |
+          if [ -z "$CONVEX_DEPLOY_KEY" ]; then echo "::error::Falta o secret CONVEX_DEPLOY_KEY (veja o topo deste arquivo)"; exit 1; fi
+      - name: Tipos do backend
+        run: npx tsc --noEmit -p convex
+      - name: Testes do backend
+        run: npm test
+      - name: Publicar o backend no Convex (produção)
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: npx convex deploy --yes
