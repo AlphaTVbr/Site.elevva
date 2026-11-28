@@ -27,7 +27,7 @@ const chamar = (name: string, args: Record<string, unknown>): Parte[] => [{ func
 const pergunta = (texto: string) => ({ mensagens: [{ papel: 'usuario' as const, texto }] })
 
 beforeEach(() => { process.env.GEMINI_API_KEY = 'chave-teste' })
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); delete process.env.GEMINI_API_KEY; delete process.env.GEMINI_MODEL })
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); delete process.env.GEMINI_API_KEY; delete process.env.GEMINI_MODEL; delete process.env.GEMINI_THINKING })
 
 async function cenario() {
   const t = novoBanco()
@@ -625,5 +625,46 @@ describe('Gemini', () => {
     const r = await adm.como.action(api.ia.conversar, pergunta('oi'))
     expect(r.texto).toBe('voltei')
     expect(corpos).toHaveLength(2)
+  })
+
+  it('pede raciocínio "low" por padrão (mais rápido); GEMINI_THINKING muda o nível e "off" não manda o parâmetro', async () => {
+    const { adm } = await cenario()
+    let corpos = simular([{ text: 'a' }])
+    await adm.como.action(api.ia.conversar, pergunta('oi'))
+    expect(corpos[0].generationConfig).toEqual({ temperature: 0.2, thinkingConfig: { thinkingLevel: 'low' } })
+    process.env.GEMINI_THINKING = 'high'
+    corpos = simular([{ text: 'b' }])
+    await adm.como.action(api.ia.conversar, pergunta('oi'))
+    expect(corpos[0].generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'high' })
+    process.env.GEMINI_THINKING = 'off'
+    corpos = simular([{ text: 'c' }])
+    await adm.como.action(api.ia.conversar, pergunta('oi'))
+    expect(corpos[0].generationConfig).toEqual({ temperature: 0.2 })
+  })
+
+  it('modelo que recusa o nível de raciocínio (400 citando thinking): repete sem ele e responde', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { adm } = await cenario()
+    const corpos = simular(new Response('{"error":{"message":"thinking_level is not supported for this model"}}', { status: 400 }), [{ text: 'ok sem raciocínio' }])
+    const r = await adm.como.action(api.ia.conversar, pergunta('oi'))
+    expect(r.texto).toBe('ok sem raciocínio')
+    expect(corpos[0].generationConfig.thinkingConfig).toBeDefined()
+    expect(corpos[1].generationConfig.thinkingConfig).toBeUndefined()
+  })
+
+  it('várias ferramentas na mesma resposta funcionam juntas, e o log registra só tempos e nomes (sem conteúdo)', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const { produto, adm } = await cenario()
+    simular(
+      [{ functionCall: { name: 'buscar_produtos', args: { busca: 'teste' } } }, { functionCall: { name: 'listar_categorias', args: {} } }],
+      chamar('alterar_precos', { produto_ids: [produto], operacao: 'percentual', valor: 10 }),
+      [{ text: 'pronto' }],
+    )
+    const r = await adm.como.action(api.ia.conversar, pergunta('cliente Maria quer o produto teste 10% mais caro'))
+    expect(r.proposta!.itens[0]).toMatchObject({ rotulo: 'Produto Teste', depois: 'R$ 110,00' })
+    const linha = log.mock.calls.map((c) => c.join(' ')).find((l) => l.startsWith('PK Assistente:'))!
+    expect(linha).toMatch(/^PK Assistente: \d+\.\d s no total \(modelo \d+\.\d s, ferramentas \d+\.\d s\); gemini-flash-latest; ferramentas: buscar_produtos, listar_categorias, alterar_precos$/)
+    expect(linha).not.toMatch(/Maria/)
   })
 })
