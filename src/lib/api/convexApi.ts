@@ -18,6 +18,8 @@ import type { IaApi } from './ia'
 
 /** Traduz mensagens técnicas para português (mesmas regras da v1, adaptadas ao Convex). */
 const PT: [RegExp, string][] = [
+  // a conexão com o servidor caiu no meio de uma ação (comum no celular quando a espera é longa ou a tela apaga)
+  [/Connection lost while action was in flight/i, 'A conexão caiu enquanto o pedido era processado. Confira a internet e tente de novo'],
   [/Failed to fetch|NetworkError|Load failed|WebSocket/i, 'Sem conexão com o servidor. Verifique a internet'],
   [/payload too large|exceeded the maximum allowed size|too large/i, 'Arquivo muito grande (máx. 5 MB)'],
 ]
