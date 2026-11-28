@@ -272,3 +272,149 @@ describe('adicionar fotos', () => {
     expect(fotos.map((x) => x.ordem)).toEqual([0, 1])
   })
 })
+
+// ───────────── fase 3: pedidos a partir de prints ─────────────
+
+import { internal } from '../../convex/_generated/api'
+import { centro as centroEx, geoOk, internet, RJ } from './frete-base'
+import { pedidoPublico } from './base'
+
+/** Gemini simulado + internet do frete (CEP, geocodificação) no mesmo fetch. */
+function geminiComFrete(...respostas: Parte[][]) {
+  internet(geoOk)
+  const frete = globalThis.fetch as any
+  const corpos: any[] = []
+  const fila = [...respostas]
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    if (!String(url).includes('generativelanguage')) return frete(url, init)
+    corpos.push(JSON.parse(String(init.body)))
+    return new Response(JSON.stringify({ candidates: [{ content: { role: 'model', parts: fila.shift() ?? [{ text: 'ok' }] } }] }), { status: 200 })
+  }))
+  return corpos
+}
+const respostaFerramenta = (corpos: any[], i = 1) => corpos[i].contents.at(-1).parts[0].functionResponse.response.resultado
+const cliente = { nome: 'Maria da Silva', telefone: '(21) 99999-0001', cep: '20230-010', logradouro: 'Rua do Lavradio', numero: '10', bairro: 'Centro', cidade: 'Rio de Janeiro', uf: 'rj' }
+
+describe('registrar venda paga (print)', () => {
+  it('a combinar: prévia sem criar nada; confirmar cria o pedido pago, com desconto e auditado como o ADM', async () => {
+    const { t, produto, adm } = await cenario()
+    geminiComFrete(chamar('registrar_pedido_pago', { cliente, itens: [{ produto_id: produto, qtd: 2 }], valor_recebido: 190, forma: 'pix', entrega: 'a_combinar' }))
+    const r = await adm.como.action(api.ia.conversar, pergunta('registra esse pedido'))
+    const linhas = Object.fromEntries(r.proposta!.itens.map((i) => [i.rotulo, i.depois]))
+    expect(linhas).toMatchObject({
+      Cliente: 'Maria da Silva · (21) 99999-0001', '2× Produto Teste': 'R$ 200,00', Frete: 'A combinar', 'Total do pedido': 'R$ 200,00',
+      Desconto: '− R$ 10,00', Recebido: 'R$ 190,00 via Pix', Vendedor: 'Você', Situação: 'Pago',
+    })
+    expect(linhas['Endereço']).toContain('Rua do Lavradio, 10')
+    expect(await t.run((ctx) => ctx.db.query('orders').collect())).toHaveLength(0)
+
+    const c = await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
+    expect(c.resultado[0]).toMatchObject({ ok: true, info: expect.stringMatching(/^Pedido #\w+ registrado$/) })
+    const [o] = await t.run((ctx) => ctx.db.query('orders').collect())
+    expect(o).toMatchObject({ status: 'pago', pago_valor: 190, pago_forma: 'pix', subtotal: 200, total: 190, cliente_nome: 'Maria da Silva', entrega: 'a_combinar' })
+    expect((await t.run((ctx) => ctx.db.get(produto as any)) as any).estoque).toBe(8)
+    const acoes = (await t.run((ctx) => ctx.db.query('audit_log').collect())).filter((l) => l.ator_nome === 'Ana ADM').map((l) => l.acao)
+    expect(acoes).toEqual(expect.arrayContaining(['liberar_desconto', 'confirmar_pagamento', 'pedido_registrado_painel', 'ia_executou']))
+  })
+
+  it('Sedex: cota na prévia, cota de novo na confirmação e grava o frete escolhido', async () => {
+    const { t, produto, adm } = await cenario()
+    await t.run(async (ctx) => {
+      await ctx.db.patch(produto as any, { peso_g: 300, altura_cm: 5, largura_cm: 10, comprimento_cm: 20 })
+      const s = await ctx.db.query('settings').first()
+      await ctx.db.patch(s!._id, { frete_preco_teste: true })
+      await ctx.db.insert('shipping_centers', centroEx('Centro Lapa', '20040020', { lat: RJ.lat + 1, lng: RJ.lng + 1 }, { raio_motoboy_km: 5 }) as never)
+    })
+    const corpos = geminiComFrete(chamar('registrar_pedido_pago', { cliente, itens: [{ produto_id: produto, qtd: 1 }], valor_recebido: 500, forma: 'credito', parcelas: 3, entrega: 'sedex' }))
+    const r = await adm.como.action(api.ia.conversar, pergunta('registra'))
+    expect(respostaFerramenta(corpos).erro).toBeUndefined()
+    const frete = r.proposta!.itens.find((i) => i.rotulo === 'Frete')!.depois
+    expect(frete).toMatch(/^Sedex · Centro Lapa · R\$ [\d,]+ \(\d+ dias?\)$/)
+    expect(r.proposta!.itens.find((i) => i.rotulo === 'Recebido')!.depois).toBe('R$ 500,00 via crédito 3x')
+    const c = await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
+    expect(c.resultado[0].ok).toBe(true)
+    const [o] = await t.run((ctx) => ctx.db.query('orders').collect())
+    expect(o).toMatchObject({ entrega: 'sedex', status: 'pago', parcelas: 3, envio_centro_nome: 'Centro Lapa' })
+    expect(frete).toContain(o.frete_sedex_valor!.toFixed(2).replace('.', ','))
+  })
+
+  it('motoboy fora do raio, telefone ausente, estoque insuficiente e CEP faltando voltam como erro', async () => {
+    const { produto, adm } = await cenario()
+    const corpos = geminiComFrete([
+      { functionCall: { name: 'registrar_pedido_pago', args: { cliente: { nome: 'Ana', telefone: '' }, itens: [{ produto_id: produto, qtd: 1 }], valor_recebido: 100, forma: 'pix', entrega: 'a_combinar' } } },
+      { functionCall: { name: 'registrar_pedido_pago', args: { cliente, itens: [{ produto_id: produto, qtd: 99 }], valor_recebido: 100, forma: 'pix', entrega: 'a_combinar' } } },
+      { functionCall: { name: 'registrar_pedido_pago', args: { cliente: { ...cliente, cep: '' }, itens: [{ produto_id: produto, qtd: 1 }], valor_recebido: 100, forma: 'pix', entrega: 'sedex' } } },
+      { functionCall: { name: 'registrar_pedido_pago', args: { cliente, itens: [{ produto_id: produto, qtd: 1 }], valor_recebido: 100, forma: 'pix', entrega: 'motoboy' } } },
+    ], [{ text: 'ok' }])
+    const r = await adm.como.action(api.ia.conversar, pergunta('x'))
+    expect(r.proposta).toBeNull()
+    const erros = corpos[1].contents.at(-1).parts.map((p: any) => p.functionResponse.response.resultado.erro)
+    expect(erros[0]).toMatch(/Telefone/)
+    expect(erros[1]).toMatch(/Estoque insuficiente/)
+    expect(erros[2]).toMatch(/CEP/)
+    expect(erros[3]).toMatch(/fora do raio/)
+  })
+
+  it('print repetido: avisa o pedido parecido dos últimos dias na prévia', async () => {
+    const { produto, adm } = await cenario()
+    const args = { cliente, itens: [{ produto_id: produto, qtd: 1 }], valor_recebido: 100, forma: 'pix', entrega: 'a_combinar' }
+    geminiComFrete(chamar('registrar_pedido_pago', args), [], chamar('registrar_pedido_pago', args), [])
+    const r1 = await adm.como.action(api.ia.conversar, pergunta('registra'))
+    await adm.como.action(api.ia.confirmar, { id: r1.proposta!.id })
+    const r2 = await adm.como.action(api.ia.conversar, pergunta('registra'))
+    expect(r2.proposta!.itens[0]).toMatchObject({ rotulo: '⚠ Possível repetido', depois: expect.stringMatching(/^Pedido #\w+ de .* · R\$ 100,00$/) })
+  })
+})
+
+describe('confirmar pagamento (comprovante)', () => {
+  it('pedido aguardando pagamento: prévia com diferença e confirmação marca como pago', async () => {
+    const { t, produto, adm } = await cenario()
+    const ped: any = await adm.como.mutation(api.loja.criarPedidoEquipe, { pedido: { ...pedidoPublico(produto), canal: 'vendedor' } as any })
+    geminiComFrete(chamar('confirmar_pagamento', { pedido: ped.codigo, valor_recebido: 95, forma: 'pix' }))
+    const r = await adm.como.action(api.ia.conversar, pergunta('chegou o pix desse pedido'))
+    const linhas = Object.fromEntries(r.proposta!.itens.map((i) => [i.rotulo, [i.antes, i.depois]]))
+    expect(linhas).toMatchObject({ 'Total do pedido': ['', 'R$ 100,00'], Recebido: ['', 'R$ 95,00 via Pix'], '⚠ Diferença': ['', 'R$ 5,00 a menos que o total'],
+      Situação: ['Aguardando pagamento', 'Pago'] })
+    const c = await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
+    expect(c.resultado[0]).toMatchObject({ ok: true, info: `Pedido #${ped.codigo} pago` })
+    expect(await t.run((ctx) => ctx.db.get(ped.id))).toMatchObject({ status: 'pago', pago_valor: 95, pago_forma: 'pix' })
+  })
+
+  it('pedido do site sem responsável: o ADM assume e confirma', async () => {
+    const { t, produto, adm } = await cenario()
+    const ped: any = await t.mutation(internal.loja.criarPedido, { pedido: pedidoPublico(produto) as any, ip: '1.1.1.1' })
+    geminiComFrete(chamar('confirmar_pagamento', { pedido: ped.codigo, valor_recebido: 100, forma: 'pix' }))
+    const r = await adm.como.action(api.ia.conversar, pergunta('pagou'))
+    expect(r.proposta!.itens.find((i) => i.rotulo === 'Atendimento')).toMatchObject({ depois: 'você assume o pedido' })
+    await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
+    expect(await t.run((ctx) => ctx.db.get(ped.id))).toMatchObject({ status: 'pago', responsavel_id: adm.perfil })
+  })
+
+  it('pedido que mudou depois da prévia não é tocado; pedido já pago é recusado na prévia', async () => {
+    const { t, produto, adm } = await cenario()
+    const ped: any = await adm.como.mutation(api.loja.criarPedidoEquipe, { pedido: { ...pedidoPublico(produto), canal: 'vendedor' } as any })
+    const corpos = geminiComFrete(chamar('confirmar_pagamento', { pedido: ped.codigo, valor_recebido: 100, forma: 'pix' }), [], chamar('confirmar_pagamento', { pedido: ped.codigo, valor_recebido: 100, forma: 'pix' }), [{ text: 'ok' }])
+    const r = await adm.como.action(api.ia.conversar, pergunta('pagou'))
+    await adm.como.mutation(api.pedidos.definirStatus, { id: ped.id, status: 'cancelado' })
+    const c = await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
+    expect(c.resultado[0]).toMatchObject({ ok: false, erro: expect.stringMatching(/mudou desde a prévia/) })
+    await adm.como.action(api.ia.conversar, pergunta('pagou'))
+    expect(respostaFerramenta(corpos, 3).erro).toMatch(/não pode ser confirmado/)
+  })
+})
+
+describe('prints apagados depois de 1 dia', () => {
+  it('apaga os anexos antigos, mas não os que viraram foto de produto', async () => {
+    const { t, produto, adm } = await cenario()
+    const [print, foto] = await t.run(async (ctx) => [await ctx.storage.store(png()), await ctx.storage.store(png())])
+    gemini([{ text: 'ok' }])
+    await adm.como.action(api.ia.conversar, comFotos('olha', [print, foto]))
+    await t.run(async (ctx) => {
+      await ctx.db.insert('product_images', { product_id: produto as any, url: 'https://x/f.png', storage_id: foto, ordem: 0 })
+      for (const a of await ctx.db.query('ia_anexos').collect()) await ctx.db.patch(a._id, { created_at: '2020-01-01T00:00:00.000Z' })
+    })
+    expect(await t.mutation(internal.ia.limparAnexos, {})).toBe(1)
+    expect(await t.run(async (ctx) => [await ctx.storage.get(print), !!(await ctx.storage.get(foto))])).toEqual([null, true])
+    expect(await t.run((ctx) => ctx.db.query('ia_anexos').collect())).toHaveLength(0)
+  })
+})

@@ -71,7 +71,7 @@ export default defineSchema({
   product_costs: defineTable({ product_id: v.id('products'), custo: v.number(), updated_at: v.string() }).index('por_produto', ['product_id']),
   product_images: defineTable({
     product_id: v.id('products'), url: v.string(), storage_id: v.optional(v.id('_storage')), storage_path: texto, ordem: v.number(), legado_id: legado,
-  }).index('por_produto', ['product_id', 'ordem']),
+  }).index('por_produto', ['product_id', 'ordem']).index('por_storage', ['storage_id']),
   stock_movements: defineTable({
     product_id: v.id('products'), delta: v.number(), motivo: v.string(), custo_unitario: numero,
     order_id: nulo(v.id('orders')), user_id: nulo(v.id('profiles')), center_id: nulo(v.id('shipping_centers')), created_at: v.string(),
@@ -169,6 +169,8 @@ export default defineSchema({
     resultado: v.optional(v.any()),
     expira_em: v.string(), created_at: v.string(), executada_em: data,
   }).index('por_criacao', ['created_at']),
+  /** Imagens enviadas ao chat da IA: apagadas 1 dia depois (limparAnexos), salvo as que viraram foto de produto. */
+  ia_anexos: defineTable({ storage_id: v.id('_storage'), created_at: v.string() }).index('por_storage', ['storage_id']).index('por_criacao', ['created_at']),
 
   // ───────────── Rifinha ─────────────
   /** Documento único: quantidade de números, prêmios, Pix e contato do comprovante. */

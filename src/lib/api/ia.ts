@@ -3,7 +3,7 @@ export interface IaMensagem { papel: 'usuario' | 'ia'; texto: string; anexos?: s
 export interface IaLinha { rotulo: string; antes: string; depois: string; imagens?: string[] }
 export interface IaProposta { id: string; titulo: string; itens: IaLinha[]; expira_em: string }
 export interface IaResposta { texto: string; proposta: IaProposta | null }
-export interface IaItemResultado { rotulo: string; ok: boolean; erro?: string }
+export interface IaItemResultado { rotulo: string; ok: boolean; erro?: string; info?: string }
 
 export interface IaApi {
   /** Envia o histórico (últimas mensagens); a IA responde e, se for alteração, devolve a prévia. */
@@ -26,6 +26,15 @@ export function makeIaDemo(): IaApi {
           texto: 'Preparei o aumento. Confira a prévia e confirme.',
           proposta: { id: 'demo-' + Date.now(), titulo: 'Alterar preços (+10%) de 2 produtos', expira_em: new Date(Date.now() + 30 * 60_000).toISOString(),
             itens: [{ rotulo: 'Produto A', antes: 'R$ 100,00', depois: 'R$ 110,00' }, { rotulo: 'Produto B', antes: 'R$ 50,00', depois: 'R$ 55,00' }] },
+        })
+      }
+      if (/print|registr|pedido pago/.test(t)) {
+        return espera({
+          texto: 'Li o print e preparei o registro da venda. Confira e confirme.',
+          proposta: { id: 'demo-' + Date.now(), titulo: 'Registrar venda paga · Maria da Silva · R$ 190,00', expira_em: new Date(Date.now() + 30 * 60_000).toISOString(),
+            itens: [{ rotulo: 'Cliente', antes: '', depois: 'Maria da Silva · (21) 99999-0001' }, { rotulo: '2× Produto A', antes: '', depois: 'R$ 200,00' },
+              { rotulo: 'Frete', antes: '', depois: 'A combinar' }, { rotulo: 'Desconto', antes: '', depois: '− R$ 10,00' },
+              { rotulo: 'Recebido', antes: '', depois: 'R$ 190,00 via Pix' }, { rotulo: 'Situação', antes: '', depois: 'Pago' }] },
         })
       }
       if (/cadastr|novo produto|criar produto/.test(t)) {

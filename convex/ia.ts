@@ -15,7 +15,8 @@ import { action, internalMutation, internalQuery, mutation } from './_generated/
 import { api, internal } from './_generated/api'
 import type { Id } from './_generated/dataModel'
 import { agora, exigirAdmin, perfilLogado, registrar } from './lib/acesso'
-import { brl, filtrar, ICONES, novoPreco, slugDe, type CampoPreco, type Operacao, type ProdutoResumo } from './lib/ia'
+import { executarPagamento, executarPedido, FERRAMENTAS_PEDIDOS, prepararPagamento, prepararPedido, REGRAS_PEDIDOS } from './lib/iaPedidos'
+import { brl, filtrar, ICONES, novoPreco, slugDe, type CampoPreco, type Operacao, type Pendente, type ProdutoResumo, type Turno } from './lib/ia'
 
 const VALIDADE_MIN = 30
 const MAX_MENSAGENS = 20
@@ -74,7 +75,7 @@ export const iniciarExecucao = internalMutation({
 })
 
 export const finalizarExecucao = internalMutation({
-  args: { id: v.string(), resultado: v.array(v.object({ rotulo: v.string(), ok: v.boolean(), erro: v.optional(v.string()) })) },
+  args: { id: v.string(), resultado: v.array(v.object({ rotulo: v.string(), ok: v.boolean(), erro: v.optional(v.string()), info: v.optional(v.string()) })) },
   handler: async (ctx, a) => {
     const eu = await exigirAdmin(ctx)
     const id = ctx.db.normalizeId('ia_propostas', a.id)!
@@ -96,7 +97,7 @@ export const cancelar = mutation({
   },
 })
 
-type Resultado = { rotulo: string; ok: boolean; erro?: string }
+type Resultado = { rotulo: string; ok: boolean; erro?: string; info?: string }
 
 export const confirmar = action({
   args: { id: v.string() },
@@ -122,8 +123,8 @@ export const confirmar = action({
             if ((prod as any)[k] !== val) throw new ConvexError('Mudou desde a prévia; não alterado')
           }
         }
-        await executar(ctx, it.acao)
-        resultado.push({ rotulo: it.rotulo, ok: true })
+        const info = await executar(ctx, it.acao)
+        resultado.push({ rotulo: it.rotulo, ok: true, ...(info ? { info } : {}) })
       } catch (e) {
         resultado.push({ rotulo: it.rotulo, ok: false, erro: mensagem(e) })
       }
@@ -134,7 +135,7 @@ export const confirmar = action({
 })
 
 /** Única porta de escrita: cada tipo de ação chama a mutation que o painel já usa. */
-async function executar(ctx: any, acao: { tipo: string; args: any }) {
+async function executar(ctx: any, acao: { tipo: string; args: any }): Promise<string | void> {
   switch (acao.tipo) {
     case 'salvar_produto': await ctx.runMutation(api.admin.salvarProduto, acao.args); return
     case 'criar_produto': {
@@ -154,6 +155,8 @@ async function executar(ctx: any, acao: { tipo: string; args: any }) {
       for (const storageId of acao.args.fotos) await ctx.runMutation(api.admin.adicionarFotoProduto, { produtoId: acao.args.produto_id, storageId })
       return
     case 'salvar_categoria': await ctx.runMutation(api.admin.salvarCategoria, acao.args); return
+    case 'registrar_pedido': return executarPedido(ctx, acao.args)
+    case 'confirmar_pagamento': return executarPagamento(ctx, acao.args)
     default: throw new ConvexError('Ação desconhecida')
   }
 }
@@ -272,15 +275,14 @@ const SISTEMA = (nome: string) => `Você é o assistente administrativo do paine
 Fala com ${nome}, administrador(a). Responda em português do Brasil, curto e direto. Valores em reais (R$). Hoje é ${hoje()}.
 Regras:
 - Nunca invente ids, preços ou dados: consulte com as ferramentas (buscar_produtos, listar_categorias, buscar_pedidos…).
-- Alterações (alterar_precos, editar_produto, criar_produto, adicionar_fotos, salvar_categoria) NÃO são executadas por você: elas geram uma prévia que o usuário confirma num botão. Depois de preparar, diga em uma frase o que vai mudar e peça para conferir e confirmar.
+- Alterações (alterar_precos, editar_produto, criar_produto, adicionar_fotos, salvar_categoria, registrar_pedido_pago, confirmar_pagamento) NÃO são executadas por você: elas geram uma prévia que o usuário confirma num botão. Depois de preparar, diga em uma frase o que vai mudar e peça para conferir e confirmar.
 - Se o pedido for ambíguo (ex.: mais de um produto com o mesmo nome), pergunte antes de preparar.
 - Novo produto (criar_produto): precisa de nome e preço; se faltar o preço, pergunte. Use a categoria existente que combinar (listar_categorias); se não houver, pergunte se deve criar uma nova (salvar_categoria) e passe categoria_nova com o mesmo nome. Pode escrever uma descrição curta e vendedora a partir das fotos e do que o usuário disse, sem inventar dados técnicos.
 - Imagens: as da última mensagem são numeradas 1, 2, 3… na ordem. Para usar como fotos do produto, passe esses números em "fotos".
+${REGRAS_PEDIDOS}
 - Se não houver ferramenta para algo, diga que ainda não consegue fazer isso pelo chat.`
 
-type Pendente = { titulo: string; categoria?: boolean; itens: { rotulo: string; antes: string; depois: string; acao: any; esperado?: any; imagens?: string[] }[] }
-/** Contexto de uma conversa: a proposta em montagem e as imagens da última mensagem (fotos 1, 2, 3…). */
-type Turno = { pend: Pendente[]; anexos: Id<'_storage'>[] }
+
 
 /** Executa uma ferramenta. Leitura devolve dados; escrita acrescenta itens à proposta e devolve o resumo. */
 async function ferramenta(ctx: any, nome: string, args: any, turno: Turno): Promise<unknown> {
@@ -337,6 +339,12 @@ async function ferramenta(ctx: any, nome: string, args: any, turno: Turno): Prom
     case 'criar_produto': return prepararNovoProduto(ctx, args, turno)
     case 'adicionar_fotos': return prepararFotos(ctx, args, turno)
     case 'salvar_categoria': return prepararCategoria(ctx, args, pend)
+    case 'registrar_pedido_pago': return prepararPedido(ctx, args, pend)
+    case 'confirmar_pagamento': return prepararPagamento(ctx, args, pend)
+    case 'listar_equipe': {
+      const eq: any[] = await ctx.runQuery(api.equipe.listar, {})
+      return eq.map((p) => ({ id: p.id, nome: p.nome, papel: p.role, ativo: p.ativo }))
+    }
     default: return { erro: 'Ferramenta desconhecida' }
   }
 }
@@ -588,6 +596,8 @@ export const conversar = action({
       if (parts.length) contents.push({ role: m.papel === 'usuario' ? 'user' : 'model', parts })
     }
 
+    const todosAnexos = msgs.flatMap((m) => m.anexos ?? [])
+    if (todosAnexos.length) await ctx.runMutation(internal.ia.anotarAnexos, { ids: todosAnexos })
     const turno: Turno = { pend: [], anexos: (msgs.at(-1)!.anexos ?? []) as Id<'_storage'>[] }
     const pend = turno.pend
     let texto = ''
@@ -595,7 +605,7 @@ export const conversar = action({
       const r = await gemini({
         system_instruction: { parts: [{ text: SISTEMA(eu.nome) }] },
         contents,
-        tools: [{ function_declarations: FERRAMENTAS }],
+        tools: [{ function_declarations: [...FERRAMENTAS, ...FERRAMENTAS_PEDIDOS] }],
         generationConfig: { temperature: 0.2 },
       })
       const conteudo = r?.candidates?.[0]?.content
@@ -623,5 +633,35 @@ export const conversar = action({
       proposta = { id, titulo, itens: itens.map(({ rotulo, antes, depois, imagens }) => ({ rotulo, antes, depois, ...(imagens ? { imagens } : {}) })), expira_em: new Date(Date.now() + VALIDADE_MIN * 60_000).toISOString() }
     }
     return { texto: texto || (proposta ? 'Preparei a alteração abaixo. Confira e confirme.' : 'Não entendi. Pode explicar de outro jeito?'), proposta }
+  },
+})
+
+// ───────────── limpeza dos prints ─────────────
+// Prints de pedido têm dados de clientes: o arquivo enviado ao chat é apagado 1 dia depois,
+// a não ser que tenha virado foto de produto.
+
+export const anotarAnexos = internalMutation({
+  args: { ids: v.array(v.id('_storage')) },
+  handler: async (ctx, a) => {
+    for (const id of a.ids) {
+      if (!(await ctx.db.query('ia_anexos').withIndex('por_storage', (q) => q.eq('storage_id', id)).first())) {
+        await ctx.db.insert('ia_anexos', { storage_id: id, created_at: agora() })
+      }
+    }
+  },
+})
+
+export const limparAnexos = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const limite = new Date(Date.now() - 86400_000).toISOString()
+    const velhos = await ctx.db.query('ia_anexos').withIndex('por_criacao', (q) => q.lt('created_at', limite)).take(200)
+    let apagados = 0
+    for (const an of velhos) {
+      const emUso = await ctx.db.query('product_images').withIndex('por_storage', (q) => q.eq('storage_id', an.storage_id)).first()
+      if (!emUso && (await ctx.db.system.get(an.storage_id))) { await ctx.storage.delete(an.storage_id); apagados++ }
+      await ctx.db.delete(an._id)
+    }
+    return apagados
   },
 })

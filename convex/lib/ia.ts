@@ -2,6 +2,7 @@
  * Regras da área IA que não dependem do banco: cálculo dos preços novos (feito aqui, nunca pela IA),
  * filtro de produtos e formatação da prévia. Testadas em tests/backend/ia.test.ts.
  */
+import type { Id } from '../_generated/dataModel'
 import { r2 } from './doc'
 
 export type Operacao = 'percentual' | 'somar' | 'definir'
@@ -56,3 +57,14 @@ export const slugDe = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').
 /** Ícones de categoria que o site sabe desenhar (src/components/ProductVisual.tsx). */
 export const ICONES = ['pill', 'droplet', 'sparkles', 'dumbbell', 'leaf', 'heart', 'flower', 'flask', 'gem', 'package', 'headphones', 'watch',
   'battery-charging', 'lamp', 'gamepad-2', 'smartphone', 'camera']
+
+/** Proposta em montagem durante um turno da conversa (vira uma linha de ia_propostas). */
+export type Pendente = { titulo: string; categoria?: boolean; itens: { rotulo: string; antes: string; depois: string; acao: any; esperado?: any; imagens?: string[] }[] }
+/** Contexto de um turno: a proposta em montagem e as imagens da última mensagem (fotos 1, 2, 3…). */
+export type Turno = { pend: Pendente[]; anexos: Id<'_storage'>[] }
+
+/** Telefone para exibir: (21) 99999-0001. */
+export const fone = (t: string) => {
+  const d = t.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '')
+  return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : t
+}

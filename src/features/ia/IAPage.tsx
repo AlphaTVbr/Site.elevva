@@ -23,6 +23,7 @@ const SUGESTOES = [
   'Quais pedidos estão aguardando pagamento?',
   'Quanto vendemos este mês?',
   'Cadastre este produto (anexe a foto): …, R$ …, categoria …',
+  'Registre o pedido deste print (anexe o print)',
 ]
 const novoId = () => Math.random().toString(36).slice(2)
 
@@ -99,7 +100,7 @@ export function IAPage() {
       atualizar(m.id, { estado: 'feita', resultado })
       const falhas = resultado.filter((r) => !r.ok).length
       if (falhas) toast.err(new Error(`${falhas} item(ns) não foram alterados. Veja os detalhes.`))
-      else toast.ok('Alteração feita')
+      else toast.ok(resultado.find((r) => r.info)?.info ?? 'Alteração feita')
     } catch (e) {
       atualizar(m.id, { estado: 'cancelada' })
       toast.err(e)
@@ -209,6 +210,8 @@ function Previa({ m, onConfirmar, onCancelar }: { m: Msg; onConfirmar: () => voi
   const p = m.proposta!
   const res = new Map(m.resultado?.map((r, i) => [i, r]))
   const vencida = m.estado === 'pendente' && new Date(p.expira_em).getTime() < Date.now()
+  // cadastro e pedido novo: não há "antes", a coluna sai
+  const comAntes = p.itens.some((it) => it.antes && it.antes !== '—')
   return (
     <div className="overflow-hidden rounded-2xl bg-[#120818] ring-1 ring-cyan-400/30">
       <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-2.5">
@@ -219,19 +222,20 @@ function Previa({ m, onConfirmar, onCancelar }: { m: Msg; onConfirmar: () => voi
       <div className="scroll-discreto max-h-80 overflow-y-auto">
         <table className="w-full text-sm">
           <thead className="sticky top-0 bg-[#120818] text-left text-xs uppercase tracking-wider text-white/40">
-            <tr><th className="px-4 py-2 font-medium">Item</th><th className="px-2 py-2 font-medium">Antes</th><th className="px-4 py-2 font-medium">Depois</th></tr>
+            <tr><th className="px-4 py-2 font-medium">Item</th>{comAntes && <th className="px-2 py-2 font-medium">Antes</th>}<th className="px-4 py-2 font-medium">{comAntes ? 'Depois' : 'Valor'}</th></tr>
           </thead>
           <tbody>
             {p.itens.map((it, i) => {
               const r = res.get(i)
               return (
-                <tr key={i} className="border-t border-white/5 align-top">
+                <tr key={i} className={cx('border-t border-white/5 align-top', it.rotulo.startsWith('⚠') && 'bg-amber-500/10 [&_td]:!text-amber-200')}>
                   <td className="px-4 py-2 text-white/85">
                     {r && (r.ok ? <Check className="mr-1 inline size-3.5 text-emerald-300" /> : <X className="mr-1 inline size-3.5 text-rose-300" />)}
                     {it.rotulo}
                     {r?.erro && <span className="block text-xs text-rose-300">{r.erro}</span>}
+                    {r?.info && <span className="block text-xs text-emerald-300">{r.info}</span>}
                   </td>
-                  <td className="px-2 py-2 text-white/45 line-through decoration-white/20">{it.antes}</td>
+                  {comAntes && <td className="px-2 py-2 text-white/45 line-through decoration-white/20">{it.antes}</td>}
                   <td className="px-4 py-2 font-medium text-cyan-200">
                     {it.depois}
                     {!!it.imagens?.length && (
@@ -251,7 +255,7 @@ function Previa({ m, onConfirmar, onCancelar }: { m: Msg; onConfirmar: () => voi
           {vencida && <span className="mr-auto text-xs text-white/40">Prévia vencida, peça de novo.</span>}
           <Button variant="ghost" size="sm" onClick={onCancelar} disabled={m.estado === 'confirmando'}>Cancelar</Button>
           <Button size="sm" onClick={onConfirmar} loading={m.estado === 'confirmando'} disabled={vencida}>
-            <Check className="size-4" /> Confirmar {p.itens.length > 1 ? `(${p.itens.length})` : ''}
+            <Check className="size-4" /> Confirmar
           </Button>
         </div>
       )}
