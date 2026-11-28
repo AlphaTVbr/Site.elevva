@@ -1,5 +1,5 @@
 import { NavLink, Navigate, Outlet, useLocation, useOutletContext } from 'react-router-dom'
-import { AlertTriangle, BarChart3, Gavel, Camera, ClipboardList, ExternalLink, Gift, History, LayoutTemplate, Link2, LogOut, Package, PanelLeftClose, PanelLeftOpen, PlusCircle, Settings, Tags, Target, Ticket, Trash2, TrendingUp, Users, Wallet, Warehouse, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, BarChart3, Gavel, Camera, ClipboardList, ExternalLink, Gift, History, LayoutTemplate, Link2, LogOut, Package, PanelLeftClose, PanelLeftOpen, PlusCircle, Settings, Sparkles, Tags, Target, Ticket, Trash2, TrendingUp, Users, Wallet, Warehouse, type LucideIcon } from 'lucide-react'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api'
 import { useCatalog, useSession } from '../../lib/store'
@@ -16,6 +16,7 @@ const ITEMS: Item[] = [
   { to: 'novo', label: 'Novo pedido', short: 'Novo', icon: PlusCircle, mobile: true },
   { to: 'links', label: 'Links', icon: Link2, mobile: true },
   { to: 'relatorios', label: 'Relatórios', icon: TrendingUp, mobile: true },
+  { to: 'pk', label: 'PK Assistente', short: 'PK', icon: Sparkles, admin: true },
   { to: 'arremates', label: 'Ações no grupo', icon: Gavel, admin: true },
   // ficam fora do /painel (endereço próprio), mas o ADM precisa achar pelo menu
   { to: '/rifinha-admin', label: 'Rifinha', icon: Ticket, admin: true },
