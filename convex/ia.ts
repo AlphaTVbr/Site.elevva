@@ -8,7 +8,7 @@
  *  • `confirmar` roda cada item com as MESMAS mutations do painel (admin.salvarProduto…), como o ADM logado:
  *    validações e Histórico (audit_log) continuam iguais, e ainda fica o registro "ia_executou".
  *
- * Chave: `npx convex env set GEMINI_API_KEY …` (Google AI Studio). Modelo: GEMINI_MODEL (padrão gemini-2.5-flash).
+ * Chave: `npx convex env set GEMINI_API_KEY …` (Google AI Studio). Modelo: GEMINI_MODEL (padrão: o apelido gemini-flash-latest).
  */
 import { ConvexError, v } from 'convex/values'
 import { action, internalMutation, internalQuery, mutation } from './_generated/server'
@@ -553,30 +553,44 @@ function base64(buf: ArrayBuffer) {
 }
 
 /** Modelo do Gemini: GEMINI_MODEL no Convex, ou o padrão. */
-const modeloGemini = () => process.env.GEMINI_MODEL || 'gemini-2.5-flash'
+/**
+ * Modelo do Gemini: GEMINI_MODEL no Convex, ou o padrão. O padrão é o apelido `gemini-flash-latest`, mantido pelo Google e
+ * sempre apontando para o Flash atual: assim a aposentadoria de uma versão (ex.: gemini-2.5-flash) não derruba o assistente.
+ */
+const MODELO_PADRAO = 'gemini-flash-latest'
+const modeloGemini = () => (process.env.GEMINI_MODEL ?? '').trim() || MODELO_PADRAO
 
 async function gemini(body: unknown): Promise<any> {
   const chave = process.env.GEMINI_API_KEY
   if (!chave) throw new ConvexError('O PK Assistente ainda não foi configurado (falta a chave GEMINI_API_KEY no Convex).')
   const modelo = modeloGemini()
-  const ctl = new AbortController()
-  const timer = setTimeout(() => ctl.abort(), 60_000)
-  let r: Response
-  try {
-    r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
-      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': chave }, body: JSON.stringify(body), signal: ctl.signal,
-    })
-  } catch {
-    throw new ConvexError('O PK Assistente demorou para responder. Tente de novo.')
-  } finally { clearTimeout(timer) }
-  if (r.status === 429) throw new ConvexError('O PK Assistente atingiu o limite de uso por agora. Espere alguns minutos e tente de novo.')
-  if (r.status === 400 || r.status === 403) {
-    const j: any = await r.json().catch(() => ({}))
-    if (/API key/i.test(j?.error?.message ?? '')) throw new ConvexError('A chave do Gemini (GEMINI_API_KEY) é inválida.')
-    throw new ConvexError('O PK Assistente não conseguiu atender esse pedido. Tente escrever de outro jeito.')
+  let r: Response | null = null
+  // erro passageiro do Google (500/502/503, ex.: "model is overloaded"): uma nova tentativa depois de 1,5 s
+  for (let tentativa = 1; tentativa <= 2; tentativa++) {
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(), 60_000)
+    try {
+      r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': chave }, body: JSON.stringify(body), signal: ctl.signal,
+      })
+    } catch {
+      throw new ConvexError('O PK Assistente demorou para responder. Tente de novo.')
+    } finally { clearTimeout(timer) }
+    if (![500, 502, 503].includes(r.status) || tentativa === 2) break
+    await new Promise((ok) => setTimeout(ok, 1500))
   }
-  if (!r.ok) throw new ConvexError('O PK Assistente está indisponível agora. Tente de novo em instantes.')
-  return r.json()
+  if (r!.ok) return r!.json()
+  // registro para diagnóstico (log do Convex): só o código e a mensagem do Google, NUNCA o conteúdo da conversa
+  const j: any = await r!.json().catch(() => ({}))
+  const detalhe = String(j?.error?.message ?? '').slice(0, 300)
+  console.error(`PK Assistente: Gemini respondeu ${r!.status} (modelo ${modelo})${detalhe ? ': ' + detalhe : ''}`)
+  if (r!.status === 429) throw new ConvexError('O PK Assistente atingiu o limite de uso por agora. Espere alguns minutos e tente de novo.')
+  if ((r!.status === 400 || r!.status === 403) && /API key/i.test(detalhe)) throw new ConvexError('A chave do Gemini (GEMINI_API_KEY) é inválida.')
+  if (r!.status === 404) {
+    throw new ConvexError('O modelo do Gemini configurado não existe mais. Apague a variável GEMINI_MODEL no Convex (para usar o padrão) ou troque por um modelo atual.')
+  }
+  if (r!.status === 400 || r!.status === 403) throw new ConvexError('O PK Assistente não conseguiu atender esse pedido. Tente escrever de outro jeito.')
+  throw new ConvexError('O PK Assistente está indisponível agora. Tente de novo em instantes.')
 }
 
 export const conversar = action({
@@ -610,6 +624,7 @@ export const conversar = action({
     const turno: Turno = { pend: [], anexos: (msgs.at(-1)!.anexos ?? []) as Id<'_storage'>[] }
     const pend = turno.pend
     let texto = ''
+    let modeloUsado = modeloGemini()
     for (let passo = 0; passo < MAX_PASSOS; passo++) {
       const r = await gemini({
         system_instruction: { parts: [{ text: SISTEMA(eu.nome) }] },
@@ -617,6 +632,7 @@ export const conversar = action({
         tools: [{ function_declarations: [...FERRAMENTAS, ...FERRAMENTAS_PEDIDOS, ...FERRAMENTAS_PAINEL] }],
         generationConfig: { temperature: 0.2 },
       })
+      if (r?.modelVersion) modeloUsado = String(r.modelVersion)
       const conteudo = r?.candidates?.[0]?.content
       const partes: any[] = conteudo?.parts ?? []
       const chamadas = partes.filter((p) => p.functionCall)
@@ -641,7 +657,7 @@ export const conversar = action({
       const id: string = await ctx.runMutation(internal.ia.criarProposta, { titulo, itens })
       proposta = { id, titulo, itens: itens.map(({ rotulo, antes, depois, imagens }) => ({ rotulo, antes, depois, ...(imagens ? { imagens } : {}) })), expira_em: new Date(Date.now() + VALIDADE_MIN * 60_000).toISOString() }
     }
-    return { texto: texto || (proposta ? 'Preparei a alteração abaixo. Confira e confirme.' : 'Não entendi. Pode explicar de outro jeito?'), modelo: modeloGemini(), proposta }
+    return { texto: texto || (proposta ? 'Preparei a alteração abaixo. Confira e confirme.' : 'Não entendi. Pode explicar de outro jeito?'), modelo: modeloUsado, proposta }
   },
 })
 

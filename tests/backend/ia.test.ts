@@ -27,7 +27,7 @@ const chamar = (name: string, args: Record<string, unknown>): Parte[] => [{ func
 const pergunta = (texto: string) => ({ mensagens: [{ papel: 'usuario' as const, texto }] })
 
 beforeEach(() => { process.env.GEMINI_API_KEY = 'chave-teste' })
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); delete process.env.GEMINI_API_KEY; delete process.env.GEMINI_MODEL })
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); delete process.env.GEMINI_API_KEY; delete process.env.GEMINI_MODEL })
 
 async function cenario() {
   const t = novoBanco()
@@ -87,7 +87,7 @@ describe('leitura', () => {
     const { adm } = await cenario()
     const corpos = simular(chamar('buscar_produtos', { busca: 'teste' }), [{ text: 'O Produto Teste custa R$ 100,00.' }])
     const r = await adm.como.action(api.ia.conversar, pergunta('quanto custa o produto teste?'))
-    expect(r).toEqual({ texto: 'O Produto Teste custa R$ 100,00.', proposta: null, modelo: 'gemini-2.5-flash' })
+    expect(r).toEqual({ texto: 'O Produto Teste custa R$ 100,00.', proposta: null, modelo: 'gemini-flash-latest' })
     expect(corpos[1].contents.at(-2).parts[0].functionCall.name).toBe('buscar_produtos')
     expect(ferr(corpos[1])[0].produtos).toEqual([expect.objectContaining({ nome: 'Produto Teste', preco_venda: 100, categoria: 'Cat' })])
     expect(corpos[0].system_instruction.parts[0].text).toContain('PK Assistente')
@@ -578,8 +578,10 @@ describe('Gemini', () => {
 
   it('429 e indisponibilidade: texto claro, sem nome de provedor nem código', async () => {
     const { adm } = await cenario()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
     for (const status of [429, 503, 500]) {
-      simular(new Response('{"error":{"message":"detalhe interno"}}', { status }))
+      const erro = () => new Response('{"error":{"message":"detalhe interno"}}', { status })
+      simular(erro(), erro())
       const e: any = await adm.como.action(api.ia.conversar, pergunta('oi')).catch((x) => x)
       expect(String(e.message)).toMatch(status === 429 ? /atingiu o limite de uso/ : /indisponível agora/)
       expect(String(e.message)).not.toMatch(vaza)
@@ -591,5 +593,37 @@ describe('Gemini', () => {
     const { adm } = await cenario()
     simular(new Response('{"error":{"message":"API key not valid"}}', { status: 400 }))
     await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/GEMINI_API_KEY\) é inválida/)
+  })
+
+  it('padrão é o apelido gemini-flash-latest e a resposta mostra a versão real que o Google usou', async () => {
+    const { adm } = await cenario()
+    const urls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      urls.push(String(url))
+      return new Response(JSON.stringify({ modelVersion: 'gemini-9.9-flash', candidates: [{ content: { role: 'model', parts: [{ text: 'oi' }] } }] }), { status: 200 })
+    }))
+    const r = await adm.como.action(api.ia.conversar, pergunta('oi'))
+    expect(urls[0]).toContain('/models/gemini-flash-latest:generateContent')
+    expect(r.modelo).toBe('gemini-9.9-flash')
+  })
+
+  it('modelo aposentado (404): mensagem própria, e o log do Convex guarda o código e a mensagem do Google, sem a conversa', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    process.env.GEMINI_MODEL = 'gemini-2.5-flash'
+    const { adm } = await cenario()
+    simular(new Response('{"error":{"message":"models/gemini-2.5-flash is not found"}}', { status: 404 }))
+    await expect(adm.como.action(api.ia.conversar, pergunta('pedido da Maria, telefone 21999990001'))).rejects.toThrow(/modelo do Gemini configurado não existe mais/)
+    const linhas = log.mock.calls.map((c) => c.join(' ')).join('\n')
+    expect(linhas).toContain('Gemini respondeu 404 (modelo gemini-2.5-flash): models/gemini-2.5-flash is not found')
+    expect(linhas).not.toMatch(/Maria|21999990001/)
+  })
+
+  it('erro passageiro (503) uma vez: tenta de novo e responde', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { adm } = await cenario()
+    const corpos = simular(new Response('{"error":{"message":"The model is overloaded"}}', { status: 503 }), [{ text: 'voltei' }])
+    const r = await adm.como.action(api.ia.conversar, pergunta('oi'))
+    expect(r.texto).toBe('voltei')
+    expect(corpos).toHaveLength(2)
   })
 })
