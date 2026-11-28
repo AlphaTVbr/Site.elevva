@@ -18,7 +18,7 @@ import type { Id } from './_generated/dataModel'
 import { agora, exigirAdmin, perfilLogado, registrar } from './lib/acesso'
 import { ESCRITAS_PAINEL, executarPainel, FERRAMENTAS_PAINEL, LEITURAS_PAINEL, lerPainel, prepararPainel } from './lib/iaPainel'
 import { executarPagamento, executarPedido, FERRAMENTAS_PEDIDOS, prepararPagamento, prepararPedido, REGRAS_PEDIDOS } from './lib/iaPedidos'
-import { brl, filtrar, ICONES, novoPreco, slugDe, type CampoPreco, type Operacao, type Pendente, type ProdutoResumo, type Turno } from './lib/ia'
+import { brl, filtrar, ICONES, novoPreco, semMarkdown, slugDe, type CampoPreco, type Operacao, type Pendente, type ProdutoResumo, type Turno } from './lib/ia'
 import { ferramenta, mensagem, MAX_ITENS, produtosResumo } from './lib/iaPrepara'
 import { base64, gemini, geracao, modeloGemini } from './lib/iaGemini'
 import { FERRAMENTAS, SISTEMA } from './lib/iaPrompt'
@@ -264,7 +264,7 @@ export const conversar = action({
       const id: string = await ctx.runMutation(internal.ia.criarProposta, { titulo, itens })
       proposta = { id, titulo, itens: itens.map(({ rotulo, antes, depois, imagens }) => ({ rotulo, antes, depois, ...(imagens ? { imagens } : {}) })), expira_em: new Date(Date.now() + VALIDADE_MIN * 60_000).toISOString() }
     }
-    return { texto: texto || (proposta ? 'Preparei a alteração abaixo. Confira e confirme.' : 'Não entendi. Pode explicar de outro jeito?'), modelo: modeloUsado, proposta }
+    return { texto: semMarkdown(texto) || (proposta ? 'Preparei a alteração abaixo. Confira e confirme.' : 'Não entendi. Pode explicar de outro jeito?'), modelo: modeloUsado, proposta }
   },
 })
 

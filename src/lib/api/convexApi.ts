@@ -267,6 +267,8 @@ export function createConvexApi(url: string, siteUrl: string): Api {
   const rifinha: RifinhaApi = {
     async total() { try { return await q<number>(fn.rifinha.total) } catch { return TOTAL_PADRAO } },
     async totalSalvar(total) { return soAdm(m(fn.rifinha.totalSalvar, { total })) },
+    async preco() { try { return await q<number>(fn.rifinha.preco) } catch { return 20 } },
+    async precoSalvar(preco) { return soAdm(m(fn.rifinha.precoSalvar, { preco })) },
     async ocupados() { return q(fn.rifinha.ocupados, { agora: minuto() }) },
     async reservar(numeros, nome, telefone) {
       const h = await http<any>('/rifinha/reservar', { numeros, nome, telefone })

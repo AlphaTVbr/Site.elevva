@@ -68,3 +68,20 @@ export const fone = (t: string) => {
   const d = t.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '')
   return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : t
 }
+
+/**
+ * Tira a marcação de markdown que o modelo às vezes escreve mesmo com a instrução contrária (a tela mostra o texto cru).
+ * Não mexe em valores nem códigos: "R$ 11,68", "EL-1234" e "8 x 10 cm" ficam iguais.
+ */
+export function semMarkdown(t: string): string {
+  return t
+    .replace(/\*\*(.+?)\*\*/g, '$1')      // **negrito**
+    .replace(/__(.+?)__/g, '$1')              // __negrito__
+    .replace(/`([^`]+)`/g, '$1')              // `código`
+    .replace(/^\s*#{1,6}\s+/gm, '')          // # títulos
+    .replace(/^\s*[*+-]\s+/gm, '')           // * - + marcadores de lista
+    .replace(/^\s*\d+\.\s+(?=\S)/gm, '')   // 1. itens numerados
+    .replace(/\*(?!\s)([^*\n]+?)\*/g, '$1') // *itálico*
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
