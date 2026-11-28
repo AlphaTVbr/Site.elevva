@@ -27,7 +27,7 @@ const chamar = (name: string, args: Record<string, unknown>): Parte[] => [{ func
 const pergunta = (texto: string) => ({ mensagens: [{ papel: 'usuario' as const, texto }] })
 
 beforeEach(() => { process.env.GEMINI_API_KEY = 'chave-teste' })
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); delete process.env.GEMINI_API_KEY; delete process.env.GEMINI_MODEL; delete process.env.GEMINI_THINKING })
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); delete process.env.GEMINI_API_KEY; delete process.env.GEMINI_MODEL; delete process.env.GEMINI_THINKING; delete process.env.GEMINI_MODEL_RESERVA })
 
 async function cenario() {
   const t = novoBanco()
@@ -77,7 +77,8 @@ describe('quem pode', () => {
   })
   it('cota gratuita estourada (429): mensagem amigável', async () => {
     const { adm } = await cenario()
-    simular(new Response('{}', { status: 429 }))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    simular(new Response('{}', { status: 429 }), new Response('{}', { status: 429 }))   // principal e reserva
     await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/atingiu o limite de uso/)
   })
 })
@@ -611,20 +612,25 @@ describe('Gemini', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     process.env.GEMINI_MODEL = 'gemini-2.5-flash'
     const { adm } = await cenario()
-    simular(new Response('{"error":{"message":"models/gemini-2.5-flash is not found"}}', { status: 404 }))
+    const nao = () => new Response('{"error":{"message":"models/gemini-2.5-flash is not found"}}', { status: 404 })
+    simular(nao(), nao())   // principal e reserva
     await expect(adm.como.action(api.ia.conversar, pergunta('pedido da Maria, telefone 21999990001'))).rejects.toThrow(/modelo do Gemini configurado não existe mais/)
     const linhas = log.mock.calls.map((c) => c.join(' ')).join('\n')
     expect(linhas).toContain('Gemini respondeu 404 (modelo gemini-2.5-flash): models/gemini-2.5-flash is not found')
     expect(linhas).not.toMatch(/Maria|21999990001/)
   })
 
-  it('erro passageiro (503) uma vez: tenta de novo e responde', async () => {
+  it('modelo principal sobrecarregado (503): o reserva (gemini-flash-lite-latest) responde, e o rodapé mostra o reserva', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
     const { adm } = await cenario()
-    const corpos = simular(new Response('{"error":{"message":"The model is overloaded"}}', { status: 503 }), [{ text: 'voltei' }])
+    const urls: string[] = []
+    const fila = [new Response('{"error":{"message":"The model is overloaded"}}', { status: 503 }),
+      new Response(JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: 'voltei' }] } }] }), { status: 200 })]
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => { urls.push(String(url)); return fila.shift()! }))
     const r = await adm.como.action(api.ia.conversar, pergunta('oi'))
-    expect(r.texto).toBe('voltei')
-    expect(corpos).toHaveLength(2)
+    expect(r).toMatchObject({ texto: 'voltei', modelo: 'gemini-flash-lite-latest' })
+    expect(urls.map((u) => u.match(/models\/([^:]+):/)![1])).toEqual(['gemini-flash-latest', 'gemini-flash-lite-latest'])
   })
 
   it('pede raciocínio "low" por padrão (mais rápido); GEMINI_THINKING muda o nível e "off" não manda o parâmetro', async () => {
@@ -666,5 +672,41 @@ describe('Gemini', () => {
     const linha = log.mock.calls.map((c) => c.join(' ')).find((l) => l.startsWith('PK Assistente:'))!
     expect(linha).toMatch(/^PK Assistente: \d+\.\d s no total \(modelo \d+\.\d s, ferramentas \d+\.\d s\); gemini-flash-latest; ferramentas: buscar_produtos, listar_categorias, alterar_precos$/)
     expect(linha).not.toMatch(/Maria/)
+  })
+
+  it('principal que não responde a tempo: vai para o reserva em vez de travar a conversa', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { adm } = await cenario()
+    let n = 0
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      if (n++ === 0) throw new DOMException('aborted', 'AbortError')   // simula o tempo esgotado
+      return new Response(JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: 'rápido' }] } }] }), { status: 200 })
+    }))
+    const r = await adm.como.action(api.ia.conversar, pergunta('oi'))
+    expect(r).toMatchObject({ texto: 'rápido', modelo: 'gemini-flash-lite-latest' })
+  })
+
+  it('GEMINI_MODEL_RESERVA troca o reserva; "off" desliga (só o principal é tentado)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { adm } = await cenario()
+    process.env.GEMINI_MODEL_RESERVA = 'off'
+    let urls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => { urls.push(String(url)); return new Response('{}', { status: 503 }) }))
+    await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/indisponível agora/)
+    expect(urls).toHaveLength(1)
+    process.env.GEMINI_MODEL_RESERVA = 'outro-modelo'
+    urls = []
+    await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/indisponível agora/)
+    expect(urls.map((u) => u.match(/models\/([^:]+):/)![1])).toEqual(['gemini-flash-latest', 'outro-modelo'])
+    delete process.env.GEMINI_MODEL_RESERVA
+  })
+
+  it('chave sem permissão (403 "permission"): avisa da chave e não fica trocando de modelo', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { adm } = await cenario()
+    const corpos = simular(new Response('{"error":{"message":"Permission denied on this project"}}', { status: 403 }))
+    await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/GEMINI_API_KEY\) é inválida ou sem permissão/)
+    expect(corpos).toHaveLength(1)
   })
 })
