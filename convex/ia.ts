@@ -8,7 +8,7 @@
  *  • `confirmar` roda cada item com as MESMAS mutations do painel (admin.salvarProduto…), como o ADM logado:
  *    validações e Histórico (audit_log) continuam iguais, e ainda fica o registro "ia_executou".
  *
- * Chave: `npx convex env set GEMINI_API_KEY …` (Google AI Studio). Modelo: GEMINI_MODEL (padrão: o apelido gemini-flash-latest).
+ * Chave: `npx convex env set GEMINI_API_KEY …` (Google AI Studio). Modelo: GEMINI_MODEL (padrão: o apelido gemini-flash-lite-latest).
  */
 import { ConvexError, v } from 'convex/values'
 import { getFunctionName } from 'convex/server'
@@ -555,10 +555,11 @@ function base64(buf: ArrayBuffer) {
 
 /** Modelo do Gemini: GEMINI_MODEL no Convex, ou o padrão. */
 /**
- * Modelo do Gemini: GEMINI_MODEL no Convex, ou o padrão. O padrão é o apelido `gemini-flash-latest`, mantido pelo Google e
- * sempre apontando para o Flash atual: assim a aposentadoria de uma versão (ex.: gemini-2.5-flash) não derruba o assistente.
+ * Modelo do Gemini: GEMINI_MODEL no Convex, ou o padrão. O padrão é o apelido `gemini-flash-lite-latest` (Flash-Lite atual,
+ * mantido pelo Google): em produção ele responde em poucos segundos, enquanto o Flash completo vinha estourando 30 s por
+ * sobrecarga. Por ser apelido, a aposentadoria de uma versão não derruba o assistente.
  */
-const MODELO_PADRAO = 'gemini-flash-latest'
+const MODELO_PADRAO = 'gemini-flash-lite-latest'
 const modeloGemini = () => (process.env.GEMINI_MODEL ?? '').trim() || MODELO_PADRAO
 
 /**
@@ -573,10 +574,10 @@ function geracao() {
 
 /**
  * Modelo reserva: usado quando o principal está sobrecarregado (5xx), demora demais, estoura o limite (429) ou não existe
- * mais (404). Padrão `gemini-flash-lite-latest` (apelido do Google para o Flash-Lite atual: mais leve e menos congestionado).
+ * mais (404). Padrão `gemini-flash-latest` (apelido do Google para o Flash completo atual: mais capaz, porém mais disputado).
  * GEMINI_MODEL_RESERVA troca o reserva; `off` desliga.
  */
-const RESERVA_PADRAO = 'gemini-flash-lite-latest'
+const RESERVA_PADRAO = 'gemini-flash-latest'
 function modelos(): string[] {
   const principal = modeloGemini()
   const r = (process.env.GEMINI_MODEL_RESERVA ?? '').trim()

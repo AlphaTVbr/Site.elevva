@@ -88,7 +88,7 @@ describe('leitura', () => {
     const { adm } = await cenario()
     const corpos = simular(chamar('buscar_produtos', { busca: 'teste' }), [{ text: 'O Produto Teste custa R$ 100,00.' }])
     const r = await adm.como.action(api.ia.conversar, pergunta('quanto custa o produto teste?'))
-    expect(r).toEqual({ texto: 'O Produto Teste custa R$ 100,00.', proposta: null, modelo: 'gemini-flash-latest' })
+    expect(r).toEqual({ texto: 'O Produto Teste custa R$ 100,00.', proposta: null, modelo: 'gemini-flash-lite-latest' })
     expect(corpos[1].contents.at(-2).parts[0].functionCall.name).toBe('buscar_produtos')
     expect(ferr(corpos[1])[0].produtos).toEqual([expect.objectContaining({ nome: 'Produto Teste', preco_venda: 100, categoria: 'Cat' })])
     expect(corpos[0].system_instruction.parts[0].text).toContain('PK Assistente')
@@ -596,7 +596,7 @@ describe('Gemini', () => {
     await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/GEMINI_API_KEY\) é inválida/)
   })
 
-  it('padrão é o apelido gemini-flash-latest e a resposta mostra a versão real que o Google usou', async () => {
+  it('padrão é o apelido gemini-flash-lite-latest e a resposta mostra a versão real que o Google usou', async () => {
     const { adm } = await cenario()
     const urls: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
@@ -604,7 +604,7 @@ describe('Gemini', () => {
       return new Response(JSON.stringify({ modelVersion: 'gemini-9.9-flash', candidates: [{ content: { role: 'model', parts: [{ text: 'oi' }] } }] }), { status: 200 })
     }))
     const r = await adm.como.action(api.ia.conversar, pergunta('oi'))
-    expect(urls[0]).toContain('/models/gemini-flash-latest:generateContent')
+    expect(urls[0]).toContain('/models/gemini-flash-lite-latest:generateContent')
     expect(r.modelo).toBe('gemini-9.9-flash')
   })
 
@@ -620,7 +620,7 @@ describe('Gemini', () => {
     expect(linhas).not.toMatch(/Maria|21999990001/)
   })
 
-  it('modelo principal sobrecarregado (503): o reserva (gemini-flash-lite-latest) responde, e o rodapé mostra o reserva', async () => {
+  it('modelo principal sobrecarregado (503): o reserva (gemini-flash-latest) responde, e o rodapé mostra o reserva', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const { adm } = await cenario()
@@ -629,8 +629,8 @@ describe('Gemini', () => {
       new Response(JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: 'voltei' }] } }] }), { status: 200 })]
     vi.stubGlobal('fetch', vi.fn(async (url: string) => { urls.push(String(url)); return fila.shift()! }))
     const r = await adm.como.action(api.ia.conversar, pergunta('oi'))
-    expect(r).toMatchObject({ texto: 'voltei', modelo: 'gemini-flash-lite-latest' })
-    expect(urls.map((u) => u.match(/models\/([^:]+):/)![1])).toEqual(['gemini-flash-latest', 'gemini-flash-lite-latest'])
+    expect(r).toMatchObject({ texto: 'voltei', modelo: 'gemini-flash-latest' })
+    expect(urls.map((u) => u.match(/models\/([^:]+):/)![1])).toEqual(['gemini-flash-lite-latest', 'gemini-flash-latest'])
   })
 
   it('pede raciocínio "low" por padrão (mais rápido); GEMINI_THINKING muda o nível e "off" não manda o parâmetro', async () => {
@@ -670,7 +670,7 @@ describe('Gemini', () => {
     const r = await adm.como.action(api.ia.conversar, pergunta('cliente Maria quer o produto teste 10% mais caro'))
     expect(r.proposta!.itens[0]).toMatchObject({ rotulo: 'Produto Teste', depois: 'R$ 110,00' })
     const linha = log.mock.calls.map((c) => c.join(' ')).find((l) => l.startsWith('PK Assistente:'))!
-    expect(linha).toMatch(/^PK Assistente: \d+\.\d s no total \(modelo \d+\.\d s, ferramentas \d+\.\d s\); gemini-flash-latest; ferramentas: buscar_produtos, listar_categorias, alterar_precos$/)
+    expect(linha).toMatch(/^PK Assistente: \d+\.\d s no total \(modelo \d+\.\d s, ferramentas \d+\.\d s\); gemini-flash-lite-latest; ferramentas: buscar_produtos, listar_categorias, alterar_precos$/)
     expect(linha).not.toMatch(/Maria/)
   })
 
@@ -684,7 +684,7 @@ describe('Gemini', () => {
       return new Response(JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: 'rápido' }] } }] }), { status: 200 })
     }))
     const r = await adm.como.action(api.ia.conversar, pergunta('oi'))
-    expect(r).toMatchObject({ texto: 'rápido', modelo: 'gemini-flash-lite-latest' })
+    expect(r).toMatchObject({ texto: 'rápido', modelo: 'gemini-flash-latest' })
   })
 
   it('GEMINI_MODEL_RESERVA troca o reserva; "off" desliga (só o principal é tentado)', async () => {
@@ -698,7 +698,7 @@ describe('Gemini', () => {
     process.env.GEMINI_MODEL_RESERVA = 'outro-modelo'
     urls = []
     await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/indisponível agora/)
-    expect(urls.map((u) => u.match(/models\/([^:]+):/)![1])).toEqual(['gemini-flash-latest', 'outro-modelo'])
+    expect(urls.map((u) => u.match(/models\/([^:]+):/)![1])).toEqual(['gemini-flash-lite-latest', 'outro-modelo'])
     delete process.env.GEMINI_MODEL_RESERVA
   })
 
