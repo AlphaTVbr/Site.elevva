@@ -1,6 +1,6 @@
 /** Área IA do painel (só ADM): chat que consulta e prepara alterações; nada muda sem o ADM confirmar a prévia. */
 export interface IaMensagem { papel: 'usuario' | 'ia'; texto: string; anexos?: string[] }
-export interface IaLinha { rotulo: string; antes: string; depois: string }
+export interface IaLinha { rotulo: string; antes: string; depois: string; imagens?: string[] }
 export interface IaProposta { id: string; titulo: string; itens: IaLinha[]; expira_em: string }
 export interface IaResposta { texto: string; proposta: IaProposta | null }
 export interface IaItemResultado { rotulo: string; ok: boolean; erro?: string }
@@ -26,6 +26,14 @@ export function makeIaDemo(): IaApi {
           texto: 'Preparei o aumento. Confira a prévia e confirme.',
           proposta: { id: 'demo-' + Date.now(), titulo: 'Alterar preços (+10%) de 2 produtos', expira_em: new Date(Date.now() + 30 * 60_000).toISOString(),
             itens: [{ rotulo: 'Produto A', antes: 'R$ 100,00', depois: 'R$ 110,00' }, { rotulo: 'Produto B', antes: 'R$ 50,00', depois: 'R$ 55,00' }] },
+        })
+      }
+      if (/cadastr|novo produto|criar produto/.test(t)) {
+        return espera({
+          texto: 'Preparei o cadastro. Confira e confirme.',
+          proposta: { id: 'demo-' + Date.now(), titulo: 'Cadastrar produto "Sérum Facial"', expira_em: new Date(Date.now() + 30 * 60_000).toISOString(),
+            itens: [{ rotulo: 'Nome', antes: '—', depois: 'Sérum Facial' }, { rotulo: 'Categoria', antes: '—', depois: 'Skincare' },
+              { rotulo: 'Preço', antes: '—', depois: 'R$ 89,90' }, { rotulo: 'Fotos', antes: '—', depois: '1 foto', imagens: ['/pwa-192x192.png'] }] },
         })
       }
       return espera({ texto: 'Modo demonstração: a IA de verdade só funciona com o servidor. Experimente "aumente 10% os preços".', proposta: null })

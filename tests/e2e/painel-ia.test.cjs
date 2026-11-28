@@ -16,6 +16,8 @@ const { chromium } = require('playwright'); const B=E2E_BASE; const R=[]; const 
   ok(nome+': prévia aparece com antes e depois', (await p.locator('table').innerText()).includes('R$ 110,00'))
   await p.getByRole('button',{name:/Confirmar/}).click(); await p.waitForSelector('text=Feito')
   ok(nome+': confirmar marca como feito', true)
+  await campo.fill('cadastre o sérum'); await campo.press('Enter'); await p.waitForSelector('text=Cadastrar produto "Sérum Facial"')
+  ok(nome+': prévia de cadastro mostra a foto', await p.locator('table img[alt="Foto do produto"]').count()===1)
   await campo.fill('oi'); await campo.press('Enter'); await p.waitForSelector('text=Modo demonstração: a IA')
   ok(nome+': resposta em texto', true)
   const largura=await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)

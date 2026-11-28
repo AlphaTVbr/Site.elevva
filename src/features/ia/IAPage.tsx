@@ -22,6 +22,7 @@ const SUGESTOES = [
   'Quanto fica o frete para o CEP 20040-020?',
   'Quais pedidos estão aguardando pagamento?',
   'Quanto vendemos este mês?',
+  'Cadastre este produto (anexe a foto): …, R$ …, categoria …',
 ]
 const novoId = () => Math.random().toString(36).slice(2)
 
@@ -231,7 +232,14 @@ function Previa({ m, onConfirmar, onCancelar }: { m: Msg; onConfirmar: () => voi
                     {r?.erro && <span className="block text-xs text-rose-300">{r.erro}</span>}
                   </td>
                   <td className="px-2 py-2 text-white/45 line-through decoration-white/20">{it.antes}</td>
-                  <td className="px-4 py-2 font-medium text-cyan-200">{it.depois}</td>
+                  <td className="px-4 py-2 font-medium text-cyan-200">
+                    {it.depois}
+                    {!!it.imagens?.length && (
+                      <span className="mt-1.5 flex flex-wrap gap-1.5">
+                        {it.imagens.map((u) => <img key={u} src={u} alt="Foto do produto" className="size-14 rounded-lg object-cover ring-1 ring-white/10" />)}
+                      </span>
+                    )}
+                  </td>
                 </tr>
               )
             })}

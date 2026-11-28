@@ -161,3 +161,114 @@ describe('editar produto', () => {
     expect(log.map((l) => l.acao)).toEqual(expect.arrayContaining(['alterar_estoque', 'ia_executou']))
   })
 })
+
+// ───────────── fase 2: cadastro com fotos e categorias ─────────────
+
+const png = () => new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3])], { type: 'image/png' })
+const comFotos = (texto: string, anexos: string[]) => ({ mensagens: [{ papel: 'usuario' as const, texto, anexos: anexos as any }] })
+
+describe('criar produto', () => {
+  it('prévia com campos e fotos; nada é criado antes de confirmar; confirmar cria com as fotos na ordem', async () => {
+    const { t, cat, adm } = await cenario()
+    const [f1, f2] = await t.run(async (ctx) => [await ctx.storage.store(png()), await ctx.storage.store(png())])
+    const corpos = gemini(chamar('criar_produto', { nome: 'Sérum Facial', preco_venda: 89.9, categoria_id: cat, estoque: 12, descricao: 'Hidrata e ilumina.', fotos: [2, 1] }))
+    const r = await adm.como.action(api.ia.conversar, comFotos('cadastra esse sérum por 89,90', [f1, f2]))
+    // a IA recebe as imagens e o aviso da numeração
+    const ultima = corpos[0].contents.at(-1).parts
+    expect(ultima.filter((p: any) => p.inline_data)).toHaveLength(2)
+    expect(ultima.at(-1).text).toContain('numeradas de 1 a 2')
+
+    const it0 = r.proposta!.itens
+    expect(r.proposta!.titulo).toBe('Cadastrar produto "Sérum Facial"')
+    expect(it0.map((i) => [i.rotulo, i.depois])).toEqual([
+      ['Nome', 'Sérum Facial'], ['Categoria', 'Cat'], ['Preço', 'R$ 89,90'], ['Estoque', '12'], ['Descrição', 'Hidrata e ilumina.'], ['Ativo', 'sim'], ['Fotos', '2 fotos'],
+    ])
+    expect(it0.at(-1)!.imagens).toHaveLength(2)
+    expect(await t.run((ctx) => ctx.db.query('products').collect())).toHaveLength(2)
+
+    const c = await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
+    expect(c.resultado.every((x) => x.ok)).toBe(true)
+    const novo = (await t.run((ctx) => ctx.db.query('products').collect())).find((p) => p.nome === 'Sérum Facial')!
+    expect(novo).toMatchObject({ preco_venda: 89.9, estoque: 12, category_id: cat, ativo: true, slug: 'serum-facial' })
+    const fotos = await t.run((ctx) => ctx.db.query('product_images').withIndex('por_produto', (q) => q.eq('product_id', novo._id)).collect())
+    expect(fotos.map((f) => [f.storage_id, f.ordem])).toEqual([[f2, 0], [f1, 1]])
+  })
+
+  it('nome repetido, sem preço ou foto que não existe voltam como erro para a IA', async () => {
+    const { adm } = await cenario()
+    const corpos = gemini(
+      [{ functionCall: { name: 'criar_produto', args: { nome: 'produto teste', preco_venda: 10 } } },
+        { functionCall: { name: 'criar_produto', args: { nome: 'X', preco_venda: 0 } } },
+        { functionCall: { name: 'criar_produto', args: { nome: 'Y', preco_venda: 5, fotos: [1] } } }],
+      [{ text: 'ok' }],
+    )
+    const r = await adm.como.action(api.ia.conversar, pergunta('x'))
+    expect(r.proposta).toBeNull()
+    const erros = corpos[1].contents.at(-1).parts.map((p: any) => p.functionResponse.response.resultado.erro)
+    expect(erros[0]).toMatch(/Já existe um produto/)
+    expect(erros[1]).toMatch(/preço/)
+    expect(erros[2]).toMatch(/Não há imagem 1/)
+  })
+
+  it('arquivo que não é imagem é recusado na confirmação (mesma regra da tela de produtos)', async () => {
+    const { t, adm } = await cenario()
+    const txt = await t.run((ctx) => ctx.storage.store(new Blob(['<html>'], { type: 'text/html' })))
+    gemini(chamar('criar_produto', { nome: 'Kit Z', preco_venda: 50, fotos: [1] }))
+    const r = await adm.como.action(api.ia.conversar, comFotos('cadastra', [txt]))
+    const c = await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
+    expect(c.resultado[0]).toMatchObject({ ok: false, erro: expect.stringMatching(/Arquivo não aceito/) })
+  })
+})
+
+describe('categorias', () => {
+  it('cria categoria nova e produto nela na mesma prévia (categoria roda primeiro)', async () => {
+    const { t, adm } = await cenario()
+    gemini([
+      { functionCall: { name: 'salvar_categoria', args: { nome: 'Skincare', icone: 'droplet' } } },
+      { functionCall: { name: 'criar_produto', args: { nome: 'Tônico', preco_venda: 39.9, categoria_nova: 'Skincare' } } },
+    ])
+    const r = await adm.como.action(api.ia.conversar, pergunta('cria a categoria skincare e o tônico nela'))
+    expect(r.proposta!.titulo).toBe('Criar categoria "Skincare" + Cadastrar produto "Tônico"')
+    expect(r.proposta!.itens.find((i) => i.rotulo === 'Categoria')!.depois).toBe('Skincare (nova)')
+    expect(await t.run((ctx) => ctx.db.query('categories').collect())).toHaveLength(1)
+    const c = await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
+    expect(c.resultado.every((x) => x.ok)).toBe(true)
+    const nova = (await t.run((ctx) => ctx.db.query('categories').collect())).find((x) => x.nome === 'Skincare')!
+    expect(nova).toMatchObject({ icone: 'droplet', ativo: true, ordem: 2, slug: 'skincare' })
+    expect((await t.run((ctx) => ctx.db.query('products').collect())).find((p) => p.nome === 'Tônico')!.category_id).toBe(nova._id)
+  })
+
+  it('produto com categoria_nova que não foi preparada é recusado', async () => {
+    const { adm } = await cenario()
+    const corpos = gemini(chamar('criar_produto', { nome: 'Tônico', preco_venda: 39.9, categoria_nova: 'Inexistente' }), [{ text: 'ok' }])
+    await adm.como.action(api.ia.conversar, pergunta('x'))
+    expect(corpos[1].contents.at(-1).parts[0].functionResponse.response.resultado.erro).toMatch(/não existe/)
+  })
+
+  it('edita categoria (renomear e desativar) com prévia campo a campo; nome repetido é recusado', async () => {
+    const { t, cat, adm } = await cenario()
+    gemini(chamar('salvar_categoria', { categoria_id: cat, nome: 'Cosméticos', ativo: false }))
+    const r = await adm.como.action(api.ia.conversar, pergunta('renomeia Cat para Cosméticos e desativa'))
+    expect(r.proposta!.itens).toEqual([{ rotulo: 'Nome', antes: 'Cat', depois: 'Cosméticos' }, { rotulo: 'Ativa', antes: 'sim', depois: 'não' }])
+    await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
+    expect(await t.run((ctx) => ctx.db.get(cat as any))).toMatchObject({ nome: 'Cosméticos', ativo: false, slug: 'cosmeticos' })
+
+    const corpos = gemini(chamar('salvar_categoria', { nome: 'cosmeticos' }), [{ text: 'ok' }])
+    await adm.como.action(api.ia.conversar, pergunta('cria cosmeticos'))
+    expect(corpos[1].contents.at(-1).parts[0].functionResponse.response.resultado.erro).toMatch(/Já existe a categoria/)
+  })
+})
+
+describe('adicionar fotos', () => {
+  it('em produto existente, depois das que já tem', async () => {
+    const { t, produto, adm } = await cenario()
+    const f = await t.run((ctx) => ctx.storage.store(png()))
+    await t.run((ctx) => ctx.db.insert('product_images', { product_id: produto as any, url: 'https://x/antiga.jpg', ordem: 0 }))
+    gemini(chamar('adicionar_fotos', { produto_id: produto, fotos: [1] }))
+    const r = await adm.como.action(api.ia.conversar, comFotos('põe essa foto no produto teste', [f]))
+    expect(r.proposta!.itens[0]).toMatchObject({ rotulo: 'Produto Teste', depois: '+1 foto' })
+    await adm.como.action(api.ia.confirmar, { id: r.proposta!.id })
+    const fotos = await t.run((ctx) => ctx.db.query('product_images').withIndex('por_produto', (q) => q.eq('product_id', produto as any)).collect())
+    expect(fotos.map((x) => x.ordem)).toEqual([0, 1])
+  })
+})

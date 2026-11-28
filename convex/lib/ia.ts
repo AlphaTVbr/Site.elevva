@@ -49,3 +49,10 @@ export function filtrar(produtos: ProdutoResumo[], f: { produto_ids?: string[] |
     && (!f.categoria_id || p.category_id === f.categoria_id)
     && casaBusca(p.nome, f.busca))
 }
+
+/** Mesmo slug que admin.salvarProduto/salvarCategoria geram (para avisar de nome repetido já na prévia). */
+export const slugDe = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'produto'
+
+/** Ícones de categoria que o site sabe desenhar (src/components/ProductVisual.tsx). */
+export const ICONES = ['pill', 'droplet', 'sparkles', 'dumbbell', 'leaf', 'heart', 'flower', 'flask', 'gem', 'package', 'headphones', 'watch',
+  'battery-charging', 'lamp', 'gamepad-2', 'smartphone', 'camera']

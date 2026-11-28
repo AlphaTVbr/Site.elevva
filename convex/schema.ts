@@ -165,7 +165,7 @@ export default defineSchema({
     status: v.union(v.literal('pendente'), v.literal('executando'), v.literal('executada'), v.literal('cancelada'), v.literal('falhou')),
     titulo: v.string(),
     /** Uma linha por item da prévia; `acao` é a chamada que roda na confirmação; `esperado` = valores lidos na prévia. */
-    itens: v.array(v.object({ rotulo: v.string(), antes: v.string(), depois: v.string(), acao: v.any(), esperado: v.optional(v.any()) })),
+    itens: v.array(v.object({ rotulo: v.string(), antes: v.string(), depois: v.string(), acao: v.any(), esperado: v.optional(v.any()), imagens: v.optional(v.array(v.string())) })),
     resultado: v.optional(v.any()),
     expira_em: v.string(), created_at: v.string(), executada_em: data,
   }).index('por_criacao', ['created_at']),
