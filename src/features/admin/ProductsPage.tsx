@@ -2,7 +2,7 @@ import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, ChevronsDown, ChevronsU
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { useCatalog } from '../../lib/store'
-import { brl, slugify } from '../../lib/format'
+import { brl, precoPorUnidade, slugify } from '../../lib/format'
 import { Button, Card, Field, Input, Select, Sheet, Spinner, Textarea, cx, toast } from '../../components/ui'
 import { ProductVisual } from '../../components/ProductVisual'
 import { Foto } from '../../components/Foto'
@@ -146,18 +146,30 @@ function OrdBtn({ children, onClick, label, disabled }: { children: React.ReactN
 function ProductEditor({ draft, cats, products, onClose, onSaved }: { draft: Draft | null; cats: Category[]; products: Product[]; onClose: () => void; onSaved: () => Promise<void> }) {
   const [d, setD] = useState<Draft>({})
   const [busy, setBusy] = useState(false)
-  useEffect(() => { if (draft) setD(draft) }, [draft])
+  // oferta progressiva: 3 linhas digitadas (texto); o servidor valida quantidades e preços ao salvar
+  const [oferta, setOferta] = useState<{ ativa: boolean; linhas: { qtd: string; preco: string }[] }>({ ativa: false, linhas: [] })
+  useEffect(() => {
+    if (!draft) return
+    setD(draft)
+    const o = draft.oferta_progressiva
+    setOferta(o?.length
+      ? { ativa: true, linhas: [...o].sort((a, b) => a.qtd - b.qtd).map((x) => ({ qtd: String(x.qtd), preco: String(x.preco_total) })) }
+      : { ativa: false, linhas: [{ qtd: '1', preco: '' }, { qtd: '2', preco: '' }, { qtd: '3', preco: '' }] })
+  }, [draft])
   const up = (k: keyof Draft, v: any) => setD((s) => ({ ...s, [k]: v }))
   const current = products.find((p) => p.id === d.id)
 
   async function save() {
     if (!d.nome?.trim()) return toast.err('Informe o nome')
     if (!(Number(d.preco_venda) > 0)) return toast.err('Informe o preço de venda')
+    if (oferta.ativa && oferta.linhas.some((l) => !(Number(l.qtd) > 0) || !(Number(l.preco.replace(',', '.')) > 0)))
+      return toast.err('Preencha as 3 opções da oferta (quantidade e preço total)')
     setBusy(true)
     try {
       const { images, ...rest } = d
       await api.saveProduct({
         ...rest, slug: d.slug || slugify(d.nome), preco_venda: Number(d.preco_venda), custo: Number(d.custo ?? 0),
+        oferta_progressiva: oferta.ativa ? oferta.linhas.map((l) => ({ qtd: Number(l.qtd), preco_total: Number(l.preco.replace(',', '.')) })) : null,
         apresentacao: d.apresentacao?.trim() || null,
         estoque_minimo: Math.max(0, Math.floor(Number(d.estoque_minimo ?? 1))),
         qtd_atacado: d.qtd_atacado && Number(d.qtd_atacado) >= 2 && d.preco_atacado ? Math.floor(Number(d.qtd_atacado)) : null,
@@ -193,6 +205,28 @@ function ProductEditor({ draft, cats, products, onClose, onSaved }: { draft: Dra
         <Field label="Apresentação" className="col-span-2" hint='Ex.: "Caixa com 4 unidades", "Pote 900 g"'><Input value={d.apresentacao ?? ''} onChange={(e) => up('apresentacao', e.target.value)} /></Field>
         <Field label="Preço por quantidade: a partir de" hint="Deixe vazio se não houver"><Input inputMode="numeric" placeholder="ex.: 3" value={d.qtd_atacado ?? ''} onChange={(e) => up('qtd_atacado', e.target.value)} /></Field>
         <Field label="…cada unidade sai por (R$)"><Input inputMode="decimal" value={d.preco_atacado ?? ''} onChange={(e) => up('preco_atacado', e.target.value.replace(',', '.'))} /></Field>
+        <div className="col-span-2 rounded-xl bg-white/5 p-3 ring-1 ring-white/10">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={oferta.ativa} onChange={(e) => setOferta((s) => ({ ...s, ativa: e.target.checked }))} />
+            Oferta progressiva (3 opções de compra)
+          </label>
+          {oferta.ativa && (
+            <>
+              <p className="mt-2 text-xs text-white/50">Cada opção é um pacote com preço total. Cada unidade precisa sair mais barata que na opção anterior. Com a oferta ativa, ela vale no lugar do preço por quantidade acima.</p>
+              <div className="mt-3 grid grid-cols-3 gap-2">
+                {oferta.linhas.map((l, i) => (
+                  <div key={i} className="flex flex-col gap-1">
+                    <Field label={`Opção ${i + 1}: unidades`}><Input inputMode="numeric" value={l.qtd} onChange={(e) => setOferta((s) => ({ ...s, linhas: s.linhas.map((x, j) => (j === i ? { ...x, qtd: e.target.value } : x)) }))} /></Field>
+                    <Field label="Preço total (R$)"><Input inputMode="decimal" value={l.preco} onChange={(e) => setOferta((s) => ({ ...s, linhas: s.linhas.map((x, j) => (j === i ? { ...x, preco: e.target.value } : x)) }))} /></Field>
+                    <span className="text-[11px] text-white/50">
+                      {Number(l.qtd) > 0 && Number(l.preco.replace(',', '.')) > 0 ? `${brl(precoPorUnidade(Number(l.preco.replace(',', '.')), Number(l.qtd)))} por unidade` : 'por unidade: —'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
         <Field label="Estoque disponível" hint="Alterações ficam no histórico"><Input inputMode="numeric" value={d.estoque ?? 0} onChange={(e) => up('estoque', e.target.value)} /></Field>
         <Field label="Estoque mínimo" hint="Push de estoque baixo ao chegar nesse número"><Input inputMode="numeric" value={d.estoque_minimo ?? 1} onChange={(e) => up('estoque_minimo', e.target.value)} /></Field>
         <Field label="Status"><Select value={d.ativo ? '1' : '0'} onChange={(e) => up('ativo', e.target.value === '1')}><option value="1">Ativo (no site)</option><option value="0">Inativo</option></Select></Field>

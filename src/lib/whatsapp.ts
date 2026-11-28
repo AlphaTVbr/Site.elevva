@@ -1,4 +1,4 @@
-import { brl, digits, waDigits, maskCep, maskPhone, PAY_LABEL } from './format'
+import { brl, digits, waDigits, maskCep, maskPhone, PAY_LABEL, totalLinha } from './format'
 import type { CustomerData, Delivery, Order, PayMethod } from './types'
 
 export const DEFAULT_CONTACT_TEMPLATE =
@@ -22,7 +22,7 @@ export function contactMessage(template: string | undefined, o: Order, atendente
     '{nome}': o.cliente_nome,
     '{primeiro_nome}': o.cliente_nome.split(' ')[0],
     '{pedido}': o.codigo,
-    '{itens}': o.order_items.map((i) => `• ${i.qtd}x ${i.nome} — ${brl(i.preco_unit * i.qtd)}`).join('\n'),
+    '{itens}': o.order_items.map((i) => `• ${i.qtd}x ${i.nome} — ${brl(totalLinha(i))}`).join('\n'),
     '{produtos}': brl(produtos),
     '{frete}': frete,
     '{prazo}': o.frete_sedex_prazo_dias ? `${o.frete_sedex_prazo_dias} dias úteis` : '—',
@@ -50,7 +50,7 @@ export function mensagemConfirmacao(o: Order) {
   L.push(`Pagamento recebido: seu pedido *#${o.codigo}* está confirmado ✅`)
   L.push('')
   L.push('*Itens*')
-  for (const i of o.order_items) L.push(`• ${i.qtd}x ${i.nome} — ${brl(i.preco_unit * i.qtd)}`)
+  for (const i of o.order_items) L.push(`• ${i.qtd}x ${i.nome} — ${brl(totalLinha(i))}`)
   L.push('')
   // a conta (produtos − desconto + frete) só aparece quando fecha com o valor pago; senão mostra só o total pago
   const pago = o.pago_valor ?? o.total
@@ -98,7 +98,8 @@ export function waLink(phone: string, text: string) {
 
 export function orderMessage(o: {
   codigo: string
-  itens: { nome: string; qtd: number; preco: number }[]
+  /** preco = unitário; valor = total da linha (na oferta, o pacote) */
+  itens: { nome: string; qtd: number; preco: number; valor?: number }[]
   total: number
   cliente: Partial<CustomerData>
   enderecoSalvo?: string | null
@@ -118,7 +119,7 @@ export function orderMessage(o: {
   L.push(`🛒 *Novo pedido #${o.codigo}*`)
   L.push('')
   L.push('*Itens*')
-  o.itens.forEach((i) => L.push(`• ${i.qtd}x ${i.nome} — ${brl(i.preco * i.qtd)}`))
+  o.itens.forEach((i) => L.push(`• ${i.qtd}x ${i.nome} — ${brl(i.valor ?? i.preco * i.qtd)}`))
   const produtos = o.totalProdutos ?? o.total
   L.push('')
   L.push(`*Total dos produtos:* ${brl(produtos)}`)

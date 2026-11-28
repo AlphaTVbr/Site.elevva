@@ -29,6 +29,7 @@ export const vStatus = v.union(
   v.literal('cancelado'), v.literal('reserva_expirada'),
 )
 export const vCartLine = v.object({ product_id: v.string(), qtd: v.number() })
+export const vOpcaoOferta = v.object({ qtd: v.number(), preco_total: v.number() })
 
 export default defineSchema({
   // ───────────── equipe ─────────────
@@ -66,6 +67,8 @@ export default defineSchema({
     preco_venda: v.number(), estoque: v.number(), ativo: v.boolean(), destaque: v.boolean(), ordem: v.number(), cor: v.string(),
     peso_g: numero, altura_cm: numero, largura_cm: numero, comprimento_cm: numero,
     estoque_minimo: v.number(), qtd_atacado: numero, preco_atacado: numero, apresentacao: texto,
+    /** Oferta progressiva: exatamente 3 opções (quantidade → preço TOTAL do pacote). Vazio = sem oferta. */
+    oferta_progressiva: nulo(v.array(vOpcaoOferta)),
     created_at: v.string(), updated_at: v.string(), legado_id: legado,
   }).index('por_slug', ['slug']).index('por_ordem', ['ordem']).index('por_legado', ['legado_id']).index('por_categoria', ['category_id']),
   product_costs: defineTable({ product_id: v.id('products'), custo: v.number(), updated_at: v.string() }).index('por_produto', ['product_id']),
@@ -108,6 +111,10 @@ export default defineSchema({
     .index('por_atualizacao', ['updated_at']),
   order_items: defineTable({
     order_id: v.id('orders'), product_id: nulo(v.id('products')), nome: v.string(), qtd: v.number(), preco_unit: v.number(), custo_unit: numero,
+    /** Total negociado da linha (na oferta progressiva, o pacote). Vazio nos pedidos antigos: vale preco_unit × qtd. */
+    preco_total: numero,
+    /** Modalidade da oferta usada na linha (ex.: "progressiva"). Vazio = preço normal. */
+    oferta: texto,
   }).index('por_pedido', ['order_id']).index('por_produto', ['product_id']),
   order_status_history: defineTable({
     order_id: v.id('orders'), de: nulo(vStatus), para: vStatus, user_id: nulo(v.id('profiles')), nota: texto, created_at: v.string(),

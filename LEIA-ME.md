@@ -40,6 +40,7 @@ Para entrar no painel, vá em `/login` e clique em **Ana (ADM)**, **Bruno** ou *
 | Vendedor ou ADM pode estender a reserva por +4 h (fica registrado) | `extend_reservation` |
 | Cancelado e reserva expirada devolvem o estoque | `set_order_status`, `restore_order_stock` |
 | Preço sempre vem do banco: o vendedor não dá desconto | `create_order` |
+| Oferta progressiva (3 pacotes em um produto: a quantidade escolhida define o preço total; cada unidade sai mais barata que a opção anterior) | `precoDaLinha` (`convex/lib/regras.ts`), validação em `salvarProduto`, editor no painel (Produtos) |
 | Desconto em % só pelo ADM, com registro | `apply_discount` + `audit_log` |
 | Pagamento confirmado pelo vendedor vale na hora, com quem e quando | `confirm_payment` |
 | Frete de motoboy e Sedex fica fora do total, do caixa e das metas | `orders.total` só tem produtos |

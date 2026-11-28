@@ -10,7 +10,7 @@ import { agora, ehAdmin, perfilLogado } from './lib/acesso'
 import { avisar, config, CONFIG_PADRAO, dentroDoLimite, expediente, moverEstoque } from './lib/base'
 import { saida } from './lib/doc'
 import {
-  abertoEm, brl, brPhone, chaveCarrinho, digitos, estaAberto, precoUnitario, primeiroNome, proximaAbertura, somarMinutosUteis,
+  abertoEm, brl, brPhone, chaveCarrinho, digitos, estaAberto, opcoesOferta, precoDaLinha, primeiroNome, proximaAbertura, somarMinutosUteis,
   STATUS_ABERTOS,
 } from './lib/regras'
 
@@ -184,6 +184,7 @@ export const vPedidoEntrada = v.object({
 })
 type PedidoEntrada = typeof vPedidoEntrada.type
 
+const opcoesQtd = (p: Parameters<typeof opcoesOferta>[0]) => (opcoesOferta(p) ?? []).map((o) => o.qtd).join(', ')
 const corta = (t: string | undefined | null, n: number) => (t == null ? null : String(t).slice(0, n))
 
 async function novoCodigo(ctx: MutationCtx) {
@@ -329,11 +330,14 @@ export async function criarPedidoInterno(ctx: MutationCtx, p: PedidoEntrada, ip:
     const pr = pid && (await ctx.db.get(pid))
     if (!pr || !pr.ativo) throw new ConvexError('Produto indisponível')
     if (pr.estoque < qtd) throw new ConvexError(`Estoque insuficiente: ${pr.nome} (disponível: ${pr.estoque})`)
-    const preco = precoUnitario(pr, qtd)
+    // oferta progressiva: a quantidade tem que ser uma das opções; o total é o do pacote (não preço × qtd)
+    const linha = precoDaLinha(pr, qtd)
+    if (!linha) throw new ConvexError(`${pr.nome}: escolha uma das opções de oferta (${opcoesQtd(pr)} unidades)`)
     const custo = (await ctx.db.query('product_costs').withIndex('por_produto', (q) => q.eq('product_id', pr._id)).first())?.custo ?? null
     await moverEstoque(ctx, pr, -qtd, { motivo: 'reserva', custo_unitario: custo, order_id: orderId, user_id: eu?._id ?? null })
-    await ctx.db.insert('order_items', { order_id: orderId, product_id: pr._id, nome: pr.nome, qtd, preco_unit: preco, custo_unit: custo ?? 0 })
-    sub += preco * qtd
+    await ctx.db.insert('order_items', { order_id: orderId, product_id: pr._id, nome: pr.nome, qtd, preco_unit: linha.preco_unit,
+      preco_total: linha.preco_total, oferta: linha.oferta, custo_unit: custo ?? 0 })
+    sub += linha.preco_total
     nomes.push(`${qtd}x ${pr.nome}`)
   }
   sub = Math.round(sub * 100) / 100

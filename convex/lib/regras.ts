@@ -24,6 +24,33 @@ export function precoUnitario(p: Pick<Doc<'products'>, 'preco_venda' | 'qtd_atac
   return p.qtd_atacado != null && p.preco_atacado != null && qtd >= p.qtd_atacado ? p.preco_atacado : p.preco_venda
 }
 
+export type OpcaoOferta = { qtd: number; preco_total: number }
+const cent = (n: number) => Math.round(n * 100) / 100
+
+/** Opções da oferta progressiva do produto, em ordem de quantidade (null = sem oferta). */
+export function opcoesOferta(p: Pick<Doc<'products'>, 'oferta_progressiva'>): OpcaoOferta[] | null {
+  const o = p.oferta_progressiva
+  return o && o.length ? [...o].sort((a, b) => a.qtd - b.qtd) : null
+}
+
+export type PrecoLinha = { preco_unit: number; preco_total: number; oferta: string | null }
+
+/**
+ * Preço de uma linha do pedido, sempre a partir do banco (o navegador só diz a quantidade).
+ * Com oferta progressiva, a quantidade TEM que ser uma das opções e o total é o do pacote.
+ * Devolve null quando a quantidade não existe na oferta.
+ */
+export function precoDaLinha(p: Pick<Doc<'products'>, 'preco_venda' | 'qtd_atacado' | 'preco_atacado' | 'oferta_progressiva'>, qtd: number): PrecoLinha | null {
+  const ofertas = opcoesOferta(p)
+  if (ofertas) {
+    const op = ofertas.find((o) => o.qtd === qtd)
+    if (!op) return null
+    return { preco_unit: cent(op.preco_total / qtd), preco_total: cent(op.preco_total), oferta: 'progressiva' }
+  }
+  const unit = precoUnitario(p, qtd)
+  return { preco_unit: unit, preco_total: cent(unit * qtd), oferta: null }
+}
+
 export const STATUS_PAGOS = ['pago', 'aguardando_entrega', 'em_entrega', 'enviado', 'entregue'] as const
 export const STATUS_ABERTOS = ['recebido', 'aguardando_atendimento', 'em_atendimento', 'aguardando_pagamento'] as const
 export const estaPago = (s: string) => (STATUS_PAGOS as readonly string[]).includes(s)

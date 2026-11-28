@@ -7,7 +7,7 @@ import { useContent } from '../../lib/content'
 import { waLink } from '../../lib/whatsapp'
 import { useEffect, useState } from 'react'
 import { useCart, useCatalog } from '../../lib/store'
-import { brl, unitPrice } from '../../lib/format'
+import { brl, valorLinha } from '../../lib/format'
 import { api, isDemo } from '../../lib/api'
 import { Ornament } from '../../components/fx'
 import { cx } from '../../components/ui'
@@ -65,7 +65,7 @@ export function PublicLayout() {
   }, [])
 
   const count = lines.reduce((s, l) => s + l.qtd, 0)
-  const total = lines.reduce((s, l) => { const p = products.find((x) => x.id === l.product_id); return s + (p ? unitPrice(p, l.qtd) * l.qtd : 0) }, 0)
+  const total = lines.reduce((s, l) => { const p = products.find((x) => x.id === l.product_id); return s + (p ? valorLinha(p, l.qtd) : 0) }, 0)
   const compra = ['/carrinho', '/checkout'].includes(pathname) || pathname.startsWith('/f/') || pathname.startsWith('/pedido')
   const showBar = count > 0 && loaded && !compra
 
