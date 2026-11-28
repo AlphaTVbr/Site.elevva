@@ -1,8 +1,10 @@
 /**
  * Cliente do OpenRouter (formato OpenAI) para o PK Assistente, só com modelos GRATUITOS.
  *
- *  • Lista de modelos: OPENROUTER_MODELOS (ids separados por vírgula, em ordem de preferência) ou, sem ela, todos os modelos
- *    gratuitos que aceitam ferramentas, lidos de /api/v1/models e guardados por 6 h (tabela ia_modelos).
+ *  • Modelo principal: OPENROUTER_MODEL (padrão MODELO_PADRAO abaixo). É o único usado, a não ser que a lista de reserva
+ *    OPENROUTER_MODELOS esteja definida (ids separados por vírgula, em ordem de preferência).
+ *  • Reserva automática (só com OPENROUTER_MODELOS): os modelos gratuitos que aceitam ferramentas, lidos de /api/v1/models e
+ *    guardados por 6 h (tabela ia_modelos).
  *  • Mensagem com imagem: só modelos que aceitam imagem.
  *  • Troca automática: cada chamada tenta até 4 modelos; limite (429), falta de crédito (402), erro do provedor (5xx),
  *    demora ou resposta vazia passam para o próximo. O último que funcionou é tentado primeiro da próxima vez.
@@ -13,6 +15,23 @@ import { ConvexError } from 'convex/values'
 import { internal } from '../_generated/api'
 
 const BASE = 'https://openrouter.ai/api/v1'
+
+/**
+ * ÚNICO ponto de configuração do modelo.
+ *
+ * O padrão é GRATUITO e multimodal (confirmado na lista do OpenRouter em 28/11/2026: aceita imagem e ferramentas, preço zero,
+ * 1M de contexto), pensado SÓ PARA TESTES COM DADOS FICTÍCIOS: modelo gratuito registra o uso e o provedor pode usar o conteúdo.
+ * Os prints do assistente têm nome, telefone e endereço de clientes: em produção, com dados reais, defina OPENROUTER_MODEL com o
+ * modelo pago escolhido e aprovado pelo responsável (que aceite imagem e ferramentas, e cuja política de dados ele tenha conferido).
+ *
+ * Reserva só de texto (sem imagem), NÃO ativa por padrão, só via OPENROUTER_MODELOS. Atenção: o id
+ * `nvidia/nemotron-3-super-120b-a12b:free` NÃO existe no OpenRouter (só a versão paga, sem ":free"). Gratuitos de texto que existem:
+ * `nvidia/nemotron-3.5-lightning:free` e `nvidia/nemotron-3-ultra-550b-a55b:free`.
+ */
+export const MODELO_PADRAO = 'nvidia/nemotron-3.5-super-vl:free'
+
+export const modeloPrincipal = (env = process.env.OPENROUTER_MODEL) => (env ?? '').trim() || MODELO_PADRAO
+export const listaReserva = (env = process.env.OPENROUTER_MODELOS) => (env ?? '').split(',').map((x) => x.trim()).filter(Boolean)
 const CACHE_MS = 6 * 3600_000
 const TENTATIVAS = 4
 const TEMPO_MS = 45_000
@@ -73,31 +92,36 @@ async function catalogo(ctx: any): Promise<{ lista: Modelo[]; ultimo_ok: string 
   } catch (e) {
     if (e instanceof ConvexError) throw e
     if (c?.lista.length) return c
-    throw new ConvexError('Não consegui consultar os modelos gratuitos do OpenRouter agora. Tente de novo em instantes.')
+    throw new ConvexError('O PK Assistente está indisponível agora. Tente de novo em instantes.')
   }
 }
 
-/** Ordem das tentativas: preferido (mesmo turno) → último que funcionou → lista configurada ou catálogo. */
+/** Ordem das tentativas. Padrão: modelo principal. Com OPENROUTER_MODELOS: a lista na ordem dada (o preferido do turno vem antes). */
 export function candidatos(cat: { lista: Modelo[]; ultimo_ok: string | null }, comImagem: boolean, preferido?: string | null, env = process.env.OPENROUTER_MODELOS) {
-  const fixos = (env ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+  const fixos = listaReserva(env)
+  // padrão: só o modelo principal (ou o que já respondeu no turno); sem reserva
+  if (!fixos.length) return [preferido || modeloPrincipal()]
   const info = new Map(cat.lista.map((m) => [m.id, m]))
   // na lista fixa, um modelo desconhecido do catálogo é aceito (o ADM escolheu); com imagem, só os que o catálogo diz aceitar
-  const ids = fixos.length ? fixos.filter((id) => !comImagem || (info.get(id)?.imagem ?? true)) : cat.lista.filter((m) => !comImagem || m.imagem).map((m) => m.id)
-  const frente = [preferido, fixos.length ? null : cat.ultimo_ok].filter((x): x is string => !!x && ids.includes(x))
+  const ids = fixos.filter((id) => !comImagem || (info.get(id)?.imagem ?? true))
+  const frente = [preferido, cat.ultimo_ok].filter((x): x is string => !!x && ids.includes(x))
   return [...new Set([...frente, ...ids])]
 }
 
 /** Uma resposta do modelo, com troca automática entre os gratuitos. */
 export async function chamar(ctx: any, o: { mensagens: Msg[]; ferramentas: ReturnType<typeof ferramentasOpenAI>; comImagem: boolean; preferido?: string | null }) {
   const cab = cabecalhos()
-  const cat = await catalogo(ctx)
+  // o catálogo só é consultado quando há reserva configurada
+  const cat = listaReserva().length ? await catalogo(ctx) : { lista: [], ultimo_ok: null }
   const fila = candidatos(cat, o.comImagem, o.preferido)
   if (!fila.length) {
     throw new ConvexError(o.comImagem
-      ? 'Nenhum modelo gratuito que lê imagens está disponível agora. Descreva o print em texto ou tente mais tarde.'
-      : 'Nenhum modelo gratuito com ferramentas está disponível agora. Tente mais tarde.')
+      ? 'Nenhum modelo configurado lê imagens agora. Descreva o print em texto ou tente mais tarde.'
+      : 'O PK Assistente está indisponível agora. Tente de novo em instantes.')
   }
   const falhas: number[] = []
+  // 400/404/422 com imagem: o modelo não lê imagem (o OpenRouter responde assim quando não há endpoint com entrada de imagem)
+  const SEM_IMAGEM = [400, 404, 422]
   for (const modelo of fila.slice(0, TENTATIVAS)) {
     let r: Response
     try {
@@ -115,8 +139,12 @@ export async function chamar(ctx: any, o: { mensagens: Msg[]; ferramentas: Retur
     if (modelo !== cat.ultimo_ok) await ctx.runMutation(internal.ia.modeloOk, { id: modelo })
     return { mensagem: mensagem as { content: string | null; tool_calls?: ChamadaFerramenta[] }, modelo: usado }
   }
+  // mensagens ao usuário: claras, sem nome de modelo, código de erro nem detalhe do provedor
   if (falhas.length && falhas.every((s) => s === 429)) {
-    throw new ConvexError('Limite gratuito do OpenRouter atingido por agora. Espere alguns minutos; se acontecer todo dia, adicione créditos no OpenRouter para ampliar o limite diário.')
+    throw new ConvexError('O PK Assistente atingiu o limite de uso por agora. Espere alguns minutos e tente de novo.')
   }
-  throw new ConvexError('Os modelos gratuitos estão indisponíveis agora. Tente de novo em instantes.')
+  if (o.comImagem && falhas.length && falhas.every((s) => SEM_IMAGEM.includes(s))) {
+    throw new ConvexError('O modelo configurado não consegue ler imagens. Descreva o print em texto ou peça para configurar um modelo que aceite imagem.')
+  }
+  throw new ConvexError('O PK Assistente está indisponível agora. Tente de novo em instantes.')
 }
