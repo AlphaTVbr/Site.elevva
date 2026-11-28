@@ -1,5 +1,5 @@
 /**
- * PK Assistente (área IA do painel, só ADM): chat com modelos gratuitos do OpenRouter que consulta e prepara alterações.
+ * PK Assistente (área IA do painel, só ADM): chat com o Gemini que consulta e prepara alterações.
  *
  * Regra central: a IA NUNCA grava nada sozinha.
  *  • Ferramentas de LEITURA (produtos, pedidos, frete, vendas) rodam na hora, com as consultas que o painel já usa.
@@ -8,7 +8,7 @@
  *  • `confirmar` roda cada item com as MESMAS mutations do painel (admin.salvarProduto…), como o ADM logado:
  *    validações e Histórico (audit_log) continuam iguais, e ainda fica o registro "ia_executou".
  *
- * Modelos e chave: convex/lib/llm.ts (OPENROUTER_API_KEY; opcional OPENROUTER_MODELOS).
+ * Chave: `npx convex env set GEMINI_API_KEY …` (Google AI Studio). Modelo: GEMINI_MODEL (padrão gemini-2.5-flash).
  */
 import { ConvexError, v } from 'convex/values'
 import { action, internalMutation, internalQuery, mutation } from './_generated/server'
@@ -17,7 +17,6 @@ import type { Id } from './_generated/dataModel'
 import { agora, exigirAdmin, perfilLogado, registrar } from './lib/acesso'
 import { ESCRITAS_PAINEL, executarPainel, FERRAMENTAS_PAINEL, LEITURAS_PAINEL, lerPainel, prepararPainel } from './lib/iaPainel'
 import { executarPagamento, executarPedido, FERRAMENTAS_PEDIDOS, prepararPagamento, prepararPedido, REGRAS_PEDIDOS } from './lib/iaPedidos'
-import { chamar as chamarModelo, ferramentasOpenAI, type Msg } from './lib/llm'
 import { brl, filtrar, ICONES, novoPreco, slugDe, type CampoPreco, type Operacao, type Pendente, type ProdutoResumo, type Turno } from './lib/ia'
 
 const VALIDADE_MIN = 30
@@ -182,7 +181,7 @@ async function produtosResumo(ctx: any): Promise<ProdutoResumo[]> {
 
 const hoje = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10)   // Brasília
 
-/** Declarações das ferramentas (convertidas para JSON Schema em lib/llm.ts). */
+/** Declarações das ferramentas (formato do Gemini). */
 const FERRAMENTAS = [
   {
     name: 'buscar_produtos',
@@ -538,7 +537,7 @@ async function prepararCategoria(ctx: any, a: any, pend: Pendente[]) {
   return { prévia_criada: true }
 }
 
-// ───────────── conversa (OpenRouter) ─────────────
+// ───────────── conversa (Gemini) ─────────────
 
 const vMensagem = v.object({
   papel: v.union(v.literal('usuario'), v.literal('ia')),
@@ -553,47 +552,57 @@ function base64(buf: ArrayBuffer) {
   return btoa(s)
 }
 
-/** Argumentos da ferramenta chegam como texto JSON; texto quebrado vira null (a ferramenta responde com erro). */
-function argumentos(t: string | undefined): Record<string, unknown> | null {
-  if (!t || !t.trim()) return {}
-  try { const o = JSON.parse(t); return o && typeof o === 'object' && !Array.isArray(o) ? o : null } catch { return null }
+/** Modelo do Gemini: GEMINI_MODEL no Convex, ou o padrão. */
+const modeloGemini = () => process.env.GEMINI_MODEL || 'gemini-2.5-flash'
+
+async function gemini(body: unknown): Promise<any> {
+  const chave = process.env.GEMINI_API_KEY
+  if (!chave) throw new ConvexError('O PK Assistente ainda não foi configurado (falta a chave GEMINI_API_KEY no Convex).')
+  const modelo = modeloGemini()
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), 60_000)
+  let r: Response
+  try {
+    r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': chave }, body: JSON.stringify(body), signal: ctl.signal,
+    })
+  } catch {
+    throw new ConvexError('O PK Assistente demorou para responder. Tente de novo.')
+  } finally { clearTimeout(timer) }
+  if (r.status === 429) throw new ConvexError('O PK Assistente atingiu o limite de uso por agora. Espere alguns minutos e tente de novo.')
+  if (r.status === 400 || r.status === 403) {
+    const j: any = await r.json().catch(() => ({}))
+    if (/API key/i.test(j?.error?.message ?? '')) throw new ConvexError('A chave do Gemini (GEMINI_API_KEY) é inválida.')
+    throw new ConvexError('O PK Assistente não conseguiu atender esse pedido. Tente escrever de outro jeito.')
+  }
+  if (!r.ok) throw new ConvexError('O PK Assistente está indisponível agora. Tente de novo em instantes.')
+  return r.json()
 }
-
-const TODAS = ferramentasOpenAI([...FERRAMENTAS, ...FERRAMENTAS_PEDIDOS, ...FERRAMENTAS_PAINEL])
-
-type Resposta = { texto: string; modelo: string | null; proposta: null | { id: string; titulo: string; itens: { rotulo: string; antes: string; depois: string; imagens?: string[] }[]; expira_em: string } }
 
 export const conversar = action({
   args: { mensagens: v.array(vMensagem) },
-  handler: async (ctx, a): Promise<Resposta> => {
+  handler: async (ctx, a): Promise<{ texto: string; modelo: string | null; proposta: null | { id: string; titulo: string; itens: { rotulo: string; antes: string; depois: string; imagens?: string[] }[]; expira_em: string } }> => {
     const eu: { id: string; nome: string } | null = await ctx.runQuery(internal.ia.quemSou, {})
     if (!eu) throw new ConvexError('Sem permissão para esta ação')
     const msgs = a.mensagens.slice(-MAX_MENSAGENS)
     if (!msgs.length || msgs.at(-1)!.papel !== 'usuario') throw new ConvexError('Mensagem vazia')
 
-    // imagens só da última mensagem (as antigas já foram lidas; reenviar gastaria o limite)
-    const mensagens: Msg[] = [{ role: 'system', content: SISTEMA(eu.nome) }]
-    let comImagem = false
+    // imagens só da última mensagem (as antigas já foram lidas; reenviar gastaria a cota)
+    const contents: any[] = []
     for (const [i, m] of msgs.entries()) {
+      const parts: any[] = []
       const ultima = i === msgs.length - 1
-      let texto = m.texto.slice(0, 4000)
-      if (m.papel === 'ia') { if (texto.trim()) mensagens.push({ role: 'assistant', content: texto }); continue }
-      if (!ultima) {
-        if (m.anexos?.length) texto = `[${m.anexos.length} imagem(ns) enviada(s) antes]\n` + texto
-        if (texto.trim()) mensagens.push({ role: 'user', content: texto })
-        continue
-      }
-      const partes: ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[] = []
       for (const sid of m.anexos ?? []) {
+        if (!ultima) { parts.push({ text: '[imagem enviada antes]' }); continue }
         const blob = await ctx.storage.get(sid as Id<'_storage'>)
         if (!blob) continue
         if (blob.size > 8 * 1024 * 1024) throw new ConvexError('Imagem muito grande (máx. 8 MB)')
-        partes.push({ type: 'image_url', image_url: { url: `data:${blob.type || 'image/jpeg'};base64,${base64(await blob.arrayBuffer())}` } })
-        comImagem = true
+        parts.push({ inline_data: { mime_type: blob.type || 'image/jpeg', data: base64(await blob.arrayBuffer()) } })
       }
-      if (m.anexos?.length) texto += `\n[${m.anexos.length} imagem(ns) anexada(s) nesta mensagem, numeradas de 1 a ${m.anexos.length}]`
-      partes.push({ type: 'text', text: texto.trim() || '(sem texto)' })
-      mensagens.push({ role: 'user', content: partes })
+      let texto = m.texto.slice(0, 4000)
+      if (ultima && m.anexos?.length) texto += `\n[${m.anexos.length} imagem(ns) anexada(s) nesta mensagem, numeradas de 1 a ${m.anexos.length}]`
+      if (texto.trim()) parts.push({ text: texto })
+      if (parts.length) contents.push({ role: m.papel === 'usuario' ? 'user' : 'model', parts })
     }
 
     const todosAnexos = msgs.flatMap((m) => m.anexos ?? [])
@@ -601,24 +610,26 @@ export const conversar = action({
     const turno: Turno = { pend: [], anexos: (msgs.at(-1)!.anexos ?? []) as Id<'_storage'>[] }
     const pend = turno.pend
     let texto = ''
-    let modelo: string | null = null
     for (let passo = 0; passo < MAX_PASSOS; passo++) {
-      // no mesmo turno, continua com o modelo que já respondeu (troca só se ele falhar)
-      const r = await chamarModelo(ctx, { mensagens, ferramentas: TODAS, comImagem, preferido: modelo })
-      modelo = r.modelo
-      const chamadas = r.mensagem.tool_calls ?? []
-      texto = (r.mensagem.content ?? '').trim()
+      const r = await gemini({
+        system_instruction: { parts: [{ text: SISTEMA(eu.nome) }] },
+        contents,
+        tools: [{ function_declarations: [...FERRAMENTAS, ...FERRAMENTAS_PEDIDOS, ...FERRAMENTAS_PAINEL] }],
+        generationConfig: { temperature: 0.2 },
+      })
+      const conteudo = r?.candidates?.[0]?.content
+      const partes: any[] = conteudo?.parts ?? []
+      const chamadas = partes.filter((p) => p.functionCall)
+      texto = partes.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('').trim()
       if (!chamadas.length) break
-      mensagens.push({ role: 'assistant', content: r.mensagem.content ?? null, tool_calls: chamadas })
+      contents.push(conteudo)
+      const respostas: any[] = []
       for (const c of chamadas) {
         let saida: unknown
-        const args = argumentos(c.function?.arguments)
-        if (!args) saida = { erro: 'Argumentos inválidos (JSON quebrado). Chame a ferramenta de novo.' }
-        else {
-          try { saida = await ferramenta(ctx, c.function.name, args, turno) } catch (e) { saida = { erro: mensagem(e) } }
-        }
-        mensagens.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(saida ?? null) })
+        try { saida = await ferramenta(ctx, c.functionCall.name, c.functionCall.args ?? {}, turno) } catch (e) { saida = { erro: mensagem(e) } }
+        respostas.push({ functionResponse: { name: c.functionCall.name, response: { resultado: saida } } })
       }
+      contents.push({ role: 'user', parts: respostas })
       if (passo === MAX_PASSOS - 1) texto = texto || 'Precisei de passos demais para isso. Tente dividir o pedido em partes menores.'
     }
 
@@ -630,33 +641,7 @@ export const conversar = action({
       const id: string = await ctx.runMutation(internal.ia.criarProposta, { titulo, itens })
       proposta = { id, titulo, itens: itens.map(({ rotulo, antes, depois, imagens }) => ({ rotulo, antes, depois, ...(imagens ? { imagens } : {}) })), expira_em: new Date(Date.now() + VALIDADE_MIN * 60_000).toISOString() }
     }
-    return { texto: texto || (proposta ? 'Preparei a alteração abaixo. Confira e confirme.' : 'Não entendi. Pode explicar de outro jeito?'), modelo, proposta }
-  },
-})
-
-// ───────────── cache dos modelos gratuitos ─────────────
-
-export const modelosCache = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    const c = await ctx.db.query('ia_modelos').first()
-    return c ? { lista: c.lista, ultimo_ok: c.ultimo_ok ?? null, atualizado_em: c.atualizado_em } : null
-  },
-})
-export const salvarModelos = internalMutation({
-  args: { lista: v.array(v.object({ id: v.string(), imagem: v.boolean(), contexto: v.number() })) },
-  handler: async (ctx, a) => {
-    const c = await ctx.db.query('ia_modelos').first()
-    if (c) await ctx.db.patch(c._id, { lista: a.lista, atualizado_em: Date.now() })
-    else await ctx.db.insert('ia_modelos', { lista: a.lista, ultimo_ok: null, atualizado_em: Date.now() })
-  },
-})
-export const modeloOk = internalMutation({
-  args: { id: v.string() },
-  handler: async (ctx, a) => {
-    const c = await ctx.db.query('ia_modelos').first()
-    if (c) await ctx.db.patch(c._id, { ultimo_ok: a.id })
-    else await ctx.db.insert('ia_modelos', { lista: [], ultimo_ok: a.id, atualizado_em: 0 })
+    return { texto: texto || (proposta ? 'Preparei a alteração abaixo. Confira e confirme.' : 'Não entendi. Pode explicar de outro jeito?'), modelo: modeloGemini(), proposta }
   },
 })
 

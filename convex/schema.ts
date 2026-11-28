@@ -170,10 +170,6 @@ export default defineSchema({
     expira_em: v.string(), created_at: v.string(), executada_em: data,
   }).index('por_criacao', ['created_at']),
   /** Imagens enviadas ao chat da IA: apagadas 1 dia depois (limparAnexos), salvo as que viraram foto de produto. */
-  /** Modelos gratuitos do OpenRouter (renovado a cada 6 h) e o último que respondeu bem. Documento único. */
-  ia_modelos: defineTable({
-    lista: v.array(v.object({ id: v.string(), imagem: v.boolean(), contexto: v.number() })), ultimo_ok: nulo(v.string()), atualizado_em: v.number(),
-  }),
   ia_anexos: defineTable({ storage_id: v.id('_storage'), created_at: v.string() }).index('por_storage', ['storage_id']).index('por_criacao', ['created_at']),
 
   // ───────────── Rifinha ─────────────

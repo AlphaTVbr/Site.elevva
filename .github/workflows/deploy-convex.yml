@@ -8,7 +8,7 @@
 # O que este workflow NÃO faz:
 #   • não publica o site (isso é do `publicar-site`, que roda todo dia às 05:00 de Brasília). Como o backend sai primeiro,
 #     o site novo nunca fica no ar sem as funções que ele chama;
-#   • não guarda chaves de serviços externos. Variáveis do Convex (ex.: OPENROUTER_API_KEY, OPENROUTER_MODEL) são cadastradas
+#   • não guarda chaves de serviços externos. Variáveis do Convex (ex.: GEMINI_API_KEY, GEMINI_MODEL) são cadastradas
 #     UMA vez no painel do Convex (Settings > Environment Variables) ou com `npx convex env set --prod …`; o deploy não as altera.
 #
 # Se o deploy falhar (tipo errado, teste quebrado, tabela incompatível com os dados), nada muda em produção: o Convex só

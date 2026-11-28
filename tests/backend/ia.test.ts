@@ -1,53 +1,33 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../../convex/_generated/api'
 import { novoPreco, filtrar } from '../../convex/lib/ia'
-import { candidatos, modelosGratuitos, paraJsonSchema } from '../../convex/lib/llm'
 import { equipe, novoBanco, semear } from './base'
 
-// OpenRouter simulado: /models devolve MODELOS; cada /chat/completions devolve a próxima resposta da fila
-// (lista de partes: texto ou chamada de ferramenta) ou um Response pronto (ex.: erro 429). `outra` atende o resto (frete).
-type Parte = { text?: string; functionCall?: { name: string; args: Record<string, unknown> | string } }
-const MODELOS = [
-  { id: 'a/visao:free', pricing: { prompt: '0', completion: '0' }, supported_parameters: ['tools'], architecture: { input_modalities: ['text', 'image'] }, context_length: 100000 },
-  { id: 'b/texto:free', pricing: { prompt: '0', completion: '0' }, supported_parameters: ['tools', 'temperature'], architecture: { input_modalities: ['text'] }, context_length: 200000 },
-  { id: 'c/sem-ferramentas:free', pricing: { prompt: '0', completion: '0' }, supported_parameters: ['temperature'], architecture: { input_modalities: ['text'] }, context_length: 300000 },
-  { id: 'd/pago', pricing: { prompt: '0.000001', completion: '0.000002' }, supported_parameters: ['tools'], architecture: { input_modalities: ['text', 'image'] }, context_length: 400000 },
-]
-let buscasModelos = 0
-function openrouter(respostas: (Parte[] | Response)[], outra?: (url: string, init: RequestInit) => Promise<Response>) {
+// Gemini simulado: cada chamada devolve a próxima resposta da fila (lista de partes: texto ou chamada de ferramenta)
+// ou um Response pronto (ex.: erro 429). `outra` atende o resto da internet (frete).
+type Parte = { text?: string; functionCall?: { name: string; args: Record<string, unknown> } }
+function gemini(respostas: (Parte[] | Response)[], outra?: (url: string, init: RequestInit) => Promise<Response>) {
   const corpos: any[] = []
   const fila = [...respostas]
-  let n = 0
-  buscasModelos = 0
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
     const u = String(url)
-    if (!u.startsWith('https://openrouter.ai/')) { if (outra) return outra(url, init); throw new Error('rede inesperada: ' + u) }
-    expect((init.headers as any).authorization).toBe('Bearer chave-teste')
-    if (u.endsWith('/models')) { buscasModelos++; return new Response(JSON.stringify({ data: MODELOS }), { status: 200 }) }
+    if (!u.startsWith('https://generativelanguage.googleapis.com/')) { if (outra) return outra(url, init); throw new Error('rede inesperada: ' + u) }
+    expect((init.headers as any)['x-goog-api-key']).toBe('chave-teste')
     corpos.push(JSON.parse(String(init.body)))
     const prox = fila.shift() ?? [{ text: 'ok' }]
     if (prox instanceof Response) return prox
-    const tool_calls = prox.filter((p) => p.functionCall).map((p) => ({ id: `call_${++n}`, type: 'function',
-      function: { name: p.functionCall!.name, arguments: typeof p.functionCall!.args === 'string' ? p.functionCall!.args : JSON.stringify(p.functionCall!.args) } }))
-    const content = prox.filter((p) => p.text).map((p) => p.text).join('') || null
-    const model = corpos.at(-1).model
-    return new Response(JSON.stringify({ model, choices: [{ message: { role: 'assistant', content, ...(tool_calls.length ? { tool_calls } : {}) } }] }), { status: 200 })
+    return new Response(JSON.stringify({ candidates: [{ content: { role: 'model', parts: prox } }] }), { status: 200 })
   }))
   return corpos
 }
-const simular = (...respostas: (Parte[] | Response)[]) => openrouter(respostas)
-/** Resultados das ferramentas enviados de volta ao modelo nesta chamada (mensagens "tool" do fim). */
-function ferr(corpo: any): any[] {
-  const out: any[] = []
-  for (let i = corpo.messages.length - 1; i >= 0 && corpo.messages[i].role === 'tool'; i--) out.unshift(JSON.parse(corpo.messages[i].content))
-  return out
-}
+const simular = (...respostas: (Parte[] | Response)[]) => gemini(respostas)
+/** Resultados das ferramentas enviados de volta ao modelo nesta chamada (as partes functionResponse do fim). */
+const ferr = (corpo: any): any[] => corpo.contents.at(-1).parts.map((p: any) => p.functionResponse.response.resultado)
 const chamar = (name: string, args: Record<string, unknown>): Parte[] => [{ functionCall: { name, args } }]
 const pergunta = (texto: string) => ({ mensagens: [{ papel: 'usuario' as const, texto }] })
 
-// os testes de reserva partem de uma lista de reserva configurada (como antes); o padrão de um só modelo tem testes próprios
-beforeEach(() => { process.env.OPENROUTER_API_KEY = 'chave-teste'; process.env.OPENROUTER_MODELOS = 'b/texto:free,a/visao:free' })
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); delete process.env.OPENROUTER_API_KEY; delete process.env.OPENROUTER_MODELOS; delete process.env.OPENROUTER_MODEL })
+beforeEach(() => { process.env.GEMINI_API_KEY = 'chave-teste' })
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); delete process.env.GEMINI_API_KEY; delete process.env.GEMINI_MODEL })
 
 async function cenario() {
   const t = novoBanco()
@@ -92,14 +72,13 @@ describe('quem pode', () => {
   })
   it('sem chave configurada: mensagem clara', async () => {
     const { adm } = await cenario()
-    delete process.env.OPENROUTER_API_KEY
-    await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/OPENROUTER_API_KEY/)
+    delete process.env.GEMINI_API_KEY
+    await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/GEMINI_API_KEY/)
   })
   it('cota gratuita estourada (429): mensagem amigável', async () => {
     const { adm } = await cenario()
-    const corpos = simular(...[1, 2, 3, 4].map(() => new Response('{}', { status: 429 })))
+    simular(new Response('{}', { status: 429 }))
     await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/atingiu o limite de uso/)
-    expect(corpos.map((c) => c.model)).toEqual(['b/texto:free', 'a/visao:free'])   // tentou todos os gratuitos com ferramentas
   })
 })
 
@@ -108,15 +87,14 @@ describe('leitura', () => {
     const { adm } = await cenario()
     const corpos = simular(chamar('buscar_produtos', { busca: 'teste' }), [{ text: 'O Produto Teste custa R$ 100,00.' }])
     const r = await adm.como.action(api.ia.conversar, pergunta('quanto custa o produto teste?'))
-    expect(r).toEqual({ texto: 'O Produto Teste custa R$ 100,00.', proposta: null, modelo: 'b/texto:free' })
-    const assistente = corpos[1].messages.at(-2)
-    expect(assistente.tool_calls[0].function.name).toBe('buscar_produtos')
+    expect(r).toEqual({ texto: 'O Produto Teste custa R$ 100,00.', proposta: null, modelo: 'gemini-2.5-flash' })
+    expect(corpos[1].contents.at(-2).parts[0].functionCall.name).toBe('buscar_produtos')
     expect(ferr(corpos[1])[0].produtos).toEqual([expect.objectContaining({ nome: 'Produto Teste', preco_venda: 100, categoria: 'Cat' })])
-    expect(corpos[0].messages[0]).toMatchObject({ role: 'system', content: expect.stringContaining('PK Assistente') })
-    expect(corpos[0].messages[0].content).toContain('Ana ADM')
-    // ferramentas no formato OpenAI, com JSON Schema em minúsculas
-    const f = corpos[0].tools.find((t: any) => t.function.name === 'alterar_precos')
-    expect(f).toMatchObject({ type: 'function', function: { parameters: { type: 'object', properties: { operacao: { type: 'string' }, produto_ids: { type: 'array', items: { type: 'string' } } } } } })
+    expect(corpos[0].system_instruction.parts[0].text).toContain('PK Assistente')
+    expect(corpos[0].system_instruction.parts[0].text).toContain('Ana ADM')
+    // ferramentas no formato do Gemini
+    const f = corpos[0].tools[0].function_declarations.find((t: any) => t.name === 'alterar_precos')
+    expect(f).toMatchObject({ parameters: { type: 'OBJECT', properties: { operacao: { type: 'STRING' } } } })
   })
 })
 
@@ -206,10 +184,9 @@ describe('criar produto', () => {
     const corpos = simular(chamar('criar_produto', { nome: 'Sérum Facial', preco_venda: 89.9, categoria_id: cat, estoque: 12, descricao: 'Hidrata e ilumina.', fotos: [2, 1] }))
     const r = await adm.como.action(api.ia.conversar, comFotos('cadastra esse sérum por 89,90', [f1, f2]))
     // a IA recebe as imagens e o aviso da numeração
-    const ultima = corpos[0].messages.at(-1).content
-    expect(ultima.filter((p: any) => p.type === 'image_url')).toHaveLength(2)
-    expect(ultima[0].image_url.url).toMatch(/^data:image\/png;base64,/)
-    expect(corpos[0].model).toBe('a/visao:free')   // com imagem, só o modelo que lê imagem
+    const ultima = corpos[0].contents.at(-1).parts
+    expect(ultima.filter((p: any) => p.inline_data)).toHaveLength(2)
+    expect(ultima[0].inline_data.mime_type).toBe('image/png')
     expect(ultima.at(-1).text).toContain('numeradas de 1 a 2')
 
     const it0 = r.proposta!.itens
@@ -313,10 +290,10 @@ import { internal } from '../../convex/_generated/api'
 import { centro as centroEx, geoOk, internet, RJ } from './frete-base'
 import { pedidoPublico } from './base'
 
-/** OpenRouter simulado + internet do frete (CEP, geocodificação) no mesmo fetch. */
+/** Gemini simulado + internet do frete (CEP, geocodificação) no mesmo fetch. */
 function simularComFrete(...respostas: Parte[][]) {
   internet(geoOk)
-  return openrouter(respostas, globalThis.fetch as any)
+  return gemini(respostas, globalThis.fetch as any)
 }
 const respostaFerramenta = (corpos: any[], i = 1) => ferr(corpos[i])[0]
 const cliente = { nome: 'Maria da Silva', telefone: '(21) 99999-0001', cep: '20230-010', logradouro: 'Rua do Lavradio', numero: '10', bairro: 'Centro', cidade: 'Rio de Janeiro', uf: 'rj' }
@@ -581,165 +558,38 @@ describe('metas, configurações, feriados e centros', () => {
   })
 })
 
-// ───────────── OpenRouter: modelos gratuitos e troca automática ─────────────
+// ───────────── Gemini: modelo e mensagens de erro ─────────────
 
-describe('OpenRouter', () => {
-  it('catálogo: só gratuitos com ferramentas, maior contexto primeiro; com imagem só os que leem imagem', () => {
-    const lista = modelosGratuitos(MODELOS)
-    expect(lista).toEqual([{ id: 'b/texto:free', imagem: false, contexto: 200000 }, { id: 'a/visao:free', imagem: true, contexto: 100000 }])
-    expect(candidatos({ lista, ultimo_ok: null }, false, null, 'b/texto:free,a/visao:free')).toEqual(['b/texto:free', 'a/visao:free'])
-    expect(candidatos({ lista, ultimo_ok: null }, true, null, 'b/texto:free,a/visao:free')).toEqual(['a/visao:free'])
-    // o último que funcionou vai para a frente; o preferido do turno vem antes de tudo
-    expect(candidatos({ lista, ultimo_ok: 'a/visao:free' }, false, null, 'b/texto:free,a/visao:free')).toEqual(['a/visao:free', 'b/texto:free'])
-    expect(candidatos({ lista, ultimo_ok: 'a/visao:free' }, false, 'b/texto:free', 'b/texto:free,a/visao:free')).toEqual(['b/texto:free', 'a/visao:free'])
-    // lista fixa: respeita a ordem; com imagem tira só os que o catálogo sabe que não leem imagem
-    expect(candidatos({ lista, ultimo_ok: 'b/texto:free' }, false, null, 'x/novo:free, a/visao:free')).toEqual(['x/novo:free', 'a/visao:free'])
-    expect(candidatos({ lista, ultimo_ok: null }, true, null, 'b/texto:free,x/novo:free,a/visao:free')).toEqual(['x/novo:free', 'a/visao:free'])
-    expect(paraJsonSchema({ type: 'OBJECT', properties: { a: { type: 'ARRAY', items: { type: 'NUMBER' } }, b: { type: 'STRING', enum: ['x'] } } }))
-      .toEqual({ type: 'object', properties: { a: { type: 'array', items: { type: 'number' } }, b: { type: 'string', enum: ['x'] } } })
-  })
+describe('Gemini', () => {
+  const vaza = /gemini|google|\b(429|500|503)\b|http/i
 
-  it('modelo lotado (429) ou com erro: tenta o próximo; o que respondeu vira o primeiro da próxima vez', async () => {
-    const { t, adm } = await cenario()
-    const corpos = simular(new Response('{}', { status: 429 }), [{ text: 'oi!' }], [{ text: 'de novo' }])
+  it('GEMINI_MODEL escolhe o modelo (vai na URL e volta no campo "modelo")', async () => {
+    process.env.GEMINI_MODEL = 'gemini-teste'
+    const { adm } = await cenario()
+    const urls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      urls.push(String(url))
+      return new Response(JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: 'oi' }] } }] }), { status: 200 })
+    }))
     const r = await adm.como.action(api.ia.conversar, pergunta('oi'))
-    expect(r).toMatchObject({ texto: 'oi!', modelo: 'a/visao:free' })
-    expect(corpos.map((c) => c.model)).toEqual(['b/texto:free', 'a/visao:free'])
-    expect((await t.run((ctx) => ctx.db.query('ia_modelos').first()))!.ultimo_ok).toBe('a/visao:free')
-    await adm.como.action(api.ia.conversar, pergunta('oi'))
-    expect(corpos.at(-1).model).toBe('a/visao:free')
+    expect(urls[0]).toContain('/models/gemini-teste:generateContent')
+    expect(r.modelo).toBe('gemini-teste')
   })
 
-  it('no mesmo turno continua com o modelo que já respondeu', async () => {
-    const { produto, adm } = await cenario()
-    const corpos = simular(new Response('{}', { status: 503 }), chamar('buscar_produtos', {}), chamar('editar_produto', { produto_id: produto, estoque: 3 }), [{ text: 'feito' }])
-    await adm.como.action(api.ia.conversar, pergunta('x'))
-    expect(corpos.map((c) => c.model)).toEqual(['b/texto:free', 'a/visao:free', 'a/visao:free', 'a/visao:free'])
-  })
-
-  it('chave inválida (401) para na hora, sem tentar outros modelos', async () => {
-    const { adm } = await cenario()
-    const corpos = simular(new Response('{}', { status: 401 }))
-    await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/OPENROUTER_API_KEY\) é inválida/)
-    expect(corpos).toHaveLength(1)
-  })
-
-  it('lista de modelos fica guardada por 6 h (não busca a cada mensagem)', async () => {
-    const { t, adm } = await cenario()
-    simular([{ text: '1' }], [{ text: '2' }], [{ text: '3' }])
-    await adm.como.action(api.ia.conversar, pergunta('a'))
-    await adm.como.action(api.ia.conversar, pergunta('b'))
-    expect(buscasModelos).toBe(1)
-    await t.run(async (ctx) => { const c = (await ctx.db.query('ia_modelos').first())!; await ctx.db.patch(c._id, { atualizado_em: Date.now() - 7 * 3600_000 }) })
-    await adm.como.action(api.ia.conversar, pergunta('c'))
-    expect(buscasModelos).toBe(2)
-  })
-
-  it('OPENROUTER_MODELOS fixa a ordem dos modelos', async () => {
-    const { adm } = await cenario()
-    process.env.OPENROUTER_MODELOS = 'a/visao:free,b/texto:free'
-    const corpos = simular([{ text: 'ok' }])
-    await adm.como.action(api.ia.conversar, pergunta('oi'))
-    expect(corpos[0].model).toBe('a/visao:free')
-  })
-
-  it('argumentos com JSON quebrado não derrubam a conversa: a ferramenta devolve erro ao modelo', async () => {
-    const { adm } = await cenario()
-    const corpos = simular([{ functionCall: { name: 'buscar_produtos', args: '{quebrado' } }], [{ text: 'desculpe' }])
-    const r = await adm.como.action(api.ia.conversar, pergunta('x'))
-    expect(r.texto).toBe('desculpe')
-    expect(ferr(corpos[1])[0].erro).toMatch(/Argumentos inválidos/)
-  })
-
-  it('imagem sem nenhum modelo gratuito que leia imagem: avisa para descrever em texto', async () => {
-    const { t, adm } = await cenario()
-    process.env.OPENROUTER_MODELOS = 'b/texto:free'
-    simular()
-    // catálogo já sabe que b não lê imagem
-    await t.run((ctx) => ctx.db.insert('ia_modelos', { lista: [{ id: 'b/texto:free', imagem: false, contexto: 1 }], ultimo_ok: null, atualizado_em: Date.now() }))
-    const f = await t.run((ctx) => ctx.storage.store(png()))
-    await expect(adm.como.action(api.ia.conversar, comFotos('lê esse print', [f]))).rejects.toThrow(/Descreva o print em texto/)
-  })
-})
-
-describe('modelo principal (padrão: nvidia/nemotron-3.5-super-vl:free)', () => {
-  it('sem variáveis, usa só o modelo multimodal padrão, sem consultar o catálogo nem trocar de modelo', async () => {
-    delete process.env.OPENROUTER_MODELOS
-    const { adm } = await cenario()
-    const corpos = simular([{ text: 'oi' }])
-    const r = await adm.como.action(api.ia.conversar, pergunta('oi'))
-    expect(corpos.map((c) => c.model)).toEqual(['nvidia/nemotron-3.5-super-vl:free'])
-    expect(buscasModelos).toBe(0)
-    expect(r.modelo).toBe('nvidia/nemotron-3.5-super-vl:free')
-  })
-
-  it('OPENROUTER_MODEL troca o principal (ponto único), sem reserva', async () => {
-    delete process.env.OPENROUTER_MODELOS
-    process.env.OPENROUTER_MODEL = 'outro/modelo:free'
-    const { adm } = await cenario()
-    const corpos = simular([{ text: 'oi' }])
-    await adm.como.action(api.ia.conversar, pergunta('oi'))
-    expect(corpos.map((c) => c.model)).toEqual(['outro/modelo:free'])
-    delete process.env.OPENROUTER_MODEL
-  })
-
-  it('erro 429 no principal: não troca para outro modelo (reserva só se configurada)', async () => {
-    delete process.env.OPENROUTER_MODELOS
-    const { adm } = await cenario()
-    const corpos = simular(new Response('{}', { status: 429 }))
-    await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/atingiu o limite de uso/)
-    expect(corpos.map((c) => c.model)).toEqual(['nvidia/nemotron-3.5-super-vl:free'])
-  })
-
-  it('candidatos: padrão é só o principal; com reserva, o principal não entra sozinho', () => {
-    const vazio = { lista: [], ultimo_ok: null }
-    expect(candidatos(vazio, false, null, '')).toEqual(['nvidia/nemotron-3.5-super-vl:free'])
-    expect(candidatos(vazio, false, 'x/y:free', '')).toEqual(['x/y:free'])
-    expect(candidatos(vazio, false, null, 'nvidia/nemotron-3-super-120b-a12b:free')).toEqual(['nvidia/nemotron-3-super-120b-a12b:free'])
-  })
-})
-
-describe('mensagens ao usuário e imagem no modelo padrão', () => {
-  const vaza = /nemotron|nvidia|openrouter|\b(429|404|500|503)\b|http/i
-
-  it('o modelo padrão recebe a imagem (modelo multimodal), sem trocar nem consultar o catálogo', async () => {
-    delete process.env.OPENROUTER_MODELOS
-    const { t, adm } = await cenario()
-    const f = await t.run((ctx) => ctx.storage.store(png()))
-    const corpos = simular([{ text: 'li o print' }])
-    const r = await adm.como.action(api.ia.conversar, comFotos('lê esse print', [f]))
-    expect(r.texto).toBe('li o print')
-    expect(corpos.map((c) => c.model)).toEqual(['nvidia/nemotron-3.5-super-vl:free'])
-    expect(corpos[0].messages.at(-1).content.some((p: any) => p.type === 'image_url')).toBe(true)
-    expect(buscasModelos).toBe(0)
-  })
-
-  it('429 e indisponibilidade: texto claro, sem nome de modelo, código nem provedor', async () => {
-    delete process.env.OPENROUTER_MODELOS
+  it('429 e indisponibilidade: texto claro, sem nome de provedor nem código', async () => {
     const { adm } = await cenario()
     for (const status of [429, 503, 500]) {
-      simular(new Response('{"error":{"message":"provider foo internal"}}', { status }))
+      simular(new Response('{"error":{"message":"detalhe interno"}}', { status }))
       const e: any = await adm.como.action(api.ia.conversar, pergunta('oi')).catch((x) => x)
       expect(String(e.message)).toMatch(status === 429 ? /atingiu o limite de uso/ : /indisponível agora/)
       expect(String(e.message)).not.toMatch(vaza)
-      expect(String(e.message)).not.toMatch(/provider foo/)
+      expect(String(e.message)).not.toMatch(/detalhe interno/)
     }
   })
 
-  it('modelo que não lê imagem (erro 404 do provedor com imagem): mensagem pede descrever o print em texto', async () => {
-    delete process.env.OPENROUTER_MODELOS
-    process.env.OPENROUTER_MODEL = 'nvidia/nemotron-3.5-lightning:free'   // só texto
-    const { t, adm } = await cenario()
-    const f = await t.run((ctx) => ctx.storage.store(png()))
-    simular(new Response('{"error":{"message":"No endpoints found that support image input"}}', { status: 404 }))
-    const e: any = await adm.como.action(api.ia.conversar, comFotos('lê esse print', [f])).catch((x) => x)
-    expect(String(e.message)).toMatch(/não consegue ler imagens/)
-    expect(String(e.message)).not.toMatch(vaza)
-    // sem imagem, o mesmo 404 não é tratado como "sem imagem"
-    simular(new Response('{}', { status: 404 }))
-    const e2: any = await adm.como.action(api.ia.conversar, pergunta('oi')).catch((x) => x)
-    expect(String(e2.message)).toMatch(/indisponível agora/)
-    delete process.env.OPENROUTER_MODEL
+  it('chave inválida (400 com "API key"): avisa qual variável conferir', async () => {
+    const { adm } = await cenario()
+    simular(new Response('{"error":{"message":"API key not valid"}}', { status: 400 }))
+    await expect(adm.como.action(api.ia.conversar, pergunta('oi'))).rejects.toThrow(/GEMINI_API_KEY\) é inválida/)
   })
 })
-
