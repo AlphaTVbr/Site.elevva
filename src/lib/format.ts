@@ -26,12 +26,6 @@ export function valorLinha(p: ComOferta, qtd: number): number {
   const op = opcaoOferta(p, qtd)
   return op ? op.preco_total : unitPrice(p, qtd) * qtd
 }
-/** Próxima quantidade ao tocar + / −: sem oferta, anda de 1 em 1; com oferta, só pelas opções (nunca cai numa quantidade inexistente). */
-export function proximaQuantidade(opcoes: OpcaoOferta[] | null, atual: number, dir: 1 | -1, max: number): number {
-  if (!opcoes) return atual + dir
-  if (dir === 1) return opcoes.find((o) => o.qtd > atual && o.qtd <= max)?.qtd ?? atual
-  return [...opcoes].reverse().find((o) => o.qtd < atual)?.qtd ?? 0
-}
 /** Preço médio por unidade de um pacote (2 casas). */
 export const precoPorUnidade = (total: number, qtd: number) => Math.round((total / qtd) * 100) / 100
 /** Quanto se economiza em relação a comprar as mesmas unidades avulsas (preço de venda). */
