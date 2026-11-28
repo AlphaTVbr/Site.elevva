@@ -18,7 +18,7 @@ import type { Id } from './_generated/dataModel'
 import { agora, exigirAdmin, perfilLogado, registrar } from './lib/acesso'
 import { ESCRITAS_PAINEL, executarPainel, FERRAMENTAS_PAINEL, LEITURAS_PAINEL, lerPainel, prepararPainel } from './lib/iaPainel'
 import { executarPagamento, executarPedido, FERRAMENTAS_PEDIDOS, prepararPagamento, prepararPedido, REGRAS_PEDIDOS } from './lib/iaPedidos'
-import { brl, filtrar, ICONES, novoPreco, slugDe, type CampoPreco, type Operacao, type Pendente, type ProdutoResumo, type Turno } from './lib/ia'
+import { brl, filtrar, ICONES, novoPreco, semMarkdown, slugDe, type CampoPreco, type Operacao, type Pendente, type ProdutoResumo, type Turno } from './lib/ia'
 
 const VALIDADE_MIN = 30
 const MAX_MENSAGENS = 20
@@ -276,6 +276,7 @@ const FERRAMENTAS = [
 
 const SISTEMA = (nome: string) => `Você é o PK Assistente, o assistente administrativo do painel da Elevva Pharma Shop (loja online com atendimento pelo WhatsApp).
 Fala com ${nome}, administrador(a). Responda em português do Brasil, curto e direto. Valores em reais (R$). Hoje é ${hoje()}.
+Estilo: escreva em frases corridas, como numa conversa. Não use markdown: nada de asteriscos, negrito, títulos, listas com marcadores nem tabelas. Para várias opções, use frases curtas separadas por ponto ou ponto e vírgula. Exemplo: em vez de uma lista, escreva "Para o CEP 26310080, o Sedex do Rio sai por R$ 11,68 em 1 dia útil; a Jadlog do Rio, por R$ 15,69 em 7 dias; e a de São Paulo, por R$ 16,28 em 5 dias úteis".
 Regras:
 - Nunca invente ids, preços ou dados: consulte com as ferramentas (buscar_produtos, listar_categorias, buscar_pedidos…).
 - Alterações (toda ferramenta cuja descrição começa com PREPARA) NÃO são executadas por você: elas geram uma prévia que o usuário confirma num botão. Depois de preparar, diga em uma frase o que vai mudar e peça para conferir e confirmar.
@@ -731,7 +732,7 @@ export const conversar = action({
       const id: string = await ctx.runMutation(internal.ia.criarProposta, { titulo, itens })
       proposta = { id, titulo, itens: itens.map(({ rotulo, antes, depois, imagens }) => ({ rotulo, antes, depois, ...(imagens ? { imagens } : {}) })), expira_em: new Date(Date.now() + VALIDADE_MIN * 60_000).toISOString() }
     }
-    return { texto: texto || (proposta ? 'Preparei a alteração abaixo. Confira e confirme.' : 'Não entendi. Pode explicar de outro jeito?'), modelo: modeloUsado, proposta }
+    return { texto: semMarkdown(texto) || (proposta ? 'Preparei a alteração abaixo. Confira e confirme.' : 'Não entendi. Pode explicar de outro jeito?'), modelo: modeloUsado, proposta }
   },
 })
 
