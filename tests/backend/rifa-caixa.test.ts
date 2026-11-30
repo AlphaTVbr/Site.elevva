@@ -62,8 +62,13 @@ describe('caixa do dia inclui a rifa', () => {
     await adm.como.mutation(api.rifinha.marcarPago, { numero: 2, pago: true })
     await adm.como.mutation(api.rifinha.precoSalvar, { preco: 30 })
     await adm.como.mutation(api.rifinha.marcarPago, { numero: 3, pago: true })
+    // o teste usa um dia fixo: os pagamentos recebem o horário do dia dele (marcarPago usa o relógio real)
     // pagamento de ontem (outro dia) não entra no caixa de hoje
     await t.run(async (ctx) => {
+      for (const n of [2, 3]) {
+        const r = await ctx.db.query('rifinha_numeros').withIndex('por_numero', (q) => q.eq('numero', n)).first()
+        await ctx.db.patch(r!._id, { pago_em: MEIO_DO_DIA })
+      }
       const r = await ctx.db.query('rifinha_numeros').withIndex('por_numero', (q) => q.eq('numero', 1)).first()
       await ctx.db.patch(r!._id, { pago_em: '2026-11-27T15:00:00.000Z' })
     })

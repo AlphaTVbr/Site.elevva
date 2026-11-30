@@ -59,6 +59,12 @@ export const useCatalog = create<CatalogState>((set) => ({
         pSettings, api.listCategories(), api.listProducts(), api.listReservations(),
       ])
       set({ settings, categories, products, reservations, loaded: true, error: null })
+      // carrinho guardado no navegador pode ter produto que não existe mais (ex.: id de antes da migração):
+      // essas linhas saem já aqui, senão a cotação de frete as envia e o servidor recusa tudo
+      if (products.length) {
+        const ids = new Set(products.map((x: Product) => x.id))
+        useCart.setState((c) => ({ lines: c.lines.filter((l) => ids.has(l.product_id)) }))
+      }
     } catch (e: any) {
       set({ error: e.message ?? String(e), loaded: true })
     }
