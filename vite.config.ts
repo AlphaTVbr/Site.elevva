@@ -22,7 +22,7 @@ export default defineConfig({
       },
     },
   },
-  plugins: [react(), tailwindcss(), VitePWA({
+  plugins: [{ name: 'framer-motion-sem-require', enforce: 'pre', transform(code: string, id: string) { if (!id.includes('framer-motion') || !code.includes('require("@emotion/is-prop-valid")')) return null; return { code: code.replace('require("@emotion/is-prop-valid").default', 'undefined'), map: null } } }, react(), tailwindcss(), VitePWA({
     strategies: 'injectManifest',
     srcDir: 'src',
     filename: 'sw.ts',
