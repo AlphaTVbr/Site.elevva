@@ -53,7 +53,7 @@ function pagina(modelo, { titulo, descricao, caminho, imagem, corpo }) {
     h = h.replace(/(<meta property="og:image" content=")[^"]*(" \/>)/, (_, a, b) => a + esc(imagem) + b)
     h = h.replace(/(<meta name="twitter:image" content=")[^"]*(" \/>)/, (_, a, b) => a + esc(imagem) + b)
   }
-  troca(/<div id="root"><\/div>/, `<div id="root">${corpo}</div>`)
+  troca(/<div id="root"><\/div>/, `<div id="root" style="min-height:100vh;background:#0b0410"><div style="position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0">${corpo}</div></div>`)
   return h
 }
 
