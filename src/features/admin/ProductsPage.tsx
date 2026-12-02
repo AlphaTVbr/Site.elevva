@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { useCatalog } from '../../lib/store'
 import { brl, precoPorUnidade } from '../../lib/format'
-import { slugDe } from '../../../convex/lib/regras'
+import { estoqueBaixo, slugDe } from '../../../convex/lib/regras'
 import { Button, Card, Field, Input, Select, Sheet, Spinner, Textarea, cx, toast } from '../../components/ui'
 import { ProductVisual } from '../../components/ProductVisual'
 import { hasDims, type Category, type Product } from '../../lib/types'
@@ -62,7 +62,7 @@ export function ProductsPage() {
                     {margin != null && <span className="text-emerald-300">{margin.toFixed(0)}%</span>}
                   </div>
                 </div>
-                <div className={cx('self-center font-display text-lg', p.estoque === 0 ? 'text-rose-300' : p.estoque <= 2 ? 'text-amber-300' : '')}>{p.estoque}</div>
+                <div className={cx('self-center font-display text-lg', p.estoque === 0 ? 'text-rose-300' : estoqueBaixo(p) ? 'text-amber-300' : '')}>{p.estoque}</div>
               </Card>
             </button>
           )

@@ -3,11 +3,13 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Check, ClipboardCopy, RefreshCw, Trash2, Trophy } from 'lucide-react'
 import { WhatsAppIcon } from '../../components/BrandIcons'
 import { Button, cx, toast } from '../../components/ui'
-import { maskPhone, waPhone } from '../../lib/format'
+import { maskPhone } from '../../lib/format'
 import type { RifinhaNumero } from '../../lib/api/rifinha'
-import { aleatorio, reduzMovimento, sortear } from '../sorteio/aleatorio'
+import { aleatorio, reduzMovimento, sortear } from '../../lib/aleatorio'
 import { MEDALHAS, RIFINHA, pad2 } from './config'
 import { resultadoGrupo } from './modelo'
+import { copiar } from '../../lib/copiar'
+import { waLink } from '../../lib/whatsapp'
 
 type Resultado = (RifinhaNumero | null)[]
 const CHAVE = 'elevva-rifinha-sorteio'
@@ -25,15 +27,6 @@ function guardar(resultado: Resultado | null, sorteados: number[]) {
   try { if (resultado) localStorage.setItem(CHAVE, JSON.stringify({ resultado, sorteados, quando: Date.now() })); else localStorage.removeItem(CHAVE) } catch { /* noop */ }
 }
 
-async function copiar(texto: string) {
-  try { await navigator.clipboard.writeText(texto); return } catch { /* usa o jeito antigo */ }
-  const ta = document.createElement('textarea')
-  ta.value = texto; ta.style.position = 'fixed'; ta.style.opacity = '0'
-  document.body.appendChild(ta); ta.select()
-  const ok = document.execCommand('copy')
-  document.body.removeChild(ta)
-  if (!ok) throw new Error('Não consegui copiar. Selecione o texto e copie manualmente.')
-}
 
 /** Sorteio dos prêmios da rifinha entre os números pagos (ou também os reservados). O sorteio é feito no navegador, sem viés. */
 export function SorteadorRifinha({ dados, premios }: { dados: RifinhaNumero[]; premios: string[] }) {
@@ -130,7 +123,7 @@ export function SorteadorRifinha({ dados, premios }: { dados: RifinhaNumero[]; p
                           </div>
                           <div className="ml-auto flex shrink-0 items-center gap-2">
                             {!g.perdeu && (
-                            <a href={`https://wa.me/${waPhone(g.telefone)}?text=${encodeURIComponent(msgGanhador(g, i))}`} target="_blank" rel="noreferrer" aria-label={`Avisar ${g.nome} no WhatsApp`} title="Avisar o ganhador no WhatsApp"
+                            <a href={waLink(g.telefone, msgGanhador(g, i))} target="_blank" rel="noreferrer" aria-label={`Avisar ${g.nome} no WhatsApp`} title="Avisar o ganhador no WhatsApp"
                               className="grid size-10 place-items-center rounded-full bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/40 transition hover:bg-emerald-500/30"><WhatsAppIcon className="size-5" /></a>
                             )}
                             <button type="button" onClick={() => sortearUm(i)} disabled={girando} aria-label={`Sortear de novo o ${i + 1}º prêmio`} title="Sortear só este prêmio de novo (ex.: o ganhador não apareceu)"

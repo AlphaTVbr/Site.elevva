@@ -3,10 +3,10 @@ import { WhatsAppIcon } from '../../components/BrandIcons'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from '../../lib/api'
 import { useCatalog } from '../../lib/store'
-import { brl, dateTime, maskCep, maskPhone, MOTIVO_LABEL, timeLeft, waPhone } from '../../lib/format'
+import { brl, dateTime, diasUteis, maskCep, maskPhone, MOTIVO_LABEL, timeLeft } from '../../lib/format'
 import { estaAberto, estaAEnviar, estaEncerrado, podeTrocarCentro, ROTULO_CANAL, ROTULO_ENTREGA, ROTULO_PAGAMENTO, ROTULO_STATUS } from '../../../convex/lib/pedido'
 import { totalLinha } from '../../../convex/lib/regras'
-import { contactMessage, mensagemConfirmacao } from '../../lib/whatsapp'
+import { contactMessage, mensagemConfirmacao, waLink } from '../../lib/whatsapp'
 import { EtiquetaBlock } from './EtiquetaBlock'
 import { proximoPasso } from './proximoPasso'
 import { Button, Field, Input, Select, Sheet, StatusBadge, cx, toast } from '../../components/ui'
@@ -69,13 +69,13 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
   function chamarWhatsApp() {
     if (!o) return
     const msg = contactMessage(settings?.mensagem_contato, o, me.nome)
-    window.open(`https://wa.me/${waPhone(o.cliente_telefone)}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener')
+    window.open(waLink(o.cliente_telefone, msg), '_blank', 'noopener')
     if (!o.primeiro_contato_em) api.registerFirstContact(o.id).then(onChanged).catch(() => {})
   }
   // confirmação do pedido pago, com todos os dados (e o rastreio, se já existir). Registra a abertura quando há rastreio.
   function enviarConfirmacao() {
     if (!o) return
-    window.open(`https://wa.me/${waPhone(o.cliente_telefone)}?text=${encodeURIComponent(mensagemConfirmacao(o))}`, '_blank', 'noopener')
+    window.open(waLink(o.cliente_telefone, mensagemConfirmacao(o)), '_blank', 'noopener')
     if (o.rastreio) api.registrarMensagemRastreio(o.id).then(onChanged).catch(() => {})
     else if (!o.primeiro_contato_em) api.registerFirstContact(o.id).then(onChanged).catch(() => {})
   }
@@ -328,7 +328,7 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
         <div id="pd-envio">
           <Block title="Envio">
             <Row k="Modalidade" v={`${o.entrega === 'sedex' ? o.frete_sedex_servico ?? 'Sedex' : ROTULO_ENTREGA[o.entrega]}${o.entrega === 'motoboy' && o.distancia_km ? ` (~${o.distancia_km} km)` : ''}`} />
-            {o.entrega === 'sedex' && <Row k="Frete pago pelo cliente" v={`${brl(o.frete_sedex_valor)}${o.frete_sedex_prazo_dias ? ` · até ${o.frete_sedex_prazo_dias} dias úteis` : ''}`} />}
+            {o.entrega === 'sedex' && <Row k="Frete pago pelo cliente" v={`${brl(o.frete_sedex_valor)}${o.frete_sedex_prazo_dias ? ` · até ${diasUteis(o.frete_sedex_prazo_dias)}` : ''}`} />}
             {o.frete_pendente_motivo && o.frete_pendente && <Row k="Frete a definir" v={o.frete_pendente_motivo} />}
             <Row k="Sai de" v={o.envio_centro_nome ?? <span className="text-amber-300">{o.entrega === 'motoboy' ? 'centro do raio' : 'a escolher'}</span>} />
             {o.entrega === 'motoboy' && o.envio_centro_id && <p className="text-[11px] text-white/40">Motoboy: o centro é fixo, é o do raio em que o cliente está.</p>}

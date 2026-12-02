@@ -10,6 +10,7 @@ import type { FunctionReference } from 'convex/server'
 import { api } from '../_generated/api'
 import { brl, fone, type Pendente } from './ia'
 import { recusaConfig } from './configuracoes'
+import { dataBR } from './regras'
 import { estaAberto, recusaMudanca, RESERVA_EXTRA, ROTULO_STATUS, STATUS_COM_DESCONTO, TRANSICOES, totalDoPedido, type Status } from './pedido'
 
 /** Únicas mutations que a fase 4 pode chamar. */
@@ -31,7 +32,6 @@ export const MUTACOES: Record<Ref, FunctionReference<'mutation'>> = {
 const sn = (b: unknown) => (b ? 'sim' : 'não')
 const rotulo = (st: string) => ROTULO_STATUS[st as Status] ?? st
 const DIA = /^\d{4}-\d{2}-\d{2}$/
-const diaBR = (d: string) => d.split('-').reverse().join('/')
 
 /** Configurações que a IA pode mudar (as sensíveis, como provedor de frete, horário e conteúdo, ficam só na tela). */
 const CONFIG: Record<string, { rotulo: string; tipo: 'texto' | 'numero' | 'bool'; fmt?: (v: any) => string }> = {
@@ -212,7 +212,7 @@ export async function prepararPainel(ctx: any, nome: string, a: any, pend: Pende
       const per: Record<string, string> = { dia: 'dia', semana: 'semana', mes: 'mês' }
       const linhas: Linha[] = [
         { rotulo: 'Quem', antes: atual ? quem(atual.seller_id) : '', depois: quem(m.seller_id) },
-        { rotulo: 'Período', antes: atual ? `${per[atual.periodo]} desde ${diaBR(atual.inicio)}` : '', depois: `${per[m.periodo]} desde ${diaBR(m.inicio)}` },
+        { rotulo: 'Período', antes: atual ? `${per[atual.periodo]} desde ${dataBR(atual.inicio)}` : '', depois: `${per[m.periodo]} desde ${dataBR(m.inicio)}` },
         { rotulo: 'Meta', antes: atual ? valor(atual) : '', depois: valor(m) },
         ...(atual && atual.ativo !== m.ativo ? [{ rotulo: 'Ativa', antes: sn(atual.ativo), depois: sn(m.ativo) }] : []),
       ].filter((l) => !atual || l.antes !== l.depois)
@@ -252,14 +252,14 @@ export async function prepararPainel(ctx: any, nome: string, a: any, pend: Pende
       if (!desc) return { erro: 'Informe a descrição' }
       const fs: any[] = await ctx.runQuery(api.admin.fechamentos, {})
       const atual = fs.find((f) => f.dia === a.dia)
-      return propor(pend, atual ? 'Editar feriado' : 'Novo feriado', [{ rotulo: diaBR(a.dia), antes: atual?.descricao ?? '', depois: `${desc} (loja fechada)` }],
+      return propor(pend, atual ? 'Editar feriado' : 'Novo feriado', [{ rotulo: dataBR(a.dia), antes: atual?.descricao ?? '', depois: `${desc} (loja fechada)` }],
         'admin.salvarFechamento', { dia: a.dia, descricao: desc })
     }
     case 'remover_feriado': {
       const fs: any[] = await ctx.runQuery(api.admin.fechamentos, {})
       const atual = fs.find((f) => f.dia === a.dia)
       if (!atual) return { erro: 'Esse dia não está cadastrado como feriado' }
-      return propor(pend, 'Remover feriado', [{ rotulo: diaBR(a.dia), antes: atual.descricao, depois: 'loja abre normalmente' }], 'admin.excluirFechamento', { dia: a.dia })
+      return propor(pend, 'Remover feriado', [{ rotulo: dataBR(a.dia), antes: atual.descricao, depois: 'loja abre normalmente' }], 'admin.excluirFechamento', { dia: a.dia })
     }
     case 'editar_centro': {
       const cs: any[] = await ctx.runQuery(api.admin.centros, {})

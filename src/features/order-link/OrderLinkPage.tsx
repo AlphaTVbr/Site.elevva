@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { Link2Off, Minus, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
@@ -7,14 +7,14 @@ import { brl, timeLeft } from '../../lib/format'
 import { Card, Empty, Spinner, cx } from '../../components/ui'
 import { ProductVisual } from '../../components/ProductVisual'
 import { CheckoutForm } from '../checkout/CheckoutForm'
-import { saveLastOrder } from '../checkout/CheckoutPage'
+import { useAoCriarPedido } from '../checkout/ultimoPedido'
 import type { CartLine, LinkInfo } from '../../lib/types'
 
 /** Formulário aberto pelo link do vendedor (vale 24 h). Pré-preenchido ou o cliente escolhe os produtos. */
 export function OrderLinkPage() {
   const { token } = useParams()
-  const nav = useNavigate()
-  const { loaded, products, categories, reservations, load } = useCatalog()
+  const aoCriar = useAoCriarPedido()
+  const { loaded, products, categories, reservations } = useCatalog()
   const [link, setLink] = useState<LinkInfo | null>(null)
   const [lines, setLines] = useState<CartLine[]>([])
   // depois que o formulário aparece ele não some (zerar a quantidade não apaga o que o cliente digitou)
@@ -65,7 +65,7 @@ export function OrderLinkPage() {
           lines={lines}
           mode="link"
           link={link}
-          onCreated={(r) => { saveLastOrder(r); load(); nav(`/pedido/${r.order.codigo}`, { replace: true }) }}
+          onCreated={aoCriar}
         />
       )}
     </div>

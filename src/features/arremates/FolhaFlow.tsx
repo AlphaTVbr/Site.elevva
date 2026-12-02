@@ -1,10 +1,9 @@
 import { Check, Eye, EyeOff, Image as ImageIcon, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../lib/api'
-import { brl } from '../../lib/format'
+import { brl, parseBRL, toInputBRL } from '../../lib/format'
 import { Button, Card, Input, Select, cx, toast } from '../../components/ui'
 import type { ArremateFolha, ArremateItem, ArremateLinha } from '../../lib/types'
-import { parseBRL, toInputBRL } from './money'
 
 type Fase = 'previa' | 'corrigir'
 let seq = 0

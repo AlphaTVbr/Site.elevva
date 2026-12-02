@@ -11,6 +11,7 @@ import type { OrderStatus, DashboardAcoes, DashboardService, DashboardStats, Goa
 import { PeriodPicker, fmtDay, initialPeriod, type Period } from '../reports/parts'
 import { AreaChart, ChartCard, Donut, GoalRing, HBars, SERIES, Sparkline, short as shortReais } from './dashCharts'
 import { brl as brlReal } from '../../lib/format'
+import { estoqueBaixo } from '../../../convex/lib/regras'
 
 const PERIODO_META: Record<string, string> = { dia: 'Hoje', semana: 'Semana', mes: 'Mês' }
 const fmtMin = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h ${Math.round(m % 60)} min` : `${Math.round(m)} min`)
@@ -288,7 +289,7 @@ export function DashboardPage() {
                 <span className="w-36 shrink-0 truncate sm:w-56">{p.nome}</span>
                 <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-white/5">
                   <motion.div initial={{ width: 0 }} animate={{ width: `${(p.estoque / maxStock) * 100}%` }} transition={{ duration: 0.8 }}
-                    className={cx('h-full rounded-full', p.estoque === 0 ? 'bg-rose-500' : p.estoque <= (p.estoque_minimo ?? 2) ? 'bg-amber-400' : 'bg-cyan-400')} />
+                    className={cx('h-full rounded-full', p.estoque === 0 ? 'bg-rose-500' : estoqueBaixo(p) ? 'bg-amber-400' : 'bg-cyan-400')} />
                 </div>
                 <span className={cx('w-8 text-right font-display', p.estoque === 0 && 'text-rose-300')}>{p.estoque}</span>
                 {p.estoque === 0 && <AlertTriangle className="size-4 text-rose-300" aria-label="Sem estoque" />}

@@ -1,31 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, Navigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { Check, ClipboardCopy, RefreshCw, Trash2 } from 'lucide-react'
 import { api } from '../../lib/api'
-import { useSession } from '../../lib/store'
 import { dateTime, maskPhone } from '../../lib/format'
 import type { SorteioParticipante } from '../../lib/api/sorteio'
 import { Button, Card, Empty, Input, Sheet, Spinner, toast } from '../../components/ui'
 import { Sorteador } from './Sorteador'
-import { usePagina } from './usePagina'
+import { usePagina } from '../../lib/usePagina'
+import { copiar } from '../../lib/copiar'
 
 const linha = (p: SorteioParticipante) => `${p.nome} - ${maskPhone(p.telefone)}`
 
-async function copiar(texto: string) {
-  try { await navigator.clipboard.writeText(texto); return }
-  catch { /* navegador sem permissão: usa o jeito antigo */ }
-  const ta = document.createElement('textarea')
-  ta.value = texto; ta.style.position = 'fixed'; ta.style.opacity = '0'
-  document.body.appendChild(ta); ta.select()
-  const ok = document.execCommand('copy')
-  document.body.removeChild(ta)
-  if (!ok) throw new Error('Não consegui copiar. Selecione a lista e copie manualmente.')
-}
 
 /** Lista da "lista misteriosa" — só ADM logado (mesma sessão do painel). */
 export function SorteioAdminPage() {
   usePagina('Lista misteriosa (admin) | Elevva Pharma Shop')
-  const { profile, loading } = useSession()
   const [lista, setLista] = useState<SorteioParticipante[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
@@ -33,7 +22,6 @@ export function SorteioAdminPage() {
   const [limparAberto, setLimparAberto] = useState(false)
   const [confirmacao, setConfirmacao] = useState('')
   const [limpando, setLimpando] = useState(false)
-  const isAdmin = profile?.role === 'admin'
 
   const carregar = useCallback(async () => {
     setBusy(true); setErro(null)
@@ -41,16 +29,13 @@ export function SorteioAdminPage() {
     catch (e) { setErro(e instanceof Error ? e.message : String(e)) }
     finally { setBusy(false) }
   }, [])
-  useEffect(() => { if (isAdmin) carregar() }, [isAdmin, carregar])
+  useEffect(() => { carregar() }, [carregar])
 
-  if (loading) return <Spinner label="Carregando…" />
-  if (!profile) return <Navigate to="/login" replace />
-  if (!isAdmin) return <Navigate to="/painel/pedidos" replace />
 
   async function copiarLista() {
     if (!lista?.length) return toast.err(new Error('A lista está vazia.'))
     try {
-      await copiar(lista.map(linha).join('\n'))
+      await copiar(lista.map(linha).join('\n'), 'Não consegui copiar. Selecione a lista e copie manualmente.')
       toast.ok(`${lista.length} participantes copiados`)
       setCopiado(true); setTimeout(() => setCopiado(false), 2500)
     }

@@ -1,7 +1,7 @@
 import type { MutationCtx, QueryCtx } from '../_generated/server'
 import { internal } from '../_generated/api'
 import type { Doc, Id } from '../_generated/dataModel'
-import type { Expediente } from './regras'
+import { estoqueBaixo, type Expediente } from './regras'
 import { CONFIG_PADRAO } from './configuracoes'
 
 type Ctx = QueryCtx | MutationCtx
@@ -57,7 +57,7 @@ export async function moverEstoque(ctx: MutationCtx, p: Doc<'products'>, delta: 
     product_id: p._id, delta, motivo: m.motivo, custo_unitario: m.custo_unitario ?? null, order_id: m.order_id ?? null,
     user_id: m.user_id ?? null, center_id: null, created_at: new Date().toISOString(),
   })
-  if (p.ativo && novo <= p.estoque_minimo && p.estoque > p.estoque_minimo) {
+  if (p.ativo && estoqueBaixo({ ...p, estoque: novo }) && !estoqueBaixo(p)) {
     await avisar(ctx, { tipo: 'estoque_baixo', titulo: `📦 Estoque baixo: ${p.nome}`, corpo: `Restam ${novo} (mínimo ${p.estoque_minimo})`,
       url: '/painel/produtos', payload: { product_id: p._id } })
   }

@@ -89,6 +89,9 @@ export const CAMPOS_PRODUTO = ['category_id', 'nome', 'slug', 'descricao', 'prec
   'oferta_progressiva'] as const
 export type CampoProduto = (typeof CAMPOS_PRODUTO)[number]
 
+/** Estoque no mínimo avisado ao ADM (o push de estoque baixo dispara quando chega nele). */
+export const estoqueBaixo = (p: { estoque: number; estoque_minimo?: number | null }) => p.estoque <= (p.estoque_minimo ?? 0)
+
 export const primeiroNome = (n: string) => n.trim().split(/\s+/)[0] ?? ''
 
 // ───────────── fuso e horário comercial (America/Sao_Paulo) ─────────────
@@ -98,6 +101,8 @@ const DIA_MS = 86400_000
 
 /** Dia (AAAA-MM-DD) em São Paulo de um instante. */
 export const diaSP = (ms: number) => new Date(ms - FUSO_MS).toISOString().slice(0, 10)
+/** 'AAAA-MM-DD' → 'DD/MM/AAAA'. */
+export const dataBR = (dia: string) => dia.split('-').reverse().join('/')
 export const somarDias = (dia: string, n: number) => new Date(Date.parse(dia + 'T12:00:00Z') + n * DIA_MS).toISOString().slice(0, 10)
 /** Instante (ms) de um dia + hora de São Paulo. */
 export const instanteSP = (dia: string, hhmm: string) => Date.parse(`${dia}T${hhmm.length === 5 ? hhmm + ':00' : hhmm}-03:00`)

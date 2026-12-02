@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Navigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { Check, CheckCheck, CheckCircle2, ClipboardCopy, Clock, KeyRound, Pencil, Plus, RefreshCw, Trash2, Undo2, X } from 'lucide-react'
 import { api } from '../../lib/api'
 import { WhatsAppIcon } from '../../components/BrandIcons'
-import { useSession } from '../../lib/store'
-import { brl, brPhone, dateTime, maskPhone, phoneOk, waPhone } from '../../lib/format'
+import { brl, brPhone, dateTime, maskPhone, phoneOk } from '../../lib/format'
 import type { RifinhaExpirada, RifinhaNumero } from '../../lib/api/rifinha'
 import { PRECO_MAX, PRECO_MIN, precoValido, TOTAL_MAX, TOTAL_MIN } from '../../../convex/lib/rifinhaRegras'
 import { Button, Card, Input, Select, Sheet, Spinner, cx, toast } from '../../components/ui'
-import { usePagina } from '../sorteio/usePagina'
+import { usePagina } from '../../lib/usePagina'
 import { BotaoSaldo, MASCARA, useSaldoOculto } from '../../lib/saldo'
 import { MAX_PREMIOS, MEDALHAS, PREMIOS_PADRAO, RIFINHA, pad2 } from './config'
 import { modeloGrupo } from './modelo'
 import { SorteadorRifinha } from './SorteadorRifinha'
 import { TIPOS_PIX, chaveValida, normalizarChave, pixPayload, rotuloTipo, type PixConfig } from './pix'
+import { copiar } from '../../lib/copiar'
+import { waLink } from '../../lib/whatsapp'
 
 /** "há 5 min", "há 3 h", "há 2 d" */
 function idade(iso: string) {
@@ -33,20 +34,10 @@ function Contagem({ expira }: { expira: string }) {
   return <span className={cx('ml-1.5 tabular-nums', seg <= 60 ? 'text-amber-300' : 'text-white/50')}>({txt})</span>
 }
 
-async function copiar(texto: string) {
-  try { await navigator.clipboard.writeText(texto); return } catch { /* usa o jeito antigo */ }
-  const ta = document.createElement('textarea')
-  ta.value = texto; ta.style.position = 'fixed'; ta.style.opacity = '0'
-  document.body.appendChild(ta); ta.select()
-  const ok = document.execCommand('copy')
-  document.body.removeChild(ta)
-  if (!ok) throw new Error('Não consegui copiar. Selecione o texto e copie manualmente.')
-}
 
 /** Painel da Rifinha — só ADM logado (mesma sessão do painel). */
 export function RifinhaAdminPage() {
   usePagina('Rifinha (admin) | Elevva Pharma Shop')
-  const { profile, loading } = useSession()
   const [oculto, alternarSaldo] = useSaldoOculto()
   const [dados, setDados] = useState<RifinhaNumero[] | null>(null)
   const [expiradas, setExpiradas] = useState<RifinhaExpirada[]>([])
@@ -79,7 +70,6 @@ export function RifinhaAdminPage() {
   const [premiosAberto, setPremiosAberto] = useState(false)
   const [fPremios, setFPremios] = useState<string[]>([])
   const [pErro, setPErro] = useState<string | null>(null)
-  const isAdmin = profile?.role === 'admin'
 
   const seq = useRef(0)
   const [desatualizado, setDesatualizado] = useState(false)
@@ -103,24 +93,20 @@ export function RifinhaAdminPage() {
     catch (e) { if (eu !== seq.current) return; if (silencioso) setDesatualizado(true); else setErro(e instanceof Error ? e.message : String(e)) }
     finally { if (!silencioso) setBusy(false) }
   }, [])
-  useEffect(() => { if (isAdmin) carregar() }, [isAdmin, carregar])
+  useEffect(() => { carregar() }, [carregar])
   // reservas vencem sozinhas: a lista se atualiza a cada 15 s (e ao voltar para a aba)
   useEffect(() => {
-    if (!isAdmin) return
     const t = setInterval(() => carregar(true), 15_000)
     const vis = () => { if (document.visibilityState === 'visible') carregar(true) }
     document.addEventListener('visibilitychange', vis)
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis) }
-  }, [isAdmin, carregar])
+  }, [carregar])
 
   const dono = useMemo(() => new Map((dados ?? []).map((p) => [p.numero, p])), [dados])
   const reservados = dados?.length ?? 0
   const premiosAtuais = premios?.length ? premios : PREMIOS_PADRAO
   const pagos = (dados ?? []).filter((p) => p.pago).length
 
-  if (loading) return <Spinner label="Carregando…" />
-  if (!profile) return <Navigate to="/login" replace />
-  if (!isAdmin) return <Navigate to="/painel/pedidos" replace />
 
   async function copiarModelo() {
     try {
@@ -232,7 +218,7 @@ export function RifinhaAdminPage() {
     linhas.push('', pix?.contato_whatsapp
       ? `Depois de pagar, envie o comprovante para ${pix.contato_nome || 'nosso atendimento'}: https://wa.me/${pix.contato_whatsapp}`
       : 'Depois de pagar, me envia o comprovante por aqui, combinado?')
-    return `https://wa.me/${waPhone(p.telefone)}?text=${encodeURIComponent(linhas.join('\n').replace(/\u00a0/g, ' '))}`
+    return waLink(p.telefone, linhas.join('\n').replace(/\u00a0/g, ' '))
   }
   async function pagarTodos(p: RifinhaNumero) {
     const dela = (dados ?? []).filter((x) => x.telefone === p.telefone && !x.pago)
@@ -391,7 +377,7 @@ export function RifinhaAdminPage() {
                   <div className="whitespace-nowrap text-xs tabular-nums text-white/55">{maskPhone(e.telefone)} · expirou {idade(e.expirou_em)}</div>
                 </div>
                 <div className="ml-auto flex shrink-0 items-center gap-2">
-                  <a href={`https://wa.me/${waPhone(e.telefone)}?text=${encodeURIComponent(`Olá, ${e.nome.split(' ')[0]}! Sua reserva do número ${pad2(e.numero)} na Rifinha expirou ⏱️\nSe você já fez o Pix, me envia o comprovante que eu reativo agora. Se ainda quer participar, é só reservar de novo no site 😊`)}`}
+                  <a href={waLink(e.telefone, `Olá, ${e.nome.split(' ')[0]}! Sua reserva do número ${pad2(e.numero)} na Rifinha expirou ⏱️\nSe você já fez o Pix, me envia o comprovante que eu reativo agora. Se ainda quer participar, é só reservar de novo no site 😊`)}
                     target="_blank" rel="noreferrer" aria-label={`Falar com ${e.nome} no WhatsApp`}
                     className="grid size-9 shrink-0 place-items-center rounded-full bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/40 transition hover:bg-emerald-500/30"><WhatsAppIcon className="size-4" /></a>
                   <Button size="sm" variant="ghost" onClick={() => reativar(e)} disabled={agindo} aria-label={`Reativar o número ${pad2(e.numero)} como pago`}><Undo2 className="size-4" /> Reativar pago</Button>

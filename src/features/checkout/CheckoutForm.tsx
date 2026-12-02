@@ -5,7 +5,7 @@ import { MotoIcon, WhatsAppIcon } from '../../components/BrandIcons'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from '../../lib/api'
 import { useCatalog } from '../../lib/store'
-import { brPhone, brl, digits, maskCep, maskPhone, phoneOk } from '../../lib/format'
+import { brl, brPhone, diasUteis, digits, maskCep, maskPhone, phoneOk } from '../../lib/format'
 import { precoUnitario, valorDaLinha } from '../../../convex/lib/regras'
 import { hasDims } from '../../lib/types'
 import { CONFIG_PADRAO } from '../../../convex/lib/configuracoes'
@@ -562,7 +562,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
               <OpcaoFrete key={o.key} ativa={opcao === o.key} onClick={() => escolherOpcao(o.key)} rotulo={`${o.servico} ${o.centro.nome}`}
                 icon={<Package className={cx('size-6', o.servico === 'Jadlog' ? 'text-amber-300' : 'text-fuchsia-300')} />}
                 titulo={<>{o.servico} <span className="font-normal text-white/60">· {o.centro.nome}</span>{recomendada === o.key && <Recomendado />}</>}
-                sub={`Até ${o.prazo_dias} ${o.prazo_dias === 1 ? 'dia útil' : 'dias úteis'}${o.centro.cidade ? ` · sai de ${o.centro.cidade}/${o.centro.uf}` : ''}`}
+                sub={`Até ${diasUteis(o.prazo_dias)}${o.centro.cidade ? ` · sai de ${o.centro.cidade}/${o.centro.uf}` : ''}`}
                 valor={brl(o.valor)} />
             ))}
             <OpcaoFrete ativa={opcao === 'a_combinar'} onClick={() => escolherOpcao('a_combinar')} icon={<WhatsAppIcon className="size-6 text-[#25D366]" />}
@@ -586,7 +586,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
             <Package className="size-8 shrink-0 text-fuchsia-300" />
             <div className="flex-1">
               <p className="font-semibold text-fuchsia-100">Sedex</p>
-              <p className="text-xs text-fuchsia-100/60">Chega em até {sedex.prazo_dias} {sedex.prazo_dias === 1 ? 'dia útil' : 'dias úteis'} após o envio.</p>
+              <p className="text-xs text-fuchsia-100/60">Chega em até {diasUteis(sedex.prazo_dias)} após o envio.</p>
             </div>
             <span className="font-display text-lg">{brl(sedex.valor)}</span>
           </motion.div>

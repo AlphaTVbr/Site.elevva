@@ -6,16 +6,9 @@ import { brl, maskPhone } from '../../lib/format'
 import { Button, cx } from '../../components/ui'
 import { RIFINHA, pad2 } from './config'
 import { pixPayload, rotuloTipo, type PixConfig } from './pix'
+import { copiar } from '../../lib/copiar'
+import { waLink } from '../../lib/whatsapp'
 
-async function copiar(texto: string) {
-  try { await navigator.clipboard.writeText(texto); return } catch { /* usa o jeito antigo */ }
-  const ta = document.createElement('textarea')
-  ta.value = texto; ta.style.position = 'fixed'; ta.style.opacity = '0'
-  document.body.appendChild(ta); ta.select()
-  const ok = document.execCommand('copy')
-  document.body.removeChild(ta)
-  if (!ok) throw new Error('copy')
-}
 
 /** QR Code só é carregado se a pessoa abrir (a maioria paga com o copia e cola, no próprio celular). */
 function Qr({ payload }: { payload: string }) {
@@ -132,11 +125,11 @@ export function PagamentoPix({ preco = RIFINHA.preco, numeros, nome, pix, zap, e
   const quem = pix?.contato_nome?.trim() || ''
   const msgZap = `Olá${quem ? `, ${quem}` : ''}! 💜 Fiz o Pix da Rifinha.\n\n🎟️ Números: ${lista}\n💰 Valor: ${brl(total)}\n👤 Nome: ${nome}\n\nSegue o comprovante 👇`
 
-  const linkComprovante = destino ? `https://wa.me/${destino}?text=${encodeURIComponent(msgZap)}` : null
+  const linkComprovante = destino ? waLink(destino, msgZap) : null
 
   if (expirou) {
     const msgExp = `Olá${quem ? `, ${quem}` : ''}! A minha reserva da Rifinha expirou ⏱️\n\n🎟️ Números: ${lista} (${brl(total)})\n👤 Nome: ${nome}\n\n${jaPaguei ? 'Já fiz o Pix, segue o comprovante 👇' : 'Ainda quero participar! Dá para reservar de novo?'}`
-    const linkExp = destino ? `https://wa.me/${destino}?text=${encodeURIComponent(msgExp)}` : null
+    const linkExp = destino ? waLink(destino, msgExp) : null
     return (
       <motion.section ref={topo} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} role="status" className="glass relative mt-6 mb-6 scroll-mt-4 rounded-3xl p-6 text-center">
         <span className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-[#f5cd6b]/70 to-transparent" />
@@ -250,7 +243,7 @@ export function PagamentoPix({ preco = RIFINHA.preco, numeros, nome, pix, zap, e
           <Check className="size-5" /> Já paguei
         </button>
       ) : destino && (
-        <a href={`https://wa.me/${destino}?text=${encodeURIComponent(`Olá! Reservei na Rifinha os números ${lista} (${brl(total)}). Meu nome é ${nome}. Pode me ajudar a finalizar? 😊`)}`}
+        <a href={waLink(destino, `Olá! Reservei na Rifinha os números ${lista} (${brl(total)}). Meu nome é ${nome}. Pode me ajudar a finalizar? 😊`)}
           target="_blank" rel="noreferrer"
           className="btn-neon mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl font-semibold text-white">
           <WhatsAppIcon className="size-5" /> Falar no WhatsApp

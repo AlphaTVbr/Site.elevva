@@ -5,9 +5,8 @@ import { api } from '../../lib/api'
 import { brl } from '../../lib/format'
 import { Button, Card, Field, Input, Select, Sheet, Spinner, cx, toast } from '../../components/ui'
 import type { ArremateDinamica, ArrematePadrao } from '../../lib/types'
+import { dataBR, diaSP } from '../../../convex/lib/regras'
 
-export const hojeSP = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })
-export const dataBR = (iso: string) => { const [a, m, d] = iso.split('-'); return `${d}/${m}/${a}` }
 
 /** Lista das dinâmicas de arremate (só ADM). */
 export function ArrematesPage() {
@@ -30,7 +29,7 @@ export function ArrematesPage() {
   }
 
   if (!list) return <Spinner />
-  const hoje = hojeSP()
+  const hoje = diaSP(Date.now())
   const totalHoje = list.filter((d) => d.data === hoje).reduce((s, d) => s + (d.total ?? 0), 0)
 
   return (

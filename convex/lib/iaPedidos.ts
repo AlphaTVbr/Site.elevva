@@ -8,7 +8,7 @@
 import { ConvexError } from 'convex/values'
 import { api } from '../_generated/api'
 import { brl, fone, type Pendente } from './ia'
-import { brPhone, cent, diaSP, digitos, precoDaLinha, semAcento, telefoneValido } from './regras'
+import { brPhone, cent, dataBR, diaSP, digitos, precoDaLinha, semAcento, telefoneValido } from './regras'
 import { descontoParaCobrar, recusaPagamento, ROTULO_PAGAMENTO, ROTULO_STATUS, totalDoPedido, type Status } from './pedido'
 
 
@@ -155,7 +155,7 @@ export async function prepararPedido(ctx: any, a: any, pend: Pendente[]) {
   const desconto = cent(totalCheio - totalDoPedido({ subtotal, desconto_pct: descontoParaCobrar({ subtotal, total: totalCheio }, valor), frete_sedex_valor: frete?.valor }))
   const final = a.entrega === 'motoboy' ? 'Pago · aguardando entrega (motoboy)' : 'Pago'
   const todas = [
-    ...parecidos.map((o) => ({ rotulo: '⚠ Possível repetido', antes: '', depois: `Pedido #${o.codigo} de ${diaSP(Date.parse(o.created_at)).split('-').reverse().join('/')} · ${brl(o.pago_valor ?? o.total)}` })),
+    ...parecidos.map((o) => ({ rotulo: '⚠ Possível repetido', antes: '', depois: `Pedido #${o.codigo} de ${dataBR(diaSP(Date.parse(o.created_at)))} · ${brl(o.pago_valor ?? o.total)}` })),
     { rotulo: 'Cliente', antes: '', depois: `${nome} · ${fone(tel)}` },
     ...(end ? [{ rotulo: 'Endereço', antes: '', depois: end }] : []),
     ...linhas,
