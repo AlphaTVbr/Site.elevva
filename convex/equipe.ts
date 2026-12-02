@@ -78,9 +78,9 @@ async function derrubarSessoes(ctx: MutationCtx, userId: Id<'users'> | undefined
   if (sessoes.length) await ctx.runMutation(components.auth.public.revokeSessions, { sessionIds: sessoes.map((s) => s.sessionId) })
 }
 
-/** Cria a conta de login + o perfil. Usada pelo ADM e pela cópia dos dados da v1. */
+/** Cria a conta de login + o perfil. */
 export async function criarConta(
-  ctx: MutationCtx, d: { email: string; senha: string; nome: string; whatsapp: string | null; role: 'admin' | 'vendedor'; legado_id?: string },
+  ctx: MutationCtx, d: { email: string; senha: string; nome: string; whatsapp: string | null; role: 'admin' | 'vendedor' },
 ) {
   const email = d.email.trim().toLowerCase()
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ConvexError('E-mail inválido')
@@ -96,7 +96,7 @@ export async function criarConta(
   return await ctx.db.insert('profiles', {
     user_id: userId, nome: d.nome.trim() || email.split('@')[0], email, role: d.role, whatsapp: d.whatsapp || null,
     ativo: true, removido_em: null, vende: d.role === 'vendedor', ausente: false, ausente_desde: null,
-    avatar_url: null, created_at: agora(), legado_id: d.legado_id,
+    avatar_url: null, created_at: agora(),
   })
 }
 
@@ -166,18 +166,6 @@ async function liberarEmail(ctx: MutationCtx, p: Doc<'profiles'>) {
   await ctx.db.patch(p._id, { email: marca })
   return true
 }
-
-/** Uma vez só: libera os e-mails de todas as contas já removidas (rodar com `npx convex run --prod equipe:liberarRemovidos`). */
-export const liberarRemovidos = internalMutation({
-  args: {},
-  handler: async (ctx) => {
-    const liberados: string[] = []
-    for (const p of await ctx.db.query('profiles').collect()) {
-      if (p.removido_em && await liberarEmail(ctx, p)) liberados.push(p.nome)
-    }
-    return liberados
-  },
-})
 
 /** Remove preservando o histórico de vendas: bloqueia o login, libera o e-mail e marca como removido. */
 export const remover = mutation({

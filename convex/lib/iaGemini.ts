@@ -11,7 +11,6 @@ export function base64(buf: ArrayBuffer) {
   return btoa(s)
 }
 
-/** Modelo do Gemini: GEMINI_MODEL no Convex, ou o padrão. */
 /**
  * Modelo do Gemini: GEMINI_MODEL no Convex, ou o padrão. O padrão é o apelido `gemini-flash-lite-latest` (Flash-Lite atual,
  * mantido pelo Google): em produção ele responde em poucos segundos, enquanto o Flash completo vinha estourando 30 s por

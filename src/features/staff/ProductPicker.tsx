@@ -21,7 +21,7 @@ export function ProductPicker({ lines, onChange }: { lines: CartLine[]; onChange
           const cabecalho = (
             <div className="flex-1 text-sm"><div className="leading-tight">{p.nome}</div><div className="text-xs text-white/50">{brl(p.preco_venda)} · estoque {disp}</div></div>
           )
-          const visual = <div className="size-10 shrink-0 overflow-hidden rounded-lg"><ProductVisual product={p} icon={categories.find((c) => c.id === p.category_id)?.icone} sizes="40px" /></div>
+          const visual = <div className="size-10 shrink-0 overflow-hidden rounded-lg"><ProductVisual product={p} icon={categories.find((c) => c.id === p.category_id)?.icone} /></div>
           if (opcoes) {
             // oferta progressiva: os 3 pacotes como cards; tocar no selecionado tira do pedido
             return (

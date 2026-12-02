@@ -5,8 +5,8 @@
 import { ConvexError } from 'convex/values'
 import { api } from '../_generated/api'
 import type { Id } from '../_generated/dataModel'
-import { brl, filtrar, fone, ICONES, novoPreco, slugDe, type CampoPreco, type Operacao, type Pendente, type ProdutoResumo, type Turno } from './ia'
-import { executarPagamento, executarPedido, prepararPagamento, prepararPedido } from './iaPedidos'
+import { brl, filtrar, ICONES, novoPreco, slugDe, type CampoPreco, type Operacao, type Pendente, type ProdutoResumo, type Turno } from './ia'
+import { prepararPagamento, prepararPedido } from './iaPedidos'
 import { ESCRITAS_PAINEL, LEITURAS_PAINEL, lerPainel, prepararPainel } from './iaPainel'
 
 export const MAX_ITENS = 300

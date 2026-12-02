@@ -12,9 +12,8 @@ import { Marquee, SectionTitle, TiltCard } from '../../components/fx'
 import { StockTag } from './StockTag'
 import { PriceTier } from './PriceTier'
 import type { Category, Product, Reservation } from '../../lib/types'
-import { OfferCarousel, type Offer } from '@/components/ui/offer-carousel'
+import { OfferCarousel, type Offer } from '../../components/ui/offer-carousel'
 import { FreteRapido } from './FreteRapido'
-import { fotoOtimizada } from '../../lib/imagem'
 import { FreteProduto } from './FreteProduto'
 
 type Sort = 'destaque' | 'menor' | 'maior' | 'nome'
@@ -30,16 +29,12 @@ function buildOffers(products: Product[], categories: Category[]): Offer[] {
   const cat = (p: Product) => categories.find((c) => c.id === p.category_id)
   return picked.slice(0, 10).map((p) => ({
     id: p.id,
-    imageSrc: p.images?.[0]?.url ?? '',
-    imageAlt: p.nome,
     media: <ProductVisual product={p} icon={cat(p)?.icone} />,
     tag: hasTier(p) ? 'Preço por quantidade' : p.destaque ? 'Destaque' : cat(p)?.nome ?? 'Produto',
     title: p.nome,
     description: hasTier(p)
       ? `A partir de ${p.qtd_atacado} unidades, ${brl(p.preco_atacado!)} cada.`
       : p.apresentacao || p.descricao || 'Veja os detalhes do produto.',
-    brandLogoSrc: '/pwa-512x512.png',
-    brandName: 'Elevva Pharma',
     promoCode: brl(p.preco_venda),
     href: `/p/${p.slug}`,
   }))
@@ -240,7 +235,7 @@ function Hero({ ct }: { ct: SiteContent }) {
             <div className="orbit orbit-2"><span className="orbit-dot" /></div>
             <div className="orbit orbit-1"><span className="orbit-dot" /></div>
             <div className="absolute inset-[6%] rounded-full bg-gradient-to-br from-cyan-400/40 via-violet-600/40 to-fuchsia-600/40 blur-2xl" />
-            <motion.img src={ct.hero_imagem ? fotoOtimizada(ct.hero_imagem, 640) : '/pwa-512x512.png'} alt="Elevva Pharma Shop" width={288} height={288} decoding="async"
+            <motion.img src={ct.hero_imagem ?? '/pwa-512x512.png'} alt="Elevva Pharma Shop" width={288} height={288} decoding="async"
               animate={reduz ? undefined : { y: [0, -8, 0] }} transition={{ repeat: Infinity, duration: 6, ease: 'easeInOut' }}
               className="relative size-full rounded-full object-cover gold-ring" />
           </motion.div>
@@ -418,7 +413,7 @@ function QuickViewBody({ p, icon, catName, reservations, onClose }: { p: Product
   return (
     <div className="flex flex-col gap-4">
       {catName && <p className="text-[10px] uppercase tracking-[0.3em] text-cyan-300/80">{catName}</p>}
-      <div className="border-glow aspect-[4/3] overflow-hidden rounded-3xl"><ProductVisual product={p} icon={icon} sizes="(max-width: 640px) 100vw, 480px" /></div>
+      <div className="border-glow aspect-[4/3] overflow-hidden rounded-3xl"><ProductVisual product={p} icon={icon} /></div>
       <div className="grid grid-cols-2 gap-3 rounded-2xl bg-white/[.03] p-4 ring-1 ring-white/10">
         <div><p className="text-[10px] uppercase tracking-widest text-white/45">Apresentação</p><p className="mt-0.5 font-medium">{p.apresentacao || '—'}</p></div>
         <div><p className="text-[10px] uppercase tracking-widest text-white/45">Valor da oferta</p><p className="mt-0.5 font-display text-xl font-bold text-gold">{brl(p.preco_venda)}</p></div>

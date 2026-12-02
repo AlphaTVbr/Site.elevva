@@ -2,30 +2,6 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "images": {
-    "sizes": [
-      128,
-      256,
-      384,
-      640,
-      828,
-      1080
-    ],
-    "remotePatterns": [
-      {
-        "protocol": "https",
-        "hostname": "zhbjwllazdfnxwotaafz.supabase.co",
-        "pathname": "^/storage/v1/object/public/.*$"
-      }
-    ],
-    "minimumCacheTTL": 2678400,
-    "qualities": [
-      70
-    ],
-    "formats": [
-      "image/webp"
-    ]
-  },
   "redirects": [
     {
       "source": "/(.*)",

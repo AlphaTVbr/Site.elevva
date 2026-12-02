@@ -32,3 +32,9 @@ export async function prepareImage(file: File, max = 1200, quality = 0.8): Promi
     URL.revokeObjectURL(src)
   }
 }
+
+/** Impressão digital do arquivo (detecta a mesma foto enviada duas vezes). */
+export async function sha256(file: Blob) {
+  const buf = await crypto.subtle.digest('SHA-256', await file.arrayBuffer())
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('')
+}

@@ -1,7 +1,6 @@
 /** PK Assistente: prompt do sistema, data de hoje e declarações das ferramentas (o que o modelo pode pedir). */
 import { ICONES } from './ia'
 import { REGRAS_PEDIDOS } from './iaPedidos'
-import { FERRAMENTAS_PAINEL } from './iaPainel'
 
 export const hoje = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10)   // Brasília
 
@@ -110,6 +109,3 @@ ${REGRAS_PEDIDOS}
 - Configurações sensíveis (horário comercial, conteúdo do site, provedor de frete) e cadastro de equipe só pela tela do painel: indique onde fica.
 - Se não houver ferramenta para algo, diga que ainda não consegue fazer isso pelo chat.`
 
-
-
-/** Executa uma ferramenta. Leitura devolve dados; escrita acrescenta itens à proposta e devolve o resumo. */

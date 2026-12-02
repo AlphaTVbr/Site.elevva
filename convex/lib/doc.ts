@@ -5,4 +5,3 @@ export function saida<T extends { _id: string; _creationTime: number }>(d: T) {
   return { id: _id as string, ...resto }
 }
 export const r2 = (n: number) => Math.round(n * 100) / 100
-export const soDigitos = (t: string | null | undefined) => (t ?? '').replace(/\D/g, '')

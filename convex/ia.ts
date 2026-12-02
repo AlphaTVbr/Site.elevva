@@ -16,9 +16,9 @@ import { action, internalMutation, internalQuery, mutation } from './_generated/
 import { api, internal } from './_generated/api'
 import type { Id } from './_generated/dataModel'
 import { agora, exigirAdmin, perfilLogado, registrar } from './lib/acesso'
-import { ESCRITAS_PAINEL, executarPainel, FERRAMENTAS_PAINEL, LEITURAS_PAINEL, lerPainel, prepararPainel } from './lib/iaPainel'
-import { executarPagamento, executarPedido, FERRAMENTAS_PEDIDOS, prepararPagamento, prepararPedido, REGRAS_PEDIDOS } from './lib/iaPedidos'
-import { brl, filtrar, ICONES, novoPreco, semMarkdown, slugDe, type CampoPreco, type Operacao, type Pendente, type ProdutoResumo, type Turno } from './lib/ia'
+import { executarPainel, FERRAMENTAS_PAINEL } from './lib/iaPainel'
+import { executarPagamento, executarPedido, FERRAMENTAS_PEDIDOS } from './lib/iaPedidos'
+import { semMarkdown, slugDe, type Turno } from './lib/ia'
 import { ferramenta, mensagem, MAX_ITENS, produtosResumo } from './lib/iaPrepara'
 import { base64, gemini, geracao, modeloGemini } from './lib/iaGemini'
 import { FERRAMENTAS, SISTEMA } from './lib/iaPrompt'
@@ -165,8 +165,6 @@ async function executar(ctx: any, acao: { tipo: string; args: any }): Promise<st
     default: throw new ConvexError('Ação desconhecida')
   }
 }
-
-// ───────────── leitura (para a IA) ─────────────
 
 // ───────────── conversa (Gemini) ─────────────
 

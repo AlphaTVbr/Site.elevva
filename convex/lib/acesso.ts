@@ -38,12 +38,3 @@ export async function registrar(
 }
 
 export const agora = () => new Date().toISOString()
-
-/** Id vindo da tela (texto) → Id do Convex, ou null se não for desta tabela. */
-export function idDe<T extends 'profiles' | 'orders' | 'products' | 'categories' | 'shipping_centers' | 'customers' | 'sales_goals'
-  | 'arremate_dinamicas' | 'arremate_itens' | 'arremate_folhas' | 'arremate_vendas' | 'product_images' | 'rifinha_expiradas' | 'shipping_quotes'>(
-  ctx: Ctx, tabela: T, id: string | null | undefined,
-): Id<T> | null {
-  if (!id) return null
-  return ctx.db.normalizeId(tabela, id)
-}

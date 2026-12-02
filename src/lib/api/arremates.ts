@@ -1,5 +1,6 @@
-import type { ArremateDetalhe, ArremateDinamica, ArremateFolha, ArremateItem, ArremateLeitura, ArremateLinha, ArrematePadrao, ArremateVenda, DashboardAcoes } from '../types'
+import type { ArremateDetalhe, ArremateDinamica, ArremateFolha, ArremateItem, ArremateLinha, ArrematePadrao, ArremateVenda, DashboardAcoes } from '../types'
 
+import { sha256 } from '../image'
 /** Vendas de Arremate: só ADM. Nada vira venda antes de `confirmarFolha`. */
 export interface ArrematesApi {
   /** Resumo do período para o dashboard */
@@ -23,16 +24,6 @@ export interface ArrematesApi {
 
 const n2 = (v: unknown) => Math.round(Number(v ?? 0) * 100) / 100
 
-async function sha256(file: Blob) {
-  const buf = await crypto.subtle.digest('SHA-256', await file.arrayBuffer())
-  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('')
-}
-const toBase64 = (blob: Blob) => new Promise<string>((ok, err) => {
-  const r = new FileReader()
-  r.onload = () => ok(String(r.result).split(',')[1] ?? '')
-  r.onerror = () => err(new Error('Não consegui preparar a imagem.'))
-  r.readAsDataURL(blob)
-})
 
 /** Modo demonstração: tudo em memória; a "leitura" da foto é simulada a partir dos itens cadastrados. */
 export function makeArrematesDemo(): ArrematesApi {

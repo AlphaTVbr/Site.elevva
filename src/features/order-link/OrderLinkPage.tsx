@@ -45,7 +45,7 @@ export function OrderLinkPage() {
               const disp = stockState(p, reservations).disponivel
               return (
                 <div key={p.id} className="flex items-center gap-3 py-2">
-                  <div className="size-12 shrink-0 overflow-hidden rounded-lg"><ProductVisual product={p} icon={categories.find((c) => c.id === p.category_id)?.icone} sizes="48px" /></div>
+                  <div className="size-12 shrink-0 overflow-hidden rounded-lg"><ProductVisual product={p} icon={categories.find((c) => c.id === p.category_id)?.icone} /></div>
                   <div className="flex-1 text-sm"><div>{p.nome}</div><div className="text-white/50">{brl(p.preco_venda)} {disp === 0 && '· indisponível'}</div></div>
                   <div className="flex items-center rounded-xl bg-white/5 ring-1 ring-white/10">
                     <button className="grid size-10 place-items-center disabled:opacity-30" aria-label={`Diminuir ${p.nome}`} onClick={() => setQ(p.id, q - 1)} disabled={q === 0}><Minus className="size-4" /></button>

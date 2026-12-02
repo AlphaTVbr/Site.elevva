@@ -35,7 +35,7 @@ export function CartPage() {
             return (
               <motion.div key={l.product_id} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, x: -80 }}>
                 <Card className="flex gap-3 p-3">
-                  <div className="size-20 shrink-0 overflow-hidden rounded-xl"><ProductVisual product={p!} icon={categories.find((c) => c.id === p!.category_id)?.icone} sizes="80px" /></div>
+                  <div className="size-20 shrink-0 overflow-hidden rounded-xl"><ProductVisual product={p!} icon={categories.find((c) => c.id === p!.category_id)?.icone} /></div>
                   <div className="flex flex-1 flex-col">
                     <span className="text-sm font-medium">{p!.nome}</span>
                     {ofertas ? (

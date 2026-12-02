@@ -11,7 +11,6 @@ import type { IaApi } from './ia'
 
 /** Contrato único de dados. Implementado pelo Convex (produção) e pelo modo demonstração (localStorage). */
 export interface Api {
-  mode: 'convex' | 'demo'
   /** Vendas de Arremate (só ADM) */
   arremates: ArrematesApi
   /** Lista misteriosa (inscrição pública + lista do ADM) */

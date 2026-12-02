@@ -4,7 +4,6 @@ import {
 } from 'lucide-react'
 import type { Product } from '../lib/types'
 import { cx } from './ui'
-import { Foto } from './Foto'
 
 export const ICONS: Record<string, LucideIcon> = {
   pill: Pill, droplet: Droplet, sparkles: Sparkles, dumbbell: Dumbbell, leaf: Leaf, heart: Heart, flower: Flower2,
@@ -14,10 +13,9 @@ export const ICONS: Record<string, LucideIcon> = {
 export const ICON_NAMES = Object.keys(ICONS)
 
 /** Foto do produto ou, sem foto, um "holograma" com a cor do produto e o ícone da categoria. */
-/** `sizes`: largura em que a foto aparece (o navegador baixa só o tamanho necessário). */
-export function ProductVisual({ product, icon, className, index = 0, sizes = '(max-width: 640px) 50vw, 320px' }: { product: Product; icon?: string; className?: string; index?: number; sizes?: string }) {
+export function ProductVisual({ product, icon, className, index = 0 }: { product: Product; icon?: string; className?: string; index?: number }) {
   const img = product.images?.[index] ?? product.images?.[0]
-  if (img) return <Foto src={img.url} largura={640} sizes={sizes} alt={product.nome} loading="lazy" className={cx('h-full w-full object-cover', className)} />
+  if (img) return <img src={img.url} alt={product.nome} loading="lazy" className={cx('h-full w-full object-cover', className)} />
   const Icon = ICONS[icon ?? 'package'] ?? Package
   return (
     <div className={cx('relative flex h-full w-full items-center justify-center overflow-hidden', className)}

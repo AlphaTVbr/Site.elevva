@@ -10,7 +10,6 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p convex",
     "test": "vitest run",
     "smoke": "node scripts/smoke.mjs",
-    "seed:sql": "node scripts/gen-seed-sql.mjs",
     "icons": "pwa-assets-generator --preset minimal-2023 public/logo.svg",
     "deploy": "convex deploy --yes && npm run build && wrangler deploy"
   },

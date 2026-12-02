@@ -211,7 +211,6 @@ function deny(): never { throw new Error('Sem permissão') }
 export function createDemoApi(): Api {
   iniciar()
   return {
-    mode: 'demo',
     arremates: makeArrematesDemo(),
     sorteio: makeSorteioDemo(),
     rifinha: makeRifinhaDemo(),

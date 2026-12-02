@@ -1,21 +1,16 @@
 import * as React from "react";
 import { motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, ArrowRight, Tag } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { Foto } from '../Foto'
+import { cx } from "../ui";
 
 // Uma oferta do carrossel
 export interface Offer {
   id: string | number;
-  imageSrc: string;
-  imageAlt: string;
-  /** Opcional: conteúdo no lugar da imagem (ex.: visual do produto sem foto) */
-  media?: React.ReactNode;
+  /** Visual da oferta (foto ou "holograma" do produto) */
+  media: React.ReactNode;
   tag: string;
   title: string;
   description: string;
-  brandLogoSrc: string;
-  brandName: string;
   promoCode?: string;
   href: string;
 }
@@ -41,18 +36,7 @@ const OfferCard = React.forwardRef<HTMLAnchorElement, OfferCardProps>(({ offer, 
   >
     {/* Imagem */}
     <div className="absolute inset-x-0 top-0 h-2/4 overflow-hidden">
-      {offer.media ? (
-        <div className="h-full w-full transition-transform duration-500 group-hover:scale-110">{offer.media}</div>
-      ) : (
-        <Foto
-          src={offer.imageSrc}
-          largura={640}
-          sizes="(max-width: 640px) 80vw, 320px"
-          alt={offer.imageAlt}
-          loading="lazy"
-          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
-        />
-      )}
+      <div className="h-full w-full transition-transform duration-500 group-hover:scale-110">{offer.media}</div>
     </div>
     {/* Conteúdo */}
     <div className="absolute bottom-0 left-0 right-0 h-2/4 bg-card p-5 flex flex-col justify-between">
@@ -67,9 +51,9 @@ const OfferCard = React.forwardRef<HTMLAnchorElement, OfferCardProps>(({ offer, 
 
       <div className="flex items-center justify-between pt-4 border-t border-border">
         <div className="flex items-center gap-3 min-w-0">
-          <img src={offer.brandLogoSrc} alt="" className="w-8 h-8 shrink-0 rounded-full bg-muted" />
+          <img src="/pwa-512x512.png" alt="" className="w-8 h-8 shrink-0 rounded-full bg-muted" />
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-card-foreground truncate">{offer.brandName}</p>
+            <p className="text-xs font-semibold text-card-foreground truncate">Elevva Pharma</p>
             {offer.promoCode && <p className="text-xs text-muted-foreground truncate">{offer.promoCode}</p>}
           </div>
         </div>
@@ -103,8 +87,8 @@ const OfferCarousel = React.forwardRef<HTMLDivElement, OfferCarouselProps>(
       "absolute top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-background/60 backdrop-blur-sm border border-border flex items-center justify-center text-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-300 hover:bg-background/90";
 
     return (
-      <div ref={ref} className={cn("relative w-full group", className)} {...props}>
-        <button onClick={() => scroll("left")} className={cn(navBtn, "left-0")} aria-label="Ofertas anteriores">
+      <div ref={ref} className={cx("relative w-full group", className)} {...props}>
+        <button onClick={() => scroll("left")} className={cx(navBtn, "left-0")} aria-label="Ofertas anteriores">
           <ChevronLeft className="w-6 h-6" />
         </button>
 
@@ -114,7 +98,7 @@ const OfferCarousel = React.forwardRef<HTMLDivElement, OfferCarouselProps>(
           ))}
         </div>
 
-        <button onClick={() => scroll("right")} className={cn(navBtn, "right-0")} aria-label="Próximas ofertas">
+        <button onClick={() => scroll("right")} className={cx(navBtn, "right-0")} aria-label="Próximas ofertas">
           <ChevronRight className="w-6 h-6" />
         </button>
       </div>

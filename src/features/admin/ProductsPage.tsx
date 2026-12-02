@@ -5,7 +5,6 @@ import { useCatalog } from '../../lib/store'
 import { brl, precoPorUnidade, slugify } from '../../lib/format'
 import { Button, Card, Field, Input, Select, Sheet, Spinner, Textarea, cx, toast } from '../../components/ui'
 import { ProductVisual } from '../../components/ProductVisual'
-import { Foto } from '../../components/Foto'
 import { hasDims, type Category, type Product } from '../../lib/types'
 
 type Draft = Partial<Product> & { custo?: number }
@@ -51,7 +50,7 @@ export function ProductsPage() {
           return (
             <button key={p.id} onClick={() => setEdit({ ...p })} className="w-full min-w-0 text-left">
               <Card className={cx('flex gap-3 p-3 hover:ring-1 hover:ring-cyan-400/40', !p.ativo && 'opacity-50')}>
-                <div className="size-16 shrink-0 overflow-hidden rounded-xl"><ProductVisual product={p} icon={cats.find((c) => c.id === p.category_id)?.icone} sizes="64px" /></div>
+                <div className="size-16 shrink-0 overflow-hidden rounded-xl"><ProductVisual product={p} icon={cats.find((c) => c.id === p.category_id)?.icone} /></div>
                 <div className="min-w-0 flex-1 text-sm">
                   <div className="truncate font-medium">{p.nome}</div>
                   <div className="text-white/50">{cats.find((c) => c.id === p.category_id)?.nome ?? 'Sem categoria'}{!p.ativo && ' · inativo'}</div>
@@ -116,7 +115,7 @@ function ReorderList({ list, cats, onDone }: { list: Product[]; cats: Category[]
               onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
               onBlur={(e) => { const n = parseInt(e.currentTarget.value, 10); if (Number.isFinite(n) && n - 1 !== i) mover(i, n - 1); else e.currentTarget.value = String(i + 1) }}
               className="h-9 w-10 shrink-0 rounded-lg bg-white/5 text-center text-sm font-semibold outline-none ring-1 ring-white/10 focus:ring-cyan-400/60" />
-            <div className="size-10 shrink-0 overflow-hidden rounded-lg"><ProductVisual product={p} icon={cats.find((c) => c.id === p.category_id)?.icone} sizes="64px" /></div>
+            <div className="size-10 shrink-0 overflow-hidden rounded-lg"><ProductVisual product={p} icon={cats.find((c) => c.id === p.category_id)?.icone} /></div>
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-medium">{p.nome}</div>
               <div className="truncate text-[11px] text-white/45">{cats.find((c) => c.id === p.category_id)?.nome ?? 'Sem categoria'}{p.destaque ? ' · destaque' : ''}{!p.ativo ? ' · inativo' : ''}</div>
@@ -248,7 +247,7 @@ function ProductEditor({ draft, cats, products, onClose, onSaved }: { draft: Dra
             <div className="flex flex-wrap gap-2">
               {current?.images.map((im) => (
                 <div key={im.id} className="relative size-20 overflow-hidden rounded-xl">
-                  <Foto src={im.url} largura={256} sizes="80px" max={256} className="h-full w-full object-cover" alt="" />
+                  <img src={im.url} className="h-full w-full object-cover" alt="" />
                   <button className="absolute right-1 top-1 rounded-full bg-black/70 p-1" onClick={async () => { await api.deleteProductImage(d.id!, im.id); await onSaved() }}><Trash2 className="size-3" /></button>
                 </div>
               ))}
