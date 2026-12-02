@@ -44,14 +44,12 @@ export async function ferramenta(ctx: any, nome: string, args: any, turno: Turno
       })) }
     }
     case 'ver_pedido': {
-      const todos: any[] = await ctx.runQuery(api.pedidos.listar, {})
-      const c = String(args.codigo ?? '').trim().toLowerCase()
-      const o = todos.find((x) => x.id === args.codigo || String(x.codigo).toLowerCase() === c)
+      const o: any = await ctx.runQuery(api.pedidos.porReferencia, { ref: String(args.codigo ?? '') })
       if (!o) return { erro: 'Pedido não encontrado' }
       return {
         id: o.id, codigo: o.codigo, status: o.status, cliente: o.cliente_nome, telefone: o.cliente_telefone, endereco: o.endereco,
         itens: (o.order_items ?? []).map((i: any) => ({ nome: i.nome, qtd: i.qtd, preco_unit: i.preco_unit })),
-        subtotal: o.subtotal, desconto: o.desconto_valor, frete: o.frete_valor, total: o.total, pagamento: o.forma_pagamento,
+        subtotal: o.subtotal, desconto_pct: o.desconto_pct, frete: o.frete_sedex_valor, total: o.total, pagamento: o.forma_pagamento,
         pago_valor: o.pago_valor, pago_em: o.pago_em, entrega: o.entrega, rastreio: o.rastreio, observacao: o.observacao, criado_em: o.created_at,
       }
     }

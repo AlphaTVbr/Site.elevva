@@ -28,7 +28,6 @@ export const MUTACOES: Record<Ref, FunctionReference<'mutation'>> = {
   'admin.salvarCentro': api.admin.salvarCentro,
 }
 
-const sem = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
 const sn = (b: unknown) => (b ? 'sim' : 'não')
 const rotulo = (st: string) => ROTULO_STATUS[st as Status] ?? st
 const DIA = /^\d{4}-\d{2}-\d{2}$/
@@ -142,11 +141,7 @@ function propor(pend: Pendente[], titulo: string, linhas: Linha[], ref: Ref, arg
   return { prévia_criada: true, mudancas: linhas.map((l) => `${l.rotulo}: ${l.antes ? l.antes + ' → ' : ''}${l.depois}`) }
 }
 
-async function acharPedido(ctx: any, ref: unknown) {
-  const todos: any[] = await ctx.runQuery(api.pedidos.listar, {})
-  const r = sem(ref).replace(/^#/, '')
-  return todos.find((x) => x.id === ref || sem(x.codigo) === r) ?? null
-}
+const acharPedido = (ctx: any, ref: unknown): Promise<any> => ctx.runQuery(api.pedidos.porReferencia, { ref: String(ref ?? '') })
 
 export async function prepararPainel(ctx: any, nome: string, a: any, pend: Pendente[]): Promise<unknown> {
   switch (nome) {

@@ -1,8 +1,8 @@
 /** PK Assistente: prompt do sistema, data de hoje e declarações das ferramentas (o que o modelo pode pedir). */
-import { ICONES_CATEGORIA } from './regras'
+import { diaSP, ICONES_CATEGORIA } from './regras'
 import { REGRAS_PEDIDOS } from './iaPedidos'
 
-export const hoje = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10)   // Brasília
+export const hoje = () => diaSP(Date.now())
 
 /** Declarações das ferramentas (formato do Gemini). */
 export const FERRAMENTAS = [

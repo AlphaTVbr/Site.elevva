@@ -12,10 +12,10 @@
  */
 import { ConvexError, v } from 'convex/values'
 import { getFunctionName } from 'convex/server'
-import { action, internalMutation, internalQuery, mutation } from './_generated/server'
+import { action, internalMutation, mutation } from './_generated/server'
 import { api, internal } from './_generated/api'
 import type { Id } from './_generated/dataModel'
-import { agora, exigirAdmin, perfilLogado, registrar } from './lib/acesso'
+import { agora, exigirAdmin, registrar } from './lib/acesso'
 import { executarPainel, FERRAMENTAS_PAINEL } from './lib/iaPainel'
 import { executarPagamento, executarPedido, FERRAMENTAS_PEDIDOS } from './lib/iaPedidos'
 import { semMarkdown, type Turno } from './lib/ia'
@@ -29,14 +29,6 @@ const MAX_MENSAGENS = 20
 const MAX_PASSOS = 6
 
 // ───────────── quem pode ─────────────
-
-export const quemSou = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    const p = await perfilLogado(ctx)
-    return p && p.role === 'admin' ? { id: p._id as string, nome: p.nome } : null
-  },
-})
 
 /** URL para enviar prints/fotos ao chat. */
 export const urlEnvio = mutation({
@@ -53,11 +45,11 @@ export const criarProposta = internalMutation({
   handler: async (ctx, a) => {
     const eu = await exigirAdmin(ctx)
     const t = Date.now()
+    const expira_em = new Date(t + VALIDADE_MIN * 60_000).toISOString()
     const id = await ctx.db.insert('ia_propostas', {
-      criado_por: eu._id, status: 'pendente', titulo: a.titulo.slice(0, 200), itens: a.itens,
-      expira_em: new Date(t + VALIDADE_MIN * 60_000).toISOString(), created_at: new Date(t).toISOString(),
+      criado_por: eu._id, status: 'pendente', titulo: a.titulo.slice(0, 200), itens: a.itens, expira_em, created_at: new Date(t).toISOString(),
     })
-    return id as string
+    return { id: id as string, expira_em }
   },
 })
 
@@ -72,7 +64,7 @@ export const iniciarExecucao = internalMutation({
     if (p.status !== 'pendente') throw new ConvexError(p.status === 'executada' ? 'Esta alteração já foi feita' : 'Esta proposta não está mais disponível')
     if (p.expira_em < agora()) {
       await ctx.db.patch(p._id, { status: 'cancelada' })
-      throw new ConvexError('A prévia venceu (30 min). Peça de novo ao PK Assistente uma prévia atualizada.')
+      throw new ConvexError(`A prévia venceu (${VALIDADE_MIN} min). Peça de novo ao PK Assistente uma prévia atualizada.`)
     }
     await ctx.db.patch(p._id, { status: 'executando' })
     return { titulo: p.titulo, itens: p.itens }
@@ -107,7 +99,7 @@ type Resultado = { rotulo: string; ok: boolean; erro?: string; info?: string }
 export const confirmar = action({
   args: { id: v.string() },
   handler: async (ctx, a): Promise<{ resultado: Resultado[] }> => {
-    const eu: { id: string } | null = await ctx.runQuery(internal.ia.quemSou, {})
+    const eu: { id: string } | null = await ctx.runQuery(internal.equipe.admLogado, {})
     if (!eu) throw new ConvexError('Sem permissão para esta ação')
     const p: { itens: { rotulo: string; acao: any; esperado?: any }[] } = await ctx.runMutation(internal.ia.iniciarExecucao, { id: a.id })
     const atuais = await produtosResumo(ctx)
@@ -178,7 +170,7 @@ const vMensagem = v.object({
 export const conversar = action({
   args: { mensagens: v.array(vMensagem) },
   handler: async (ctx, a): Promise<{ texto: string; modelo: string | null; proposta: null | { id: string; titulo: string; itens: { rotulo: string; antes: string; depois: string; imagens?: string[] }[]; expira_em: string } }> => {
-    const eu: { id: string; nome: string } | null = await ctx.runQuery(internal.ia.quemSou, {})
+    const eu: { id: string; nome: string } | null = await ctx.runQuery(internal.equipe.admLogado, {})
     if (!eu) throw new ConvexError('Sem permissão para esta ação')
     const msgs = a.mensagens.slice(-MAX_MENSAGENS)
     if (!msgs.length || msgs.at(-1)!.papel !== 'usuario') throw new ConvexError('Mensagem vazia')
@@ -260,8 +252,8 @@ export const conversar = action({
       pend.sort((x, y) => Number(!!y.categoria) - Number(!!x.categoria))   // categoria nova antes do produto que a usa
       const titulo = pend.length === 1 ? pend[0].titulo : pend.map((p) => p.titulo).join(' + ')
       const itens = pend.flatMap((p) => p.itens).slice(0, MAX_ITENS)
-      const id: string = await ctx.runMutation(internal.ia.criarProposta, { titulo, itens })
-      proposta = { id, titulo, itens: itens.map(({ rotulo, antes, depois, imagens }) => ({ rotulo, antes, depois, ...(imagens ? { imagens } : {}) })), expira_em: new Date(Date.now() + VALIDADE_MIN * 60_000).toISOString() }
+      const { id, expira_em }: { id: string; expira_em: string } = await ctx.runMutation(internal.ia.criarProposta, { titulo, itens })
+      proposta = { id, titulo, itens: itens.map(({ rotulo, antes, depois, imagens }) => ({ rotulo, antes, depois, ...(imagens ? { imagens } : {}) })), expira_em }
     }
     return { texto: semMarkdown(texto) || (proposta ? 'Preparei a alteração abaixo. Confira e confirme.' : 'Não entendi. Pode explicar de outro jeito?'), modelo: modeloUsado, proposta }
   },

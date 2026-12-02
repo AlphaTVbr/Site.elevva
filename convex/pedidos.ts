@@ -86,6 +86,22 @@ export const obter = query({
   },
 })
 
+/** Pedido pelo id ou pelo código ("#A1B2C3", maiúsculas ou não); null se não existir ou se a pessoa não puder ver. */
+export const porReferencia = query({
+  args: { ref: v.string() },
+  handler: async (ctx, a) => {
+    const eu = await exigirEquipe(ctx)
+    const ref = a.ref.trim().replace(/^#/, '')
+    const oid = ctx.db.normalizeId('orders', ref)
+    const o = (oid && (await ctx.db.get(oid)))
+      ?? (await ctx.db.query('orders').withIndex('por_codigo', (q) => q.eq('codigo', ref.toUpperCase())).first())
+      ?? (await ctx.db.query('orders').withIndex('por_codigo', (q) => q.eq('codigo', ref)).first())
+    if (!o || !podeVer(eu, o)) return null
+    const d = await comDetalhes(ctx, o)
+    return eu.role === 'admin' ? d : { ...d, order_items: d.order_items.map((i) => ({ ...i, custo_unit: undefined })) }
+  },
+})
+
 /** Marcador barato que muda a cada alteração em qualquer pedido (painel em tempo real). */
 export const versao = query({
   args: {},

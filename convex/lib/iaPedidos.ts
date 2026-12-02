@@ -8,10 +8,9 @@
 import { ConvexError } from 'convex/values'
 import { api } from '../_generated/api'
 import { brl, fone, type Pendente } from './ia'
-import { brPhone, cent, digitos, precoDaLinha, telefoneValido } from './regras'
+import { brPhone, cent, diaSP, digitos, precoDaLinha, semAcento, telefoneValido } from './regras'
 import { descontoParaCobrar, recusaPagamento, ROTULO_PAGAMENTO, ROTULO_STATUS, totalDoPedido, type Status } from './pedido'
 
-const sem = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
 
 export const FERRAMENTAS_PEDIDOS = [
   {
@@ -68,8 +67,8 @@ function escolherFrete(r: Cotacao, entrega: string, servico?: string, centro?: s
     return { key: 'motoboy', valor: 0, texto: `Motoboy (${r.motoboy.centro?.nome ?? 'centro'})` }
   }
   let ops = [...(r.opcoes ?? [])]
-  if (servico) ops = ops.filter((o) => sem(o.servico).includes(sem(servico)))
-  if (centro) ops = ops.filter((o) => sem(o.centro?.nome).includes(sem(centro)))
+  if (servico) ops = ops.filter((o) => semAcento(o.servico).includes(semAcento(servico)))
+  if (centro) ops = ops.filter((o) => semAcento(o.centro?.nome).includes(semAcento(centro)))
   ops.sort((a, b) => a.valor - b.valor)
   const o = ops[0]
   if (!o) {
@@ -156,7 +155,7 @@ export async function prepararPedido(ctx: any, a: any, pend: Pendente[]) {
   const desconto = cent(totalCheio - totalDoPedido({ subtotal, desconto_pct: descontoParaCobrar({ subtotal, total: totalCheio }, valor), frete_sedex_valor: frete?.valor }))
   const final = a.entrega === 'motoboy' ? 'Pago · aguardando entrega (motoboy)' : 'Pago'
   const todas = [
-    ...parecidos.map((o) => ({ rotulo: '⚠ Possível repetido', antes: '', depois: `Pedido #${o.codigo} de ${new Date(o.created_at).toLocaleDateString('pt-BR')} · ${brl(o.pago_valor ?? o.total)}` })),
+    ...parecidos.map((o) => ({ rotulo: '⚠ Possível repetido', antes: '', depois: `Pedido #${o.codigo} de ${diaSP(Date.parse(o.created_at)).split('-').reverse().join('/')} · ${brl(o.pago_valor ?? o.total)}` })),
     { rotulo: 'Cliente', antes: '', depois: `${nome} · ${fone(tel)}` },
     ...(end ? [{ rotulo: 'Endereço', antes: '', depois: end }] : []),
     ...linhas,
@@ -209,9 +208,7 @@ export async function executarPedido(ctx: any, a: any): Promise<string> {
 }
 
 export async function prepararPagamento(ctx: any, a: any, pend: Pendente[]) {
-  const todos: any[] = await ctx.runQuery(api.pedidos.listar, {})
-  const ref = sem(a.pedido).replace(/^#/, '')
-  const o = todos.find((x) => x.id === a.pedido || sem(x.codigo) === ref)
+  const o: any = await ctx.runQuery(api.pedidos.porReferencia, { ref: String(a.pedido ?? '') })
   if (!o) return { erro: 'Pedido não encontrado; use buscar_pedidos' }
   // a IA assume o pedido do site sozinha antes de confirmar (executarPagamento); fora isso vale a regra do painel
   if (o.status !== 'aguardando_atendimento' && recusaPagamento(o.status)) return { erro: `Pedido #${o.codigo} está "${ROTULO_STATUS[o.status as Status]}" e não pode ser confirmado como pago` }

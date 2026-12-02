@@ -3,7 +3,7 @@
  * Regras herdadas da v1 (Edge Function admin-users + set_absent/set_vende/set_avatar/public_sellers).
  */
 import { ConvexError, v } from 'convex/values'
-import { internalMutation, mutation, query, type MutationCtx } from './_generated/server'
+import { internalMutation, internalQuery, mutation, query, type MutationCtx } from './_generated/server'
 import { components } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
 import { agora, exigirAdmin, exigirEquipe, perfilLogado, registrar } from './lib/acesso'
@@ -261,5 +261,14 @@ export const definirFoto = mutation({
     }
     await ctx.db.patch(eu._id, { avatar_url: url, avatar_storage: a.storageId ?? undefined })
     return url
+  },
+})
+
+/** ADM logado, para as actions (que não leem o banco direto); null para quem não é ADM. */
+export const admLogado = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const p = await perfilLogado(ctx)
+    return p?.role === 'admin' ? { id: p._id as string, nome: p.nome } : null
   },
 })

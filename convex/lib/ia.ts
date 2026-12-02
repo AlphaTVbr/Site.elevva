@@ -3,14 +3,13 @@
  * filtro de produtos e formatação da prévia. Testadas em tests/backend/ia.test.ts.
  */
 import type { Id } from '../_generated/dataModel'
-import { cent } from './regras'
+import { brl as reais, brPhone, cent, semAcento as sem } from './regras'
 
 export type Operacao = 'percentual' | 'somar' | 'definir'
 export type CampoPreco = 'preco_venda' | 'preco_atacado'
 
 /** "12,9" → R$ 12,90; null → "—". */
-export const brl = (n: number | null | undefined) =>
-  n == null ? '—' : 'R$ ' + n.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+export const brl = (n: number | null | undefined) => (n == null ? '—' : reais(n))
 
 /**
  * Preço novo. `terminarEm` (0 a 0,99) arredonda PARA CIMA até o próximo valor com esses centavos
@@ -28,8 +27,6 @@ export function novoPreco(atual: number, op: Operacao, valor: number, terminarEm
   }
   return n > 0 ? n : null
 }
-
-const sem = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
 /** Busca por nome: todas as palavras precisam aparecer (sem acento, sem maiúsculas). */
 export function casaBusca(nome: string, busca: string | null | undefined) {
@@ -60,7 +57,7 @@ export type Turno = { pend: Pendente[]; anexos: Id<'_storage'>[] }
 
 /** Telefone para exibir: (21) 99999-0001. */
 export const fone = (t: string) => {
-  const d = t.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '')
+  const d = brPhone(t)
   return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : t
 }
 

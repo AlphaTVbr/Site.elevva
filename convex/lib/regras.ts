@@ -3,6 +3,8 @@
  * telefone, carrinho, preço, dinheiro, fuso de São Paulo, horário comercial e distância. O ciclo do pedido fica em ./pedido.
  */
 export const digitos = (t: unknown) => String(t ?? '').replace(/\D/g, '')
+/** Texto para comparar: sem acento, minúsculo e sem espaços nas pontas. */
+export const semAcento = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
 
 /** Telefone brasileiro só com dígitos, sem o 55 do país e sem o 0 da operadora. */
 export function brPhone(p: unknown) {

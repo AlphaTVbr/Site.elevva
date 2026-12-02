@@ -7,7 +7,7 @@ import { ConvexError, v } from 'convex/values'
 import { action, internalMutation, internalQuery } from './_generated/server'
 import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
-import { agora, perfilLogado } from './lib/acesso'
+import { agora } from './lib/acesso'
 import { config } from './lib/base'
 import { estaAEnviar } from './lib/pedido'
 import { brl, digitos } from './lib/regras'
@@ -41,14 +41,6 @@ type Montado = {
 }
 
 // ───────────── dados (internos) ─────────────
-
-export const ator = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    const p = await perfilLogado(ctx)
-    return p?.role === 'admin' ? { id: p._id as string, nome: p.nome } : null
-  },
-})
 
 /** Junta o pedido, o cliente e o centro e confere se dá para gerar a etiqueta. */
 export const montar = internalQuery({
@@ -164,7 +156,7 @@ const falha = (mensagem: string): Resposta => ({ erro: true, mensagem })
 export const executar = action({
   args: { acao: v.string(), orderId: v.string(), documento: v.optional(v.string()), motivo: v.optional(v.string()) },
   handler: async (ctx, a): Promise<Resposta> => {
-    const eu: { id: string; nome: string } | null = await ctx.runQuery(internal.etiqueta.ator, {})
+    const eu: { id: string; nome: string } | null = await ctx.runQuery(internal.equipe.admLogado, {})
     if (!eu) return falha('Apenas ADM pode gerar etiquetas.')
     const atorId = eu.id as Id<'profiles'>
     const ev = (extra: { acao?: string; depois?: unknown; nota?: string }) => ({ atorId, atorNome: eu.nome, ...extra })
