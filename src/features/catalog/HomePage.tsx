@@ -1,6 +1,6 @@
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, useTransform } from 'framer-motion'
-import { ArrowRight, ArrowUpDown, ChevronDown, ChevronRight, Eye, Plus, Search, Sparkles } from 'lucide-react'
+import { ArrowRight, ArrowUpDown, Check, ChevronDown, ChevronRight, Eye, Search, ShoppingBag, Sparkles } from 'lucide-react'
 import { useContent, type SiteContent, type Badge } from '../../lib/content'
 import { siteIcon } from '../../components/siteIcons'
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
@@ -361,6 +361,9 @@ function ProductCard({ p, i, icon, catName, reservations, onDetails }: {
   p: Product; i: number; icon?: string; catName?: string; reservations: Reservation[]; onDetails: () => void
 }) {
   const { canAdd, add, disponivel } = useAdd(p, reservations)
+  const [added, setAdded] = useState(false)
+  useEffect(() => { if (!added) return; const t = setTimeout(() => setAdded(false), 1500); return () => clearTimeout(t) }, [added])
+  const onAdd = (e: React.MouseEvent) => { e.stopPropagation(); add(); setAdded(true) }
   return (
     <motion.div initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-40px' }}
       transition={{ delay: (i % 4) * 0.07, duration: 0.55, ease: [0.16, 1, 0.3, 1] }}>
@@ -385,13 +388,15 @@ function ProductCard({ p, i, icon, catName, reservations, onDetails }: {
           <StockTag product={p} reservations={reservations} />
           <span className="mt-auto pt-2 font-display text-lg font-bold text-gold sm:text-xl">{brl(p.preco_venda)}</span>
           <PriceTier p={p} />
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <button onClick={onDetails} className="h-10 rounded-xl bg-white/[.04] text-xs ring-1 ring-white/10 transition hover:bg-white/10 hover:ring-cyan-400/40">Detalhes</button>
-            <motion.button whileTap={{ scale: 0.92 }} disabled={!canAdd} onClick={add}
-              className="flex h-10 items-center justify-center gap-1 rounded-xl btn-neon text-xs font-semibold disabled:opacity-30">
-              <Plus className="size-3.5" /> Adicionar
-            </motion.button>
-          </div>
+          <motion.button whileTap={{ scale: 0.95 }} disabled={!canAdd && !added} onClick={onAdd}
+            aria-label={`Adicionar ${p.nome} ao carrinho`}
+            className="mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-xl btn-neon text-sm font-semibold disabled:opacity-30">
+            {added
+              ? <><Check className="size-4" /> Adicionado</>
+              : disponivel === 0
+                ? 'Esgotado'
+                : <><ShoppingBag className="size-4" /> Adicionar</>}
+          </motion.button>
         </div>
       </TiltCard>
     </motion.div>
