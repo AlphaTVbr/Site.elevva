@@ -10,7 +10,7 @@ npm install
 npm run dev
 ```
 
-Abra http://localhost:5173. **Sem as chaves do Supabase o site roda em modo demonstração.** Nesse modo os dados ficam salvos só no navegador e as regras de estoque, reserva e permissão funcionam do mesmo jeito que no banco.
+Abra http://localhost:5173. **Sem as variáveis do Convex (`VITE_CONVEX_URL` e `VITE_CONVEX_SITE_URL`) o site roda em modo demonstração.** Nesse modo os dados ficam salvos só no navegador e as regras de estoque, reserva e permissão funcionam do mesmo jeito que no banco.
 Para entrar no painel, vá em `/login` e clique em **Ana (ADM)**, **Bruno** ou **Carla**. A senha de todos é `demo1234`.
 
 ### Roteiro de teste
@@ -34,20 +34,20 @@ Para entrar no painel, vá em `/login` e clique em **Ana (ADM)**, **Bruno** ou *
 ## Regras implementadas
 | Regra | Onde |
 |---|---|
-| Reserva de 4 h; quando vence vira "reserva expirada" e o estoque volta | `create_order`, `expire_reservations` (pg_cron a cada 5 min) |
-| "Última unidade, reservada por outro cliente" + horário de liberação | `catalog_reservations()` e `StockTag` |
+| Reserva de 4 h; quando vence vira "reserva expirada" e o estoque volta | `loja.criarPedidoInterno`, `rotinas.reservas` (a cada 1 min) |
+| "Última unidade, reservada por outro cliente" + horário de liberação | `loja.reservas` e `StockTag` |
 | Carrinho não reserva; só o pedido enviado reserva (não trava venda à toa) | checkout |
-| Vendedor ou ADM pode estender a reserva por +4 h (fica registrado) | `extend_reservation` |
-| Cancelado e reserva expirada devolvem o estoque | `set_order_status`, `restore_order_stock` |
-| Preço sempre vem do banco: o vendedor não dá desconto | `create_order` |
+| Vendedor ou ADM pode estender a reserva por +4 h (fica registrado) | `pedidos.estenderReserva` |
+| Cancelado e reserva expirada devolvem o estoque | `pedidos.definirStatus`, `devolverEstoque` |
+| Preço sempre vem do banco: o vendedor não dá desconto | `precoDaLinha` (`convex/lib/regras.ts`) |
 | Oferta progressiva (3 pacotes em um produto: a quantidade escolhida define o preço total; cada unidade sai mais barata que a opção anterior) | `precoDaLinha` (`convex/lib/regras.ts`), validação em `salvarProduto`, editor no painel (Produtos) |
-| Desconto em % só pelo ADM, com registro | `apply_discount` + `audit_log` |
-| Pagamento confirmado pelo vendedor vale na hora, com quem e quando | `confirm_payment` |
-| Frete de motoboy e Sedex fica fora do total, do caixa e das metas | `orders.total` só tem produtos |
-| Cliente recorrente: endereço mascarado (privacidade) | `lookup_customer` |
+| Desconto em % só pelo ADM, com registro | `pedidos.aplicarDesconto` + Histórico |
+| Pagamento confirmado pelo vendedor vale na hora, com quem e quando | `pedidos.confirmarPagamento` |
+| Frete fica fora do caixa e das metas (o total do pedido soma o Sedex; o motoboy é combinado à parte) | `totalDoPedido`, `dividirPagamento` (`convex/lib/pedido.ts`) |
+| Cliente recorrente: endereço mascarado (privacidade) | rota `/loja/cliente` (`convex/http.ts`) |
 | Custo nunca vai para o cliente | tabela `product_costs` (só ADM) |
-| Link do vendedor: 24 h, uso único, pré-preenchido ou livre | `order_links`, `/f/:token` |
-| Remover vendedor bloqueia o login e preserva as vendas | Edge Function `admin-users` |
+| Link do vendedor: 24 h, uso único, pré-preenchido ou livre | `pedidos.criarLink`, `/f/:token` |
+| Remover vendedor bloqueia o login e preserva as vendas | `equipe.remover` |
 
 ## Fase 2: gestão e indicadores
 | Tela | O que tem |
