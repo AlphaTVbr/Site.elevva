@@ -73,7 +73,7 @@ export function SorteioAdminPage() {
       <Link to="/painel/dashboard" className="text-sm text-white/50 underline">Voltar ao painel</Link>
 
       <header className="mt-5 flex items-center gap-4">
-        <img src="/elevva-512.webp" alt="" width={56} height={56} className="gold-ring size-14 shrink-0 rounded-full" />
+        <img src="/pwa-512x512.png" alt="" width={56} height={56} className="gold-ring size-14 shrink-0 rounded-full" />
         <div className="min-w-0">
           <h1 className="font-display text-2xl font-bold tracking-wide text-gold">Lista misteriosa</h1>
           <p className="text-sm text-white/55">Participantes do presente de gratidão</p>

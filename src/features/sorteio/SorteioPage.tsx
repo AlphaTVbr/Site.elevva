@@ -26,7 +26,7 @@ function Selo() {
           </textPath>
         </text>
       </svg>
-      <img src="/elevva-512.webp" alt="" width={112} height={112} className="gold-ring absolute inset-[21%] size-[58%] rounded-full" />
+      <img src="/pwa-512x512.png" alt="" width={112} height={112} className="gold-ring absolute inset-[21%] size-[58%] rounded-full" />
     </div>
   )
 }
