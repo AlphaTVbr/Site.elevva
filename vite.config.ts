@@ -29,7 +29,7 @@ export default defineConfig({
     registerType: 'autoUpdate',
     injectRegister: 'auto',
     devOptions: { enabled: true, type: 'module' },
-    includeAssets: ['favicon.ico', 'apple-touch-icon-180x180.png', 'elevva-512.webp'],
+    includeAssets: ['favicon.ico', 'apple-touch-icon-180x180.png', 'pwa-512x512.png'],
     manifest: {
       name: 'Elevva Pharma Shop',
       short_name: 'Elevva',
