@@ -15,6 +15,7 @@ import {
   descontoParaCobrar, DESCONTO_MAX_PCT, dividirPagamento, estaAberto, estaAEnviar, estaPago, LINK_HORAS, recusaMudanca, recusaPagamento,
   STATUS_COM_DESCONTO, totalDoPedido,
 } from '../../../convex/lib/pedido'
+import { CONFIG_PADRAO } from '../../../convex/lib/configuracoes'
 import { cepCoords } from '../geo'
 
 const KEY = 'elevva-demo-v3'
@@ -60,8 +61,8 @@ const money = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', curr
 function fresh(): DB {
   return {
     settings: {
-      nome_loja: 'Elevva Pharma Shop', whatsapp_loja: '11999990000', origem_cep: '01310100', origem_cidade: 'São Paulo',
-      origem_uf: 'SP', origem_lat: -23.5613, origem_lng: -46.6565, raio_motoboy_km: 40, reserva_horas: 4, max_parcelas: 12,
+      ...CONFIG_PADRAO, whatsapp_loja: '11999990000', origem_cep: '01310100', origem_cidade: 'São Paulo',
+      origem_uf: 'SP', origem_lat: -23.5613, origem_lng: -46.6565,
     },
     profiles: DEMO_USERS.map((u) => ({ ...u, ativo: true, removido_em: null })),
     categories: SEED_CATEGORIES.map((c: any) => ({ ...c, ativo: true })),
@@ -345,7 +346,7 @@ export function createDemoApi(): Api {
       const pos = await cepCoords(d)
       if (!pos) r = { ...base, modalidade: 'a_combinar', motivo: 'Não foi possível localizar o CEP' }
       else {
-        const fator = db.settings.fator_rota ?? 1.3
+        const fator = db.settings.fator_rota ?? CONFIG_PADRAO.fator_rota
         const best = centers.map((c) => ({ c, km: Math.round(haversineKm(pos, { lat: c.lat!, lng: c.lng! }) * fator * 10) / 10 })).sort((a, b) => a.km - b.km)[0]
         r = best && best.km <= db.settings.raio_motoboy_km
           ? { ...base, modalidade: 'motoboy', centro: { id: best.c.id, nome: best.c.nome, cidade: best.c.cidade, uf: best.c.uf }, distancia_km: best.km }
@@ -417,7 +418,7 @@ export function createDemoApi(): Api {
       if (d.length !== 8) return { quote_id: null, opcoes: [], motoboy: null, erros: [], invalido: 'CEP inválido. Confira os 8 números.' }
       const centers = (db.centers ?? DEMO_CENTERS).filter((c) => c.ativo && c.lat != null && c.lng != null)
       const pos = await cepCoords(d)
-      const fator = db.settings.fator_rota ?? 1.3
+      const fator = db.settings.fator_rota ?? CONFIG_PADRAO.fator_rota
       const dist = pos ? centers.map((c) => ({ c, km: Math.round(haversineKm(pos, { lat: c.lat!, lng: c.lng! }) * fator * 10) / 10 })).sort((a, b) => a.km - b.km) : []
       const ref = (c: ShippingCenter) => ({ id: c.id, nome: c.nome, cidade: c.cidade, uf: c.uf })
       const perto = dist.find((x) => x.km <= db.settings.raio_motoboy_km)

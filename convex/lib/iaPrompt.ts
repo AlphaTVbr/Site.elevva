@@ -1,5 +1,5 @@
 /** PK Assistente: prompt do sistema, data de hoje e declarações das ferramentas (o que o modelo pode pedir). */
-import { ICONES } from './ia'
+import { ICONES_CATEGORIA } from './regras'
 import { REGRAS_PEDIDOS } from './iaPedidos'
 
 export const hoje = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10)   // Brasília
@@ -91,7 +91,7 @@ export const FERRAMENTAS = [
     description: 'PREPARA (não executa) a criação de uma categoria (sem categoria_id) ou a edição de uma existente (com categoria_id).',
     parameters: { type: 'OBJECT', properties: {
       categoria_id: { type: 'STRING' }, nome: { type: 'STRING' }, ativo: { type: 'BOOLEAN' }, ordem: { type: 'NUMBER' },
-      icone: { type: 'STRING', enum: ICONES },
+      icone: { type: 'STRING', enum: [...ICONES_CATEGORIA] },
     } },
   },
 ]

@@ -5,9 +5,10 @@
 import { ConvexError } from 'convex/values'
 import { api } from '../_generated/api'
 import type { Id } from '../_generated/dataModel'
-import { brl, filtrar, ICONES, novoPreco, slugDe, type CampoPreco, type Operacao, type Pendente, type ProdutoResumo, type Turno } from './ia'
+import { brl, filtrar, novoPreco, type CampoPreco, type Operacao, type Pendente, type ProdutoResumo, type Turno } from './ia'
 import { prepararPagamento, prepararPedido } from './iaPedidos'
 import { ESCRITAS_PAINEL, LEITURAS_PAINEL, lerPainel, prepararPainel } from './iaPainel'
+import { ICONES_CATEGORIA, slugDe, type CampoProduto } from './regras'
 
 export const MAX_ITENS = 300
 
@@ -123,7 +124,7 @@ const CAMPOS_EDICAO: Record<string, string> = {
   nome: 'Nome', descricao: 'Descrição', apresentacao: 'Apresentação', preco_venda: 'Preço', preco_atacado: 'Preço atacado', qtd_atacado: 'Qtd. atacado',
   estoque: 'Estoque', estoque_minimo: 'Estoque mínimo', ativo: 'Ativo', destaque: 'Destaque', category_id: 'Categoria',
   peso_g: 'Peso (g)', altura_cm: 'Altura (cm)', largura_cm: 'Largura (cm)', comprimento_cm: 'Comprimento (cm)',
-}
+} satisfies Partial<Record<CampoProduto, string>>
 
 async function prepararEdicao(ctx: any, a: any, pend: Pendente[]) {
   const lista: any[] = await ctx.runQuery(api.loja.produtos, { incluirInativos: true })
@@ -179,7 +180,7 @@ const CAMPOS_NOVO: Record<string, string> = {
   nome: 'Nome', category_id: 'Categoria', preco_venda: 'Preço', preco_atacado: 'Preço atacado', qtd_atacado: 'Qtd. atacado', custo: 'Custo',
   estoque: 'Estoque', estoque_minimo: 'Estoque mínimo', apresentacao: 'Apresentação', descricao: 'Descrição', ativo: 'Ativo', destaque: 'Destaque',
   peso_g: 'Peso (g)', altura_cm: 'Altura (cm)', largura_cm: 'Largura (cm)', comprimento_cm: 'Comprimento (cm)',
-}
+} satisfies Partial<Record<CampoProduto | 'custo', string>>
 
 async function prepararNovoProduto(ctx: any, a: any, turno: Turno) {
   const nome = String(a.nome ?? '').trim()
@@ -242,7 +243,7 @@ async function prepararFotos(ctx: any, a: any, turno: Turno) {
 
 async function prepararCategoria(ctx: any, a: any, pend: Pendente[]) {
   const cats: any[] = await ctx.runQuery(api.loja.categorias, { incluirInativas: true })
-  if (a.icone !== undefined && !ICONES.includes(a.icone)) return { erro: 'Ícone inválido' }
+  if (a.icone !== undefined && !(ICONES_CATEGORIA as readonly string[]).includes(a.icone)) return { erro: 'Ícone inválido' }
   const nome = a.nome === undefined ? undefined : String(a.nome).trim()
   if (a.categoria_id) {
     const c = cats.find((x) => x.id === a.categoria_id)

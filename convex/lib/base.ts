@@ -2,19 +2,9 @@ import type { MutationCtx, QueryCtx } from '../_generated/server'
 import { internal } from '../_generated/api'
 import type { Doc, Id } from '../_generated/dataModel'
 import type { Expediente } from './regras'
+import { CONFIG_PADRAO } from './configuracoes'
 
 type Ctx = QueryCtx | MutationCtx
-
-/** Valores iniciais das configurações (os mesmos da v1). A cópia dos dados substitui pelos reais. */
-export const CONFIG_PADRAO: Omit<Doc<'settings'>, '_id' | '_creationTime'> = {
-  nome_loja: 'Elevva Pharma Shop', whatsapp_loja: '', origem_cep: '', origem_cidade: '', origem_uf: '',
-  origem_lat: null, origem_lng: null, raio_motoboy_km: 40, reserva_horas: 4, max_parcelas: 12, conteudo: {},
-  resumo_diario_hora: 21, resumo_enviado_em: null, fator_rota: 1.3, cotacao_cache_min: 10, frete_provedor: 'superfrete',
-  frete_simular_falha: 'nenhuma', frete_preco_teste: false,
-  horario_comercial: Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((d) => [String(d), { abre: '07:00', fecha: '21:00' }])),
-  centro_padrao_id: null, push_fora_horario: true, mensagem_contato: '', lembrete_assumir_min: 15,
-  pacote_peso_g: 300, pacote_altura_cm: 9, pacote_largura_cm: 8, pacote_comprimento_cm: 13, updated_at: new Date(0).toISOString(),
-}
 
 /** Configurações da loja (documento único). Sem documento ainda → valores padrão. */
 export async function config(ctx: Ctx): Promise<Doc<'settings'>> {

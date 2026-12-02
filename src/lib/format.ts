@@ -122,6 +122,3 @@ export function whenSP(iso: string | null | undefined) {
 /** Só põe o 55 quando falta: número de 10/11 dígitos sempre leva (o DDD 55, do RS, também começa com 55). */
 export const waDigits = (d: string) => (!d ? d : /^55\d{10,11}$/.test(d) && d.length >= 12 ? d : /^\d{10,11}$/.test(d) ? '55' + d : d.startsWith('55') ? d : '55' + d)
 export const waPhone = (tel: string) => waDigits(digits(tel))
-
-export const slugify = (s: string) =>
-  s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')

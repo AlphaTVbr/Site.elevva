@@ -51,12 +51,7 @@ export function filtrar(produtos: ProdutoResumo[], f: { produto_ids?: string[] |
     && casaBusca(p.nome, f.busca))
 }
 
-/** Mesmo slug que admin.salvarProduto/salvarCategoria geram (para avisar de nome repetido já na prévia). */
-export const slugDe = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'produto'
 
-/** Ícones de categoria que o site sabe desenhar (src/components/ProductVisual.tsx). */
-export const ICONES = ['pill', 'droplet', 'sparkles', 'dumbbell', 'leaf', 'heart', 'flower', 'flask', 'gem', 'package', 'headphones', 'watch',
-  'battery-charging', 'lamp', 'gamepad-2', 'smartphone', 'camera']
 
 /** Proposta em montagem durante um turno da conversa (vira uma linha de ia_propostas). */
 export type Pendente = { titulo: string; categoria?: boolean; itens: { rotulo: string; antes: string; depois: string; acao: any; esperado?: any; imagens?: string[] }[] }

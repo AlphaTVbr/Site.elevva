@@ -6,8 +6,10 @@ import { digits, maskCep } from '../../lib/format'
 import { fetchViaCep } from '../../lib/geo'
 import { Button, Card, Field, Input, Select, Sheet, Spinner, cx, toast } from '../../components/ui'
 import type { Settings, ShippingCenter } from '../../lib/types'
+import { CONFIG_PADRAO } from '../../../convex/lib/configuracoes'
 
-const EMPTY: Partial<ShippingCenter> = { nome: '', cep: '', ativo: true, ordem: 1, raio_motoboy_km: 40, responsavel_id: null, substituta_id: null }
+const RAIO_PADRAO = CONFIG_PADRAO.raio_motoboy_km
+const EMPTY: Partial<ShippingCenter> = { nome: '', cep: '', ativo: true, ordem: 1, raio_motoboy_km: RAIO_PADRAO, responsavel_id: null, substituta_id: null }
 
 /** Centros de envio (RJ e SP): endereço, coordenadas, responsável, substituta e raio do motoboy. */
 export function CentersPage() {
@@ -47,7 +49,7 @@ export function CentersPage() {
       const manual = edit.lat != null && edit.lng != null && String(edit.lat) !== '' && String(edit.lng) !== ''
       const recalcular = !manual || digits(edit.cep!) !== cepOriginal
       const row = { ...edit, lat: manual && !recalcular ? Number(edit.lat) : edit.lat ?? null, lng: manual && !recalcular ? Number(edit.lng) : edit.lng ?? null,
-        raio_motoboy_km: Number(edit.raio_motoboy_km || 40), ordem: Number(edit.ordem || 1),
+        raio_motoboy_km: Number(edit.raio_motoboy_km || RAIO_PADRAO), ordem: Number(edit.ordem || 1),
         responsavel_id: edit.responsavel_id || null, substituta_id: edit.substituta_id || null }
       const r = await api.saveCenter(row, recalcular)
       if (r.aviso) toast.err(r.aviso)
@@ -89,7 +91,7 @@ export function CentersPage() {
               <span className={cx('rounded-full px-2 py-0.5 text-[11px] ring-1', c.ativo ? 'bg-emerald-400/15 text-emerald-300 ring-emerald-400/30' : 'bg-white/5 text-white/50 ring-white/10')}>{c.ativo ? 'ativo' : 'inativo'}</span>
             </div>
             <div className="mt-3 space-y-1 text-sm">
-              <p className="flex items-center gap-2"><MapPin className="size-4 text-white/40" /> Raio do motoboy: {c.raio_motoboy_km ?? 40} km</p>
+              <p className="flex items-center gap-2"><MapPin className="size-4 text-white/40" /> Raio do motoboy: {c.raio_motoboy_km ?? RAIO_PADRAO} km</p>
               <p className="text-xs text-white/60">Novo pedido no painel: {c.jadlog_painel ? 'Sedex + Jadlog' : 'só Sedex'} (o site do cliente: só Sedex)</p>
               <p className="flex items-center gap-2 text-xs">
                 {c.lat != null ? <><CheckCircle2 className="size-4 text-emerald-300" /> Coordenadas ok ({Number(c.lat).toFixed(4)}, {Number(c.lng).toFixed(4)}){c.geocode_fonte ? ` · ${c.geocode_fonte}` : ''}</>
@@ -117,7 +119,7 @@ export function CentersPage() {
             <Field label="Bairro" className="col-span-3"><Input value={edit.bairro ?? ''} onChange={(e) => setEdit({ ...edit, bairro: e.target.value })} /></Field>
             <Field label="Cidade/UF" className="col-span-3"><Input value={edit.cidade ? `${edit.cidade}/${edit.uf ?? ''}` : ''} readOnly placeholder="pelo CEP" /></Field>
             <Field label="Complemento" className="col-span-6"><Input value={edit.complemento ?? ''} onChange={(e) => setEdit({ ...edit, complemento: e.target.value })} /></Field>
-            <Field label="Raio do motoboy (km)" className="col-span-3"><Input inputMode="decimal" value={edit.raio_motoboy_km ?? 40} onChange={(e) => setEdit({ ...edit, raio_motoboy_km: e.target.value as any })} /></Field>
+            <Field label="Raio do motoboy (km)" className="col-span-3"><Input inputMode="decimal" value={edit.raio_motoboy_km ?? RAIO_PADRAO} onChange={(e) => setEdit({ ...edit, raio_motoboy_km: e.target.value as any })} /></Field>
             <Field label="Ordem" className="col-span-3" hint="Desempate e listagem"><Input inputMode="numeric" value={edit.ordem ?? 1} onChange={(e) => setEdit({ ...edit, ordem: e.target.value as any })} /></Field>
             <Field label="Latitude" className="col-span-3" hint="Vazio = calcular pelo CEP"><Input inputMode="decimal" value={edit.lat ?? ''} onChange={(e) => setEdit({ ...edit, lat: e.target.value === '' ? null : (e.target.value as any) })} /></Field>
             <Field label="Longitude" className="col-span-3"><Input inputMode="decimal" value={edit.lng ?? ''} onChange={(e) => setEdit({ ...edit, lng: e.target.value === '' ? null : (e.target.value as any) })} /></Field>

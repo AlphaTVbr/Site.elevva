@@ -3,13 +3,14 @@ import {
   Heart, Flower2, FlaskConical, Gem, type LucideIcon,
 } from 'lucide-react'
 import type { Product } from '../lib/types'
+import type { IconeCategoria } from '../../convex/lib/regras'
 import { cx } from './ui'
 
 export const ICONS: Record<string, LucideIcon> = {
   pill: Pill, droplet: Droplet, sparkles: Sparkles, dumbbell: Dumbbell, leaf: Leaf, heart: Heart, flower: Flower2,
   flask: FlaskConical, gem: Gem, package: Package, headphones: Headphones, watch: Watch, 'battery-charging': Battery,
   lamp: Lamp, 'gamepad-2': Gamepad2, smartphone: Smartphone, camera: Camera,
-}
+} satisfies Record<IconeCategoria, LucideIcon>
 export const ICON_NAMES = Object.keys(ICONS)
 
 /** Foto do produto ou, sem foto, um "holograma" com a cor do produto e o ícone da categoria. */

@@ -73,6 +73,20 @@ export function brl(v: number | null | undefined) {
 export const LIMITE_VENDEDORES = 4
 export const MIN_SENHA = 10
 
+/** Endereço amigável de produto ou categoria a partir do nome ("Sérum Vitamina C" → "serum-vitamina-c"). */
+export const slugDe = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'produto'
+
+/** Ícones de categoria que o site sabe desenhar (src/components/ProductVisual.tsx tem um desenho para cada um). */
+export const ICONES_CATEGORIA = ['pill', 'droplet', 'sparkles', 'dumbbell', 'leaf', 'heart', 'flower', 'flask', 'gem', 'package', 'headphones',
+  'watch', 'battery-charging', 'lamp', 'gamepad-2', 'smartphone', 'camera'] as const
+export type IconeCategoria = (typeof ICONES_CATEGORIA)[number]
+
+/** Campos do produto que o painel grava (o PK Assistente só mexe num subconjunto deles). */
+export const CAMPOS_PRODUTO = ['category_id', 'nome', 'slug', 'descricao', 'preco_venda', 'estoque', 'ativo', 'destaque', 'ordem', 'cor',
+  'peso_g', 'altura_cm', 'largura_cm', 'comprimento_cm', 'estoque_minimo', 'qtd_atacado', 'preco_atacado', 'apresentacao',
+  'oferta_progressiva'] as const
+export type CampoProduto = (typeof CAMPOS_PRODUTO)[number]
+
 export const primeiroNome = (n: string) => n.trim().split(/\s+/)[0] ?? ''
 
 // ───────────── fuso e horário comercial (America/Sao_Paulo) ─────────────

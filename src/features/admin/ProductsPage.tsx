@@ -2,7 +2,8 @@ import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, ChevronsDown, ChevronsU
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { useCatalog } from '../../lib/store'
-import { brl, precoPorUnidade, slugify } from '../../lib/format'
+import { brl, precoPorUnidade } from '../../lib/format'
+import { slugDe } from '../../../convex/lib/regras'
 import { Button, Card, Field, Input, Select, Sheet, Spinner, Textarea, cx, toast } from '../../components/ui'
 import { ProductVisual } from '../../components/ProductVisual'
 import { hasDims, type Category, type Product } from '../../lib/types'
@@ -167,7 +168,7 @@ function ProductEditor({ draft, cats, products, onClose, onSaved }: { draft: Dra
     try {
       const { images, ...rest } = d
       await api.saveProduct({
-        ...rest, slug: d.slug || slugify(d.nome), preco_venda: Number(d.preco_venda), custo: Number(d.custo ?? 0),
+        ...rest, slug: d.slug || slugDe(d.nome), preco_venda: Number(d.preco_venda), custo: Number(d.custo ?? 0),
         oferta_progressiva: oferta.ativa ? oferta.linhas.map((l) => ({ qtd: Number(l.qtd), preco_total: Number(l.preco.replace(',', '.')) })) : null,
         apresentacao: d.apresentacao?.trim() || null,
         estoque_minimo: Math.max(0, Math.floor(Number(d.estoque_minimo ?? 1))),

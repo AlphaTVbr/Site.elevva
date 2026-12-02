@@ -8,6 +8,7 @@ import { useCatalog } from '../../lib/store'
 import { brPhone, brl, digits, maskCep, maskPhone, phoneOk } from '../../lib/format'
 import { precoUnitario, valorDaLinha } from '../../../convex/lib/regras'
 import { hasDims } from '../../lib/types'
+import { CONFIG_PADRAO } from '../../../convex/lib/configuracoes'
 import { fetchViaCep } from '../../lib/geo'
 import { orderMessage, waLink } from '../../lib/whatsapp'
 import { Button, Card, Field, Input, Select, cx, toast } from '../../components/ui'
@@ -412,7 +413,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
     }
   }
 
-  const maxParc = settings?.max_parcelas ?? 12
+  const maxParc = settings?.max_parcelas ?? CONFIG_PADRAO.max_parcelas
 
   const pagamentoOk = !!forma
   const etapaDados = { label: 'Dados', ok: dadosOk, target: 'ck-dados' }
@@ -660,7 +661,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
         <Button size="lg" className="w-full shine" loading={sending} onClick={submit}>
           {mode === 'caixa' ? 'Lançar pedido' : 'Finalizar pedido'}
         </Button>
-        {mode !== 'caixa' && <p className="mt-2 text-center text-[11px] text-white/40">Os produtos ficam reservados por {settings?.reserva_horas ?? 4} horas de atendimento enquanto confirmamos o pagamento.</p>}
+        {mode !== 'caixa' && <p className="mt-2 text-center text-[11px] text-white/40">Os produtos ficam reservados por {settings?.reserva_horas ?? CONFIG_PADRAO.reserva_horas} horas de atendimento enquanto confirmamos o pagamento.</p>}
       </Card>
       </div>
 

@@ -11,7 +11,8 @@ import { agora, exigirAdmin, exigirEquipe, registrar } from './lib/acesso'
 import { config, moverEstoque } from './lib/base'
 import { saida } from './lib/doc'
 import { exigirImagem } from './lib/imagens'
-import { digitos } from './lib/regras'
+import { CAMPOS_PRODUTO, digitos, slugDe } from './lib/regras'
+import { CAMPOS_CONFIG, CONFIG_PADRAO, LIMITES_CONFIG, recusaConfig } from './lib/configuracoes'
 
 type Perfil = Doc<'profiles'>
 /** Serviços de push dos navegadores (Chrome/Edge/Android, Firefox, Safari/iOS, Windows). */
@@ -29,9 +30,6 @@ const escolher = <T extends Record<string, unknown>>(obj: T, campos: readonly st
 
 // ───────────── produtos ─────────────
 
-const CAMPOS_PRODUTO = ['category_id', 'nome', 'slug', 'descricao', 'preco_venda', 'estoque', 'ativo', 'destaque', 'ordem', 'cor',
-  'peso_g', 'altura_cm', 'largura_cm', 'comprimento_cm', 'estoque_minimo', 'qtd_atacado', 'preco_atacado', 'apresentacao',
-  'oferta_progressiva'] as const
 
 /**
  * Oferta progressiva do produto: exatamente 3 opções (quantidade e preço TOTAL do pacote). null/vazio desliga.
@@ -55,7 +53,6 @@ function ofertaValida(valor: unknown): { qtd: number; preco_total: number }[] | 
   return ops
 }
 
-const slugDe = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'produto'
 
 /** Número digitado no painel: aceita vírgula decimal ("12,50"); vazio → null; inválido/negativo → erro claro (nunca NaN). */
 function numero(valor: unknown, campo: string): number | null {
@@ -282,11 +279,6 @@ export const excluirCategoria = mutation({
 
 // ───────────── configurações ─────────────
 
-const CAMPOS_CONFIG = ['nome_loja', 'whatsapp_loja', 'origem_cep', 'origem_cidade', 'origem_uf', 'origem_lat', 'origem_lng', 'raio_motoboy_km',
-  'reserva_horas', 'max_parcelas', 'conteudo', 'resumo_diario_hora', 'fator_rota', 'cotacao_cache_min', 'frete_provedor', 'frete_simular_falha',
-  'frete_preco_teste', 'horario_comercial', 'centro_padrao_id', 'push_fora_horario', 'mensagem_contato', 'lembrete_assumir_min',
-  'pacote_peso_g', 'pacote_altura_cm', 'pacote_largura_cm', 'pacote_comprimento_cm'] as const
-
 export const salvarConfiguracoes = mutation({
   args: { config: v.any() },
   handler: async (ctx, a) => {
@@ -294,15 +286,16 @@ export const salvarConfiguracoes = mutation({
     const antes = await config(ctx)
     const dados: Record<string, any> = escolher(a.config ?? {}, CAMPOS_CONFIG)
     if ('centro_padrao_id' in dados) dados.centro_padrao_id = dados.centro_padrao_id ? ctx.db.normalizeId('shipping_centers', dados.centro_padrao_id) : null
-    for (const k of ['raio_motoboy_km', 'reserva_horas', 'max_parcelas', 'resumo_diario_hora', 'fator_rota', 'cotacao_cache_min', 'lembrete_assumir_min',
-      'pacote_peso_g', 'pacote_altura_cm', 'pacote_largura_cm', 'pacote_comprimento_cm']) {
+    for (const k of Object.keys(LIMITES_CONFIG)) {
       if (!(k in dados)) continue
       const n = numero(dados[k], k)
       if (n === null) delete dados[k]   // campo apagado: mantém o valor atual (esses campos são obrigatórios)
       else dados[k] = n
     }
-    for (const k of ['origem_lat', 'origem_lng']) if (k in dados) dados[k] = dados[k] === '' || dados[k] == null ? null : Number(String(dados[k]).replace(',', '.'))
-    for (const k of ['origem_lat', 'origem_lng']) if (k in dados && dados[k] !== null && !Number.isFinite(dados[k])) throw new ConvexError(`Valor inválido em "${k}"`)
+    if ('origem_lat' in dados) dados.origem_lat = coordenada(dados.origem_lat, 'origem_lat', 90)
+    if ('origem_lng' in dados) dados.origem_lng = coordenada(dados.origem_lng, 'origem_lng', 180)
+    const recusa = recusaConfig(dados)
+    if (recusa) throw new ConvexError(recusa)
     if (antes._id) await ctx.db.patch(antes._id, { ...dados, updated_at: agora() })
     else {
       const { _id, _creationTime, ...base } = antes
@@ -384,6 +377,8 @@ export const salvarCentro = mutation({
       const n = numero(dados[k], k)
       if (n === null) delete dados[k]; else dados[k] = n
     }
+    const recusaRaio = 'raio_motoboy_km' in dados ? recusaConfig({ raio_motoboy_km: dados.raio_motoboy_km }) : null
+    if (recusaRaio) throw new ConvexError(recusaRaio)
     for (const k of ['ativo', 'jadlog_painel']) if (k in dados) dados[k] = booleano(dados[k], k)
     for (const k of ['responsavel_id', 'substituta_id']) {
       if (!(k in dados)) continue
@@ -412,7 +407,7 @@ export const salvarCentro = mutation({
       if (!String(dados.nome ?? '').trim()) throw new ConvexError('Informe o nome do centro')
       id = await ctx.db.insert('shipping_centers', {
         nome: '', cep: '', logradouro: null, numero: null, complemento: null, bairro: null, cidade: null, uf: null, lat: null, lng: null,
-        geocodificado_em: null, geocode_fonte: null, ativo: true, ordem: 0, responsavel_id: null, substituta_id: null, raio_motoboy_km: 40,
+        geocodificado_em: null, geocode_fonte: null, ativo: true, ordem: 0, responsavel_id: null, substituta_id: null, raio_motoboy_km: CONFIG_PADRAO.raio_motoboy_km,
         jadlog_painel: false, ...dados, created_at: agora(), updated_at: agora(),
       } as any)
     }

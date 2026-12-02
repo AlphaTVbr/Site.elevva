@@ -7,7 +7,8 @@ import { ConvexError, v } from 'convex/values'
 import { internalMutation, internalQuery, mutation, query, type MutationCtx } from './_generated/server'
 import type { Doc, Id } from './_generated/dataModel'
 import { agora, ehAdmin, perfilLogado } from './lib/acesso'
-import { avisar, config, CONFIG_PADRAO, dentroDoLimite, expediente, moverEstoque } from './lib/base'
+import { avisar, config, dentroDoLimite, expediente, moverEstoque } from './lib/base'
+import { CONFIG_PADRAO } from './lib/configuracoes'
 import { saida } from './lib/doc'
 import {
   abertoEm, brl, brPhone, cent, chaveCarrinho, digitos, opcoesOferta, precoDaLinha, primeiroNome, proximaAbertura, somarMinutosUteis, telefoneValido,

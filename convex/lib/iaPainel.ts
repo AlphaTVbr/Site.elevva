@@ -9,6 +9,7 @@ import { ConvexError } from 'convex/values'
 import type { FunctionReference } from 'convex/server'
 import { api } from '../_generated/api'
 import { brl, fone, type Pendente } from './ia'
+import { recusaConfig } from './configuracoes'
 import { estaAberto, recusaMudanca, RESERVA_EXTRA, ROTULO_STATUS, STATUS_COM_DESCONTO, TRANSICOES, totalDoPedido, type Status } from './pedido'
 
 /** Únicas mutations que a fase 4 pode chamar. */
@@ -237,11 +238,11 @@ export async function prepararPainel(ctx: any, nome: string, a: any, pend: Pende
       for (const [k, c] of Object.entries(CONFIG)) {
         if (a[k] === undefined || a[k] === null) continue
         let val: unknown = a[k]
-        if (c.tipo === 'numero') { val = Number(val); if (!Number.isFinite(val as number) || (val as number) < 0) return { erro: `Valor inválido em ${c.rotulo}` } }
+        if (c.tipo === 'numero') val = Number(val)
         if (c.tipo === 'texto') { val = String(val).trim(); if (!val) return { erro: `${c.rotulo} não pode ficar vazio` } }
-        if (k === 'whatsapp_loja') { val = String(val).replace(/\D/g, ''); if ((val as string).length < 10) return { erro: 'WhatsApp inválido' } }
-        if (k === 'max_parcelas' && !((val as number) >= 1 && (val as number) <= 24 && Number.isInteger(val))) return { erro: 'Parcelas: número inteiro de 1 a 24' }
-        if (k === 'resumo_diario_hora' && !((val as number) >= 0 && (val as number) <= 23)) return { erro: 'Hora entre 0 e 23' }
+        if (k === 'whatsapp_loja') val = String(val).replace(/\D/g, '')
+        const recusa = recusaConfig({ [k]: val })
+        if (recusa) return { erro: recusa }
         if (val === s[k]) continue
         const f = c.fmt ?? ((x: unknown) => String(x ?? '—'))
         mud[k] = val
@@ -280,7 +281,8 @@ export async function prepararPainel(ctx: any, nome: string, a: any, pend: Pende
       for (const k of ['responsavel_id', 'substituta_id']) {
         if (a[k] && eq.find((p) => p.id === a[k])?.role !== 'admin') return { erro: 'Responsável e substituta precisam ser ADM (listar_equipe)' }
       }
-      if (a.raio_motoboy_km !== undefined && !(Number(a.raio_motoboy_km) >= 0 && Number(a.raio_motoboy_km) <= 200)) return { erro: 'Raio entre 0 e 200 km' }
+      const recusaRaio = a.raio_motoboy_km !== undefined ? recusaConfig({ raio_motoboy_km: Number(a.raio_motoboy_km) }) : null
+      if (recusaRaio) return { erro: recusaRaio }
       campo('ativo', 'Ativo', sn); campo('raio_motoboy_km', 'Raio do motoboy', (v) => `${v} km`); campo('jadlog_painel', 'Jadlog no painel', sn)
       campo('ordem', 'Ordem', String); campo('responsavel_id', 'Responsável', nome); campo('substituta_id', 'Substituta', nome)
       if (!linhas.length) return { erro: 'Nada mudaria' }

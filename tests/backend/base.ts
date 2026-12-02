@@ -1,7 +1,7 @@
 /** Ajudas comuns dos testes do backend: banco em memória (convex-test), dados de exemplo e usuários da equipe. */
 import { convexTest } from 'convex-test'
 import schema from '../../convex/schema'
-import { CONFIG_PADRAO } from '../../convex/lib/base'
+import { CONFIG_PADRAO } from '../../convex/lib/configuracoes'
 
 const modules = import.meta.glob('../../convex/**/*.*s')
 export const novoBanco = () => convexTest(schema, modules)   // o getAuthUserId é simulado em tests/backend/setup.ts

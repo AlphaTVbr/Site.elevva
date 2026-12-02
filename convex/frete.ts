@@ -16,6 +16,7 @@ import type { Doc, Id } from './_generated/dataModel'
 import { agora, ehAdmin, perfilLogado } from './lib/acesso'
 import { config } from './lib/base'
 import { digitos, haversineKm } from './lib/regras'
+import { CONFIG_PADRAO } from './lib/configuracoes'
 
 const UA_GEO = 'ElevvaPharmaShop/1.0 (frete)'
 const TIMEOUT_MS = 8000
@@ -208,8 +209,8 @@ function distanciasAteCentros(dest: Ponto | null, centros: Centro[], fator: numb
 }
 type Distancias = ReturnType<typeof distanciasAteCentros>
 
-/** O centro mais perto cujo raio de motoboy alcança o destino (padrão de 40 km). */
-const centroNoRaio = (dist: Distancias) => dist.find((x) => x.km <= Number(x.c.raio_motoboy_km ?? 40))
+/** O centro mais perto cujo raio de motoboy alcança o destino. */
+const centroNoRaio = (dist: Distancias) => dist.find((x) => x.km <= Number(x.c.raio_motoboy_km ?? CONFIG_PADRAO.raio_motoboy_km))
 
 /** Pacote da transportadora a partir dos itens e das medidas dos produtos (peso em kg). */
 const pacoteDosItens = (items: Item[], produtos: Dados['produtos']): Pacote[] => items.map((i) => {
