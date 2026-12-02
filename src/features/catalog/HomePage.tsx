@@ -233,7 +233,7 @@ function Hero({ ct }: { ct: SiteContent }) {
 
       <div className="relative grid items-center gap-8 md:grid-cols-[1.15fr_.85fr]">
         {/* orbe do logo (topo no celular, direita no desktop) */}
-        <motion.div style={{ x: orbX, y: orbY }} className="order-first mx-auto hidden md:order-last md:block">
+        <motion.div style={{ x: orbX, y: orbY }} className="order-first mx-auto md:order-last md:block">
           <motion.div initial={reduz ? false : { scale: 0.85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
             className="relative size-44 sm:size-72">
             <div className="orbit orbit-3" />
