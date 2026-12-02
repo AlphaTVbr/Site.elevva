@@ -19,6 +19,7 @@ import {
   podeTrocarCentro, recusaMudanca, recusaPagamento, RESERVA_EXTRA, ROTULO_PAGAMENTO, STATUS_COM_DESCONTO, totalDoPedido,
 } from './lib/pedido'
 import { limitesISO, verificarMetas } from './lib/vendas'
+import { temMedidas } from './lib/superfrete'
 import { criarPedidoInterno, momento, vAgora, vPedidoEntrada } from './loja'
 import { vPay, vStatus } from './schema'
 
@@ -412,7 +413,7 @@ export const dashboard = query({
     const por_status: Record<string, number> = {}
     for (const o of recentes) por_status[o.status] = (por_status[o.status] ?? 0) + 1
     const produtos = await ctx.db.query('products').take(2000)
-    const semMedidas = produtos.filter((p) => p.ativo && !(Number(p.peso_g) > 0 && Number(p.altura_cm) > 0 && Number(p.largura_cm) > 0 && Number(p.comprimento_cm) > 0))
+    const semMedidas = produtos.filter((p) => p.ativo && !temMedidas(p))
     const ontem = new Date(msAgora - 24 * 3600_000).toISOString()
     const erros = await ctx.db.query('shipping_errors').withIndex('por_criacao', (q) => q.gt('created_at', ontem)).collect()
     const acoes = await ctx.db.query('arremate_vendas').withIndex('por_data', (q) => q.eq('data', hoje)).collect()

@@ -389,7 +389,7 @@ export interface DashboardService {
 interface ShippingSedex { valor: number; prazo_dias: number; servico: string; provedor: string }
 type CentroRef = { id: string; nome: string; cidade: string | null; uf: string | null }
 /** Etiqueta SuperFrete: prévia antes de pagar e resposta das ações */
-export interface EtiquetaPrevia { servico: string; valor: number; prazo_dias: number; centro: string; remetente: string; destinatario: string; documento_salvo: string | null; aviso_numero_centro: string | null }
+export interface EtiquetaPrevia { servico: string; valor: number; prazo_dias: number; centro: string; remetente: string; destinatario: string; documento_salvo: string | null; aviso_numero_centro: string | null; conteudo: string }
 export interface EtiquetaResultado { ok: boolean; status?: string; tracking?: string | null; url?: string; aviso?: string; valor?: number }
 export type EtiquetaAcao = 'previa' | 'gerar' | 'pagar' | 'atualizar' | 'imprimir' | 'cancelar'
 /** Painel: uma opção de envio (Sedex ou Jadlog de um centro) */
