@@ -85,7 +85,7 @@ const grava = (caminho, html) => {
 // home (sobrescreve dist/index.html: continua sendo o fallback do site)
 writeFileSync(join(DIST, 'index.html'), pagina(modelo, {
   titulo: `${NOME} | Catálogo e pedidos online`,
-  descricao: 'Veja o catálogo, monte seu pedido online e finalize com atendimento pelo WhatsApp. Sua evolução começa com uma escolha.',
+  descricao: 'Elevva Pharma Shop: sua próxima evolução começa aqui. Veja o catálogo, peça online e receba em todo o Brasil.',
   caminho: '/',
   corpo: `<main><h1>${esc(NOME)}</h1><p>Catálogo e pedidos online, com atendimento pelo WhatsApp.</p>`
     + (categorias.length ? `<nav><ul>${categorias.map((c) => `<li><a href="/c/${so(c.slug)}/">${esc(c.nome)}</a></li>`).join('')}</ul></nav>` : '')
