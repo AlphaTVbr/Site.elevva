@@ -10,9 +10,8 @@ import { agora, exigirAdmin, exigirEquipe, perfilLogado, registrar } from './lib
 import { saida } from './lib/doc'
 import { exigirImagem } from './lib/imagens'
 import { vRole } from './schema'
+import { LIMITE_VENDEDORES, MIN_SENHA } from './lib/regras'
 
-const MIN_SENHA = 10   // vale para senhas NOVAS (criar membro, redefinir); quem já tem senha de 8 ou 9 continua entrando
-const LIMITE_VENDEDORES = 4
 
 const perfilSaida = (p: Doc<'profiles'>) => {
   const { user_id, avatar_storage, ...resto } = saida(p)

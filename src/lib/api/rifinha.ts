@@ -1,4 +1,8 @@
 import { brPhone } from '../format'
+import { cent } from '../../../convex/lib/regras'
+import {
+  MAX_POR_TELEFONE, PRECO_PADRAO, precoValido, premiosValidos, RESERVA_SEGUNDOS, TOTAL_PADRAO, totalValido,
+} from '../../../convex/lib/rifinhaRegras'
 import type { PixConfig } from '../../features/rifinha/pix'
 
 /** Rifinha (quantidade de números escolhida pelo ADM, padrão 40). Anti duplicidade garantida no banco: cada número tem no máximo um dono. */
@@ -6,7 +10,6 @@ export interface RifinhaNumero { numero: number; nome: string; telefone: string;
 /** Reserva que passou de 5 minutos sem pagamento confirmado (o ADM pode reativar). */
 export interface RifinhaExpirada { id: number; numero: number; nome: string; telefone: string; reservado_em: string; expirou_em: string }
 type RifinhaEstado = 'pago' | 'reservado' | 'expirado' | 'livre' | 'outro'
-export const RESERVA_SEGUNDOS = 5 * 60
 type RifinhaErro = 'nome_invalido' | 'telefone_invalido' | 'numero_invalido' | 'numero_ocupado' | 'limite_por_telefone' | 'desconhecido'
 type RifinhaResultado =
   | { ok: true; numeros: number[]; pix: PixConfig | null; /** segundos que faltam para a reserva vencer */ segundos?: number }
@@ -47,11 +50,6 @@ export interface RifinhaApi {
   premiosSalvar(premios: string[]): Promise<void>
 }
 
-export const TOTAL_PADRAO = 40
-export const PRECO_PADRAO = 20
-export const TOTAL_MIN = 5
-export const TOTAL_MAX = 200
-
 /** Modo demonstração: mesmas regras, guardado só neste navegador. */
 export function makeRifinhaDemo(): RifinhaApi {
   const KEY = 'elevva-demo-rifinha'
@@ -73,19 +71,19 @@ export function makeRifinhaDemo(): RifinhaApi {
     return vivas
   }
   const gravar = (l: RifinhaNumero[]) => { try { localStorage.setItem(KEY, JSON.stringify(l)) } catch { /* noop */ } }
-  const lerTotal = (): number => { try { const n = Number(localStorage.getItem(KEY + '-total')); return n >= TOTAL_MIN && n <= TOTAL_MAX ? n : TOTAL_PADRAO } catch { return TOTAL_PADRAO } }
+  const lerTotal = (): number => { try { const n = Number(localStorage.getItem(KEY + '-total')); return totalValido(n) ? n : TOTAL_PADRAO } catch { return TOTAL_PADRAO } }
   const lerConfig = (): PixConfig | null => { try { return JSON.parse(localStorage.getItem(KEY + '-pix') ?? 'null') } catch { return null } }
   return {
     async total() { return lerTotal() },
-    async preco() { try { const n = Number(localStorage.getItem(KEY + '-preco')); return n >= 1 && n <= 1000 ? n : PRECO_PADRAO } catch { return PRECO_PADRAO } },
+    async preco() { try { const n = Number(localStorage.getItem(KEY + '-preco')); return precoValido(n) ? n : PRECO_PADRAO } catch { return PRECO_PADRAO } },
     async precoSalvar(preco) {
-      const p = Math.round(preco * 100) / 100
-      if (!(p >= 1 && p <= 1000)) return { ok: false, erro: 'fora_do_limite' }
+      const p = cent(preco)
+      if (!precoValido(p)) return { ok: false, erro: 'fora_do_limite' }
       try { localStorage.setItem(KEY + '-preco', String(p)) } catch { /* noop */ }
       return { ok: true, preco: p }
     },
     async totalSalvar(total) {
-      if (!Number.isInteger(total) || total < TOTAL_MIN || total > TOTAL_MAX) return { ok: false, erro: 'fora_do_limite' }
+      if (!totalValido(total)) return { ok: false, erro: 'fora_do_limite' }
       const maior = ler().reduce((m, p) => Math.max(m, p.numero), 0)
       if (total < maior) return { ok: false, erro: 'abaixo_do_reservado', maior }
       try { localStorage.setItem(KEY + '-total', String(total)) } catch { /* noop */ }
@@ -98,12 +96,12 @@ export function makeRifinhaDemo(): RifinhaApi {
       if (n.length < 2 || n.length > 100) return { ok: false, erro: 'nome_invalido' }
       if (tel.length < 10 || tel.length > 11) return { ok: false, erro: 'telefone_invalido' }
       const nums = [...new Set(numeros)].sort((a, b) => a - b)
-      if (!nums.length || nums.length > 10 || nums.some((x) => !Number.isInteger(x)) || nums[0] < 1 || nums[nums.length - 1] > lerTotal()) return { ok: false, erro: 'numero_invalido' }
+      if (!nums.length || nums.length > MAX_POR_TELEFONE || nums.some((x) => !Number.isInteger(x)) || nums[0] < 1 || nums[nums.length - 1] > lerTotal()) return { ok: false, erro: 'numero_invalido' }
       const lista = ler()
       // reservar de novo números que já são deste telefone vale como sucesso (internet caiu e a pessoa tocou de novo)
       const novos = nums.filter((x) => !lista.some((p) => p.numero === x && p.telefone === tel))
       const ja = lista.filter((p) => p.telefone === tel).length
-      if (ja + novos.length > 10) return { ok: false, erro: 'limite_por_telefone', restantes: Math.max(10 - ja, 0) }
+      if (ja + novos.length > MAX_POR_TELEFONE) return { ok: false, erro: 'limite_por_telefone', restantes: Math.max(MAX_POR_TELEFONE - ja, 0) }
       const ocup = novos.filter((x) => lista.some((p) => p.numero === x))
       if (ocup.length) return { ok: false, erro: 'numero_ocupado', ocupados: ocup }
       const agora = new Date().toISOString()
@@ -116,7 +114,7 @@ export function makeRifinhaDemo(): RifinhaApi {
     },
     async status(telefone, numeros) {
       const tel = brPhone(telefone), l = ler(), ex = lerExp()
-      return [...new Set(numeros)].filter((x) => x >= 1 && x <= lerTotal()).slice(0, 10).sort((a, b) => a - b).map((numero) => {
+      return [...new Set(numeros)].filter((x) => x >= 1 && x <= lerTotal()).slice(0, MAX_POR_TELEFONE).sort((a, b) => a - b).map((numero) => {
         const r = l.find((p) => p.numero === numero)
         if (!r) return { numero, estado: (ex.some((e) => e.numero === numero && e.telefone === tel) ? 'expirado' : 'livre') as RifinhaEstado, segundos: null }
         if (r.telefone !== tel) return { numero, estado: 'outro' as RifinhaEstado, segundos: null }
@@ -145,6 +143,10 @@ export function makeRifinhaDemo(): RifinhaApi {
       try { localStorage.setItem(KEY + '-pix', JSON.stringify(novo)) } catch { /* noop */ }
     },
     async premios() { try { return JSON.parse(localStorage.getItem(KEY + '-premios') ?? 'null') } catch { return null } },
-    async premiosSalvar(premios) { try { localStorage.setItem(KEY + '-premios', JSON.stringify(premios.map((t) => t.trim()))) } catch { /* noop */ } },
+    async premiosSalvar(premios) {
+      const limpos = premios.map((t) => t.trim())
+      if (!premiosValidos(limpos)) throw new Error('Prêmios inválidos')
+      try { localStorage.setItem(KEY + '-premios', JSON.stringify(limpos)) } catch { /* noop */ }
+    },
   }
 }

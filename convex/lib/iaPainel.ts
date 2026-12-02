@@ -8,9 +8,8 @@
 import { ConvexError } from 'convex/values'
 import type { FunctionReference } from 'convex/server'
 import { api } from '../_generated/api'
-import { TRANSICOES } from '../pedidos'
 import { brl, fone, type Pendente } from './ia'
-import { ROTULO_STATUS } from './regras'
+import { estaAberto, recusaMudanca, RESERVA_EXTRA, ROTULO_STATUS, STATUS_COM_DESCONTO, TRANSICOES, totalDoPedido, type Status } from './pedido'
 
 /** Únicas mutations que a fase 4 pode chamar. */
 type Ref = 'pedidos.definirStatus' | 'pedidos.informarRastreio' | 'pedidos.aplicarDesconto' | 'pedidos.estenderReserva' | 'relatorios.salvarMeta'
@@ -30,7 +29,7 @@ export const MUTACOES: Record<Ref, FunctionReference<'mutation'>> = {
 
 const sem = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
 const sn = (b: unknown) => (b ? 'sim' : 'não')
-const rotulo = (st: string) => ROTULO_STATUS[st] ?? st
+const rotulo = (st: string) => ROTULO_STATUS[st as Status] ?? st
 const DIA = /^\d{4}-\d{2}-\d{2}$/
 const diaBR = (d: string) => d.split('-').reverse().join('/')
 
@@ -153,8 +152,8 @@ export async function prepararPainel(ctx: any, nome: string, a: any, pend: Pende
     case 'mudar_status_pedido': {
       const o = await acharPedido(ctx, a.pedido)
       if (!o) return { erro: 'Pedido não encontrado; use buscar_pedidos' }
-      if (!(TRANSICOES[o.status] ?? []).includes(a.status)) {
-        return { erro: `Não dá para ir de "${rotulo(o.status)}" para "${rotulo(a.status)}". Permitido: ${(TRANSICOES[o.status] ?? []).map(rotulo).join(', ') || 'nenhuma mudança'}` }
+      if (recusaMudanca(o.status, a.status)) {
+        return { erro: `Não dá para ir de "${rotulo(o.status)}" para "${rotulo(a.status)}". Permitido: ${(TRANSICOES[o.status as Status] ?? []).map(rotulo).join(', ') || 'nenhuma mudança'}` }
       }
       const linhas: Linha[] = [
         { rotulo: 'Pedido', antes: '', depois: `#${o.codigo} · ${o.cliente_nome} · ${brl(o.total)}` },
@@ -180,8 +179,8 @@ export async function prepararPainel(ctx: any, nome: string, a: any, pend: Pende
       if (!o) return { erro: 'Pedido não encontrado' }
       const pct = Number(a.pct)
       if (!(pct >= 0 && pct <= 100)) return { erro: 'Percentual entre 0 e 100' }
-      if (!['recebido', 'aguardando_pagamento'].includes(o.status)) return { erro: `Desconto só antes do pagamento (pedido está "${rotulo(o.status)}")` }
-      const novo = Math.round((Math.round(o.subtotal * (1 - pct / 100) * 100) / 100 + (o.frete_sedex_valor ?? 0)) * 100) / 100
+      if (!(STATUS_COM_DESCONTO as readonly string[]).includes(o.status)) return { erro: `Desconto só antes do pagamento (pedido está "${rotulo(o.status)}")` }
+      const novo = totalDoPedido({ ...o, desconto_pct: pct })
       return propor(pend, `Desconto no pedido #${o.codigo}`, [
         { rotulo: 'Pedido', antes: '', depois: `#${o.codigo} · ${o.cliente_nome}` },
         { rotulo: 'Desconto', antes: `${o.desconto_pct ?? 0}%`, depois: `${pct}%` },
@@ -192,8 +191,8 @@ export async function prepararPainel(ctx: any, nome: string, a: any, pend: Pende
       const o = await acharPedido(ctx, a.pedido)
       if (!o) return { erro: 'Pedido não encontrado' }
       const h = Number(a.horas)
-      if (!(h >= 0.5 && h <= 48)) return { erro: 'Informe entre 0,5 e 48 horas' }
-      if (!['recebido', 'aguardando_atendimento', 'em_atendimento', 'aguardando_pagamento'].includes(o.status)) return { erro: 'Só dá para estender reserva de pedido em aberto' }
+      if (!(h >= RESERVA_EXTRA.min && h <= RESERVA_EXTRA.max)) return { erro: 'Informe entre 0,5 e 48 horas' }
+      if (!estaAberto(o.status)) return { erro: 'Só dá para estender reserva de pedido em aberto' }
       return propor(pend, `Estender reserva do pedido #${o.codigo}`, [
         { rotulo: 'Pedido', antes: '', depois: `#${o.codigo} · ${o.cliente_nome}` },
         { rotulo: 'Reserva até', antes: o.reservado_ate ? new Date(o.reservado_ate).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }) : '—', depois: `+${h} h úteis` },

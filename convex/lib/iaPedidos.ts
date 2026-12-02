@@ -8,10 +8,10 @@
 import { ConvexError } from 'convex/values'
 import { api } from '../_generated/api'
 import { brl, fone, type Pendente } from './ia'
-import { precoDaLinha, ROTULO_STATUS } from './regras'
+import { brPhone, cent, digitos, precoDaLinha, telefoneValido } from './regras'
+import { descontoParaCobrar, recusaPagamento, ROTULO_PAGAMENTO, ROTULO_STATUS, totalDoPedido, type Status } from './pedido'
 
 const sem = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
-const digitos = (t: unknown) => String(t ?? '').replace(/\D/g, '')
 
 export const FERRAMENTAS_PEDIDOS = [
   {
@@ -89,12 +89,12 @@ async function cotar(ctx: any, cep: string, itens: { product_id: string; qtd: nu
 export async function prepararPedido(ctx: any, a: any, pend: Pendente[]) {
   const c = a.cliente ?? {}
   const nome = String(c.nome ?? '').trim()
-  const tel = digitos(c.telefone)
+  const tel = brPhone(c.telefone)
   if (nome.length < 2) return { erro: 'Falta o nome do cliente' }
-  if (tel.length < 10 || tel.length > 13) return { erro: 'Telefone inválido ou ausente; peça ao usuário' }
+  if (!telefoneValido(tel)) return { erro: 'Telefone inválido ou ausente; peça ao usuário' }
   if (!['pix', 'credito'].includes(a.forma)) return { erro: 'Forma de pagamento deve ser pix ou credito' }
   if (!['sedex', 'motoboy', 'a_combinar'].includes(a.entrega)) return { erro: 'Entrega deve ser sedex, motoboy ou a_combinar' }
-  const valor = Math.round(Number(a.valor_recebido) * 100) / 100
+  const valor = cent(Number(a.valor_recebido))
   if (!(valor > 0)) return { erro: 'Falta o valor recebido' }
   const pedidos = Array.isArray(a.itens) ? a.itens : []
   if (!pedidos.length) return { erro: 'Nenhum item' }
@@ -122,7 +122,7 @@ export async function prepararPedido(ctx: any, a: any, pend: Pendente[]) {
     subtotal += linha.preco_total
     linhas.push({ rotulo: `${it.qtd}× ${p.nome}`, antes: it.qtd > 1 ? `${brl(linha.preco_unit)} cada` : '', depois: brl(linha.preco_total) })
   }
-  subtotal = Math.round(subtotal * 100) / 100
+  subtotal = cent(subtotal)
 
   const cep = digitos(c.cep)
   let frete: { key: string; valor: number; texto: string } | null = null
@@ -134,7 +134,7 @@ export async function prepararPedido(ctx: any, a: any, pend: Pendente[]) {
     if (typeof f === 'string') return { erro: f }
     frete = f
   }
-  const totalCheio = Math.round((subtotal + (frete?.valor ?? 0)) * 100) / 100
+  const totalCheio = totalDoPedido({ subtotal, frete_sedex_valor: frete?.valor })
   if (valor < (frete?.valor ?? 0)) return { erro: `O valor recebido (${brl(valor)}) é menor que o frete (${brl(frete!.valor)})` }
 
   let vendedor: string | null = null
@@ -152,7 +152,8 @@ export async function prepararPedido(ctx: any, a: any, pend: Pendente[]) {
     && o.status !== 'cancelado' && (Math.abs((o.pago_valor ?? o.total) - valor) < 0.01 || Math.abs(o.subtotal - subtotal) < 0.01))
 
   const end = [c.logradouro, c.numero, c.complemento, c.bairro, c.cidade && c.uf ? `${c.cidade}/${c.uf}` : c.cidade, cep && `CEP ${cep}`].filter(Boolean).join(', ')
-  const desconto = Math.round((totalCheio - valor) * 100) / 100
+  // mesma conta do registro no painel (pedidos.registrarPainel): o desconto vira percentual sobre os produtos
+  const desconto = cent(totalCheio - totalDoPedido({ subtotal, desconto_pct: descontoParaCobrar({ subtotal, total: totalCheio }, valor), frete_sedex_valor: frete?.valor }))
   const final = a.entrega === 'motoboy' ? 'Pago · aguardando entrega (motoboy)' : 'Pago'
   const todas = [
     ...parecidos.map((o) => ({ rotulo: '⚠ Possível repetido', antes: '', depois: `Pedido #${o.codigo} de ${new Date(o.created_at).toLocaleDateString('pt-BR')} · ${brl(o.pago_valor ?? o.total)}` })),
@@ -163,7 +164,7 @@ export async function prepararPedido(ctx: any, a: any, pend: Pendente[]) {
     ...(a.entrega === 'motoboy' && (a.motoboy_valor != null || a.motoboy_app) ? [{ rotulo: 'Motoboy combinado', antes: '', depois: [a.motoboy_valor != null ? brl(Number(a.motoboy_valor)) : '', a.motoboy_app ?? ''].filter(Boolean).join(' · ') }] : []),
     { rotulo: 'Total do pedido', antes: '', depois: brl(totalCheio) },
     ...(desconto > 0.009 ? [{ rotulo: 'Desconto', antes: '', depois: `− ${brl(desconto)}` }] : []),
-    ...(desconto < -0.009 ? [{ rotulo: '⚠ Valor acima do total', antes: '', depois: `+ ${brl(-desconto)}` }] : []),
+    ...(valor > totalCheio + 0.009 ? [{ rotulo: '⚠ Valor acima do total', antes: '', depois: `+ ${brl(valor - totalCheio)}` }] : []),
     { rotulo: 'Recebido', antes: '', depois: `${brl(valor)} via ${a.forma === 'pix' ? 'Pix' : `crédito${a.parcelas > 1 ? ` ${a.parcelas}x` : ''}`}` },
     { rotulo: 'Vendedor', antes: '', depois: vendedor ?? 'Você' },
     { rotulo: 'Situação', antes: '', depois: final },
@@ -207,26 +208,25 @@ export async function executarPedido(ctx: any, a: any): Promise<string> {
   return `Pedido #${r.codigo} registrado`
 }
 
-const PODE_PAGAR = ['aguardando_atendimento', 'recebido', 'em_atendimento', 'aguardando_pagamento']
-
 export async function prepararPagamento(ctx: any, a: any, pend: Pendente[]) {
   const todos: any[] = await ctx.runQuery(api.pedidos.listar, {})
   const ref = sem(a.pedido).replace(/^#/, '')
   const o = todos.find((x) => x.id === a.pedido || sem(x.codigo) === ref)
   if (!o) return { erro: 'Pedido não encontrado; use buscar_pedidos' }
-  if (!PODE_PAGAR.includes(o.status)) return { erro: `Pedido #${o.codigo} está "${ROTULO_STATUS[o.status as keyof typeof ROTULO_STATUS]}" e não pode ser confirmado como pago` }
-  const valor = Math.round(Number(a.valor_recebido) * 100) / 100
+  // a IA assume o pedido do site sozinha antes de confirmar (executarPagamento); fora isso vale a regra do painel
+  if (o.status !== 'aguardando_atendimento' && recusaPagamento(o.status)) return { erro: `Pedido #${o.codigo} está "${ROTULO_STATUS[o.status as Status]}" e não pode ser confirmado como pago` }
+  const valor = cent(Number(a.valor_recebido))
   if (!(valor > 0)) return { erro: 'Falta o valor recebido' }
   if (!['pix', 'credito'].includes(a.forma)) return { erro: 'Forma deve ser pix ou credito' }
-  const dif = Math.round((valor - o.total) * 100) / 100
+  const dif = cent(valor - o.total)
   const linhas = [
     { rotulo: 'Pedido', antes: '', depois: `#${o.codigo} · ${o.cliente_nome} · ${fone(o.cliente_telefone ?? '')}` },
     { rotulo: 'Itens', antes: '', depois: (o.order_items ?? []).map((i: any) => `${i.qtd}× ${i.nome}`).join(', ') || '—' },
     { rotulo: 'Total do pedido', antes: '', depois: brl(o.total) },
-    { rotulo: 'Recebido', antes: '', depois: `${brl(valor)} via ${a.forma === 'pix' ? 'Pix' : 'crédito'}` },
+    { rotulo: 'Recebido', antes: '', depois: `${brl(valor)} via ${ROTULO_PAGAMENTO[a.forma as 'pix' | 'credito']}` },
     ...(Math.abs(dif) > 0.009 ? [{ rotulo: '⚠ Diferença', antes: '', depois: `${brl(Math.abs(dif))} ${dif > 0 ? 'a mais' : 'a menos'} que o total` }] : []),
     ...(o.status === 'aguardando_atendimento' ? [{ rotulo: 'Atendimento', antes: 'sem responsável', depois: 'você assume o pedido' }] : []),
-    { rotulo: 'Situação', antes: ROTULO_STATUS[o.status as keyof typeof ROTULO_STATUS], depois: 'Pago' },
+    { rotulo: 'Situação', antes: ROTULO_STATUS[o.status as Status], depois: 'Pago' },
   ]
   const acao = { tipo: 'confirmar_pagamento', args: { id: o.id, valor, forma: a.forma, status: o.status } }
   pend.push({ titulo: `Confirmar pagamento · pedido #${o.codigo}`, itens: linhas.map((l, i) => ({ ...l, acao: i === 0 ? acao : { tipo: 'nada' } })) })
@@ -235,7 +235,7 @@ export async function prepararPagamento(ctx: any, a: any, pend: Pendente[]) {
 
 export async function executarPagamento(ctx: any, a: any): Promise<string> {
   const o: any = await ctx.runQuery(api.pedidos.obter, { id: a.id })
-  if (o.status !== a.status) throw new ConvexError(`O pedido mudou desde a prévia (agora: ${ROTULO_STATUS[o.status as keyof typeof ROTULO_STATUS]})`)
+  if (o.status !== a.status) throw new ConvexError(`O pedido mudou desde a prévia (agora: ${ROTULO_STATUS[o.status as Status]})`)
   if (o.status === 'aguardando_atendimento') await ctx.runMutation(api.pedidos.assumir, { id: a.id })
   await ctx.runMutation(api.pedidos.confirmarPagamento, { id: a.id, valor: a.valor, forma: a.forma })
   return `Pedido #${o.codigo} pago`

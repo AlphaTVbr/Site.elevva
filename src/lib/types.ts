@@ -1,11 +1,8 @@
-export type Role = 'admin' | 'vendedor'
-export type OrderStatus =
-  | 'recebido' | 'aguardando_atendimento' | 'em_atendimento' | 'aguardando_pagamento' | 'pago' | 'aguardando_entrega'
-  | 'em_entrega' | 'enviado' | 'entregue' | 'cancelado' | 'reserva_expirada'
-export type PayMethod = 'pix' | 'credito'
-/** 'a_combinar' = loja ainda sem CEP de origem configurado: entrega definida no WhatsApp */
-export type Delivery = 'motoboy' | 'sedex' | 'a_combinar'
-export type Channel = 'site' | 'vendedor' | 'link'
+// As uniões vêm do schema do Convex (via convex/lib/pedido): um status novo no banco aparece aqui sozinho.
+export type { Canal as Channel, Entrega as Delivery, FormaPagamento as PayMethod, Papel as Role, Status as OrderStatus } from '../../convex/lib/pedido'
+import type { Canal as Channel, Entrega as Delivery, FormaPagamento as PayMethod, Papel as Role, Status as OrderStatus } from '../../convex/lib/pedido'
+export type { OpcaoOferta } from '../../convex/lib/regras'
+import type { OpcaoOferta } from '../../convex/lib/regras'
 
 export interface Settings {
   nome_loja: string
@@ -148,7 +145,6 @@ export interface CreatedOrder {
   status?: OrderStatus
 }
 
-export interface OpcaoOferta { qtd: number; preco_total: number }
 
 interface OrderItem {
   id: number | string; product_id: string | null; nome: string; qtd: number; preco_unit: number; custo_unit?: number

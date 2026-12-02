@@ -11,7 +11,8 @@ import { api as fn } from '../../../convex/_generated/api'
 import type { Api } from './types'
 import type { Category, Product, Profile, Settings } from '../types'
 import { prepareImage, sha256 } from '../image'
-import { TOTAL_PADRAO, type RifinhaApi } from './rifinha'
+import type { RifinhaApi } from './rifinha'
+import { PRECO_PADRAO, TOTAL_PADRAO } from '../../../convex/lib/rifinhaRegras'
 import type { SorteioApi } from './sorteio'
 import type { ArrematesApi } from './arremates'
 import type { IaApi } from './ia'
@@ -281,7 +282,7 @@ export function createConvexApi(url: string, siteUrl: string): Api {
   const rifinha: RifinhaApi = {
     async total() { try { return await q<number>(fn.rifinha.total) } catch { return TOTAL_PADRAO } },
     async totalSalvar(total) { return soAdm(m(fn.rifinha.totalSalvar, { total })) },
-    async preco() { try { return await q<number>(fn.rifinha.preco) } catch { return 20 } },
+    async preco() { try { return await q<number>(fn.rifinha.preco) } catch { return PRECO_PADRAO } },
     async precoSalvar(preco) { return soAdm(m(fn.rifinha.precoSalvar, { preco })) },
     async ocupados() { return q(fn.rifinha.ocupados, { agora: minuto() }) },
     async reservar(numeros, nome, telefone) {

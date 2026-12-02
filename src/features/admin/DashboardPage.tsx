@@ -3,11 +3,11 @@ import { motion } from 'framer-motion'
 import { AlertTriangle, Banknote, Gavel, PackageOpen, Receipt, ShoppingCart, TrendingUp, Users, Wallet } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api } from '../../lib/api'
-import { ENTREGA_LABEL } from '../../lib/format'
+import { ROTULO_ENTREGA, STATUS_ABERTOS, STATUS_DESFEITOS, STATUS_PAGOS } from '../../../convex/lib/pedido'
 import { BotaoSaldo, MASCARA, SaldoProvider, useSaldoOculto } from '../../lib/saldo'
 import { Spinner, cx } from '../../components/ui'
 import { PushCard } from './PushCard'
-import type { DashboardAcoes, DashboardService, DashboardStats, GoalProgress, Product, ProductReportRow, ReportSummary, SellerReportRow } from '../../lib/types'
+import type { OrderStatus, DashboardAcoes, DashboardService, DashboardStats, GoalProgress, Product, ProductReportRow, ReportSummary, SellerReportRow } from '../../lib/types'
 import { PeriodPicker, fmtDay, initialPeriod, type Period } from '../reports/parts'
 import { AreaChart, ChartCard, Donut, GoalRing, HBars, SERIES, Sparkline, short as shortReais } from './dashCharts'
 import { brl as brlReal } from '../../lib/format'
@@ -73,12 +73,12 @@ export function DashboardPage() {
 
   if (!s) return <Spinner />
   const st = s.por_status
-  const n = (...k: (keyof typeof st)[]) => k.reduce((a, x) => a + (st[x] ?? 0), 0)
+  const n = (k: readonly OrderStatus[]) => k.reduce((a, x) => a + (st[x] ?? 0), 0)
   const slices = [
-    { label: 'Em aberto', value: n('recebido', 'em_atendimento', 'aguardando_pagamento'), color: SERIES.gold },
-    { label: 'Pago / em entrega', value: n('pago', 'aguardando_entrega', 'em_entrega', 'enviado'), color: SERIES.violet },
-    { label: 'Entregue', value: n('entregue'), color: SERIES.teal },
-    { label: 'Cancelado / expirado', value: n('cancelado', 'reserva_expirada'), color: SERIES.coral },
+    { label: 'Em aberto', value: n(STATUS_ABERTOS), color: SERIES.gold },
+    { label: 'Pago / em entrega', value: n(STATUS_PAGOS.filter((x) => x !== 'entregue')), color: SERIES.violet },
+    { label: 'Entregue', value: n(['entregue']), color: SERIES.teal },
+    { label: 'Cancelado / expirado', value: n(STATUS_DESFEITOS), color: SERIES.coral },
   ]
   // período: pedidos pagos + ações no grupo
   const fatPedidos = sum?.faturamento ?? 0
@@ -268,7 +268,7 @@ export function DashboardPage() {
         </ChartCard>
         <ChartCard title="Pedidos por modalidade">
           <Donut centerLabel="pedidos" slices={(['motoboy', 'sedex', 'a_combinar'] as const).map((m, i) => ({
-            label: m === 'sedex' ? 'Sedex / Jadlog' : ENTREGA_LABEL[m], value: svc?.por_modalidade.find((x) => x.modalidade === m)?.pedidos ?? 0,
+            label: m === 'sedex' ? 'Sedex / Jadlog' : ROTULO_ENTREGA[m], value: svc?.por_modalidade.find((x) => x.modalidade === m)?.pedidos ?? 0,
             color: [SERIES.teal, SERIES.violet, SERIES.gold][i],
           }))} />
         </ChartCard>

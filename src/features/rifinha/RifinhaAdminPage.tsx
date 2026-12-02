@@ -5,7 +5,8 @@ import { api } from '../../lib/api'
 import { WhatsAppIcon } from '../../components/BrandIcons'
 import { useSession } from '../../lib/store'
 import { brl, brPhone, dateTime, maskPhone, phoneOk, waPhone } from '../../lib/format'
-import { TOTAL_MAX, TOTAL_MIN, type RifinhaExpirada, type RifinhaNumero } from '../../lib/api/rifinha'
+import type { RifinhaExpirada, RifinhaNumero } from '../../lib/api/rifinha'
+import { PRECO_MAX, PRECO_MIN, precoValido, TOTAL_MAX, TOTAL_MIN } from '../../../convex/lib/rifinhaRegras'
 import { Button, Card, Input, Select, Sheet, Spinner, cx, toast } from '../../components/ui'
 import { usePagina } from '../sorteio/usePagina'
 import { BotaoSaldo, MASCARA, useSaldoOculto } from '../../lib/saldo'
@@ -162,7 +163,7 @@ export function RifinhaAdminPage() {
   function abrirPreco() { setFPreco(String(preco).replace('.', ',')); setPErroPreco(null); setPrecoAberto(true) }
   async function salvarPreco() {
     const n = Number(fPreco.replace(/\./g, '').replace(',', '.'))
-    if (!(n >= 1 && n <= 1000)) return setPErroPreco('Escolha um valor entre R$ 1 e R$ 1.000.')
+    if (!precoValido(n)) return setPErroPreco(`Escolha um valor entre ${brl(PRECO_MIN)} e ${brl(PRECO_MAX)}.`)
     setAgindo(true); setPErroPreco(null)
     try {
       const r = await api.rifinha.precoSalvar(n)

@@ -3,7 +3,7 @@
  * filtro de produtos e formatação da prévia. Testadas em tests/backend/ia.test.ts.
  */
 import type { Id } from '../_generated/dataModel'
-import { r2 } from './doc'
+import { cent } from './regras'
 
 export type Operacao = 'percentual' | 'somar' | 'definir'
 export type CampoPreco = 'preco_venda' | 'preco_atacado'
@@ -19,11 +19,11 @@ export const brl = (n: number | null | undefined) =>
 export function novoPreco(atual: number, op: Operacao, valor: number, terminarEm?: number | null): number | null {
   if (!Number.isFinite(valor)) return null
   let n = op === 'percentual' ? atual * (1 + valor / 100) : op === 'somar' ? atual + valor : valor
-  n = r2(n)
+  n = cent(n)
   if (terminarEm != null) {
     if (!(terminarEm >= 0 && terminarEm < 1)) return null
-    let c = r2(Math.floor(n) + terminarEm)
-    if (c < n) c = r2(c + 1)
+    let c = cent(Math.floor(n) + terminarEm)
+    if (c < n) c = cent(c + 1)
     n = c
   }
   return n > 0 ? n : null

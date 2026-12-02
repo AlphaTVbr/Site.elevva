@@ -1,9 +1,7 @@
 /**
  * Regras de negócio puras (sem banco), traduzidas das funções SQL da v1:
- * br_phone, only_digits, cart_key, unit_price, is_paid, fmt_brl, status_label, sp_date e biz_* (horário comercial).
+ * telefone, carrinho, preço, dinheiro, fuso de São Paulo, horário comercial e distância. O ciclo do pedido fica em ./pedido.
  */
-import type { Doc } from '../_generated/dataModel'
-
 export const digitos = (t: unknown) => String(t ?? '').replace(/\D/g, '')
 
 /** Telefone brasileiro só com dígitos, sem o 55 do país e sem o 0 da operadora. */
@@ -14,24 +12,35 @@ export function brPhone(p: unknown) {
   return d
 }
 
+/** Telefone aceito num pedido (depois de tirar o 55 e o 0). */
+export const telefoneValido = (t: unknown) => { const d = brPhone(t); return d.length >= 10 && d.length <= 13 }
+
 /** Chave do carrinho para comparar com a cotação: "produto:qtd" ordenado por produto. */
 export const chaveCarrinho = (itens: { product_id: string; qtd: number }[]) =>
   [...itens].sort((a, b) => (a.product_id < b.product_id ? -1 : a.product_id > b.product_id ? 1 : 0))
     .map((i) => `${i.product_id}:${i.qtd}`).join(',')
 
+/** Arredonda para centavos. */
+export const cent = (n: number) => Math.round(n * 100) / 100
+
+export type OpcaoOferta = { qtd: number; preco_total: number }
+/** O que define o preço de um produto (do banco ou da tela). */
+export type Precificavel = { preco_venda: number; qtd_atacado?: number | null; preco_atacado?: number | null; oferta_progressiva?: OpcaoOferta[] | null }
+
 /** Preço por unidade: a partir de `qtd_atacado` unidades vale o `preco_atacado`. */
-export function precoUnitario(p: Pick<Doc<'products'>, 'preco_venda' | 'qtd_atacado' | 'preco_atacado'>, qtd: number) {
+export function precoUnitario(p: Precificavel, qtd: number) {
   return p.qtd_atacado != null && p.preco_atacado != null && qtd >= p.qtd_atacado ? p.preco_atacado : p.preco_venda
 }
 
-export type OpcaoOferta = { qtd: number; preco_total: number }
-const cent = (n: number) => Math.round(n * 100) / 100
-
 /** Opções da oferta progressiva do produto, em ordem de quantidade (null = sem oferta). */
-export function opcoesOferta(p: Pick<Doc<'products'>, 'oferta_progressiva'>): OpcaoOferta[] | null {
+export function opcoesOferta(p: Pick<Precificavel, 'oferta_progressiva'>): OpcaoOferta[] | null {
   const o = p.oferta_progressiva
   return o && o.length ? [...o].sort((a, b) => a.qtd - b.qtd) : null
 }
+/** Opção da oferta para essa quantidade, se existir. */
+export const opcaoOferta = (p: Pick<Precificavel, 'oferta_progressiva'>, qtd: number) => opcoesOferta(p)?.find((o) => o.qtd === qtd) ?? null
+/** A quantidade pode ser comprada? Com oferta, só as quantidades das opções. */
+export const qtdValida = (p: Pick<Precificavel, 'oferta_progressiva'>, qtd: number) => !opcoesOferta(p) || !!opcaoOferta(p, qtd)
 
 export type PrecoLinha = { preco_unit: number; preco_total: number; oferta: string | null }
 
@@ -40,21 +49,18 @@ export type PrecoLinha = { preco_unit: number; preco_total: number; oferta: stri
  * Com oferta progressiva, a quantidade TEM que ser uma das opções e o total é o do pacote.
  * Devolve null quando a quantidade não existe na oferta.
  */
-export function precoDaLinha(p: Pick<Doc<'products'>, 'preco_venda' | 'qtd_atacado' | 'preco_atacado' | 'oferta_progressiva'>, qtd: number): PrecoLinha | null {
-  const ofertas = opcoesOferta(p)
-  if (ofertas) {
-    const op = ofertas.find((o) => o.qtd === qtd)
-    if (!op) return null
-    return { preco_unit: cent(op.preco_total / qtd), preco_total: cent(op.preco_total), oferta: 'progressiva' }
+export function precoDaLinha(p: Precificavel, qtd: number): PrecoLinha | null {
+  if (opcoesOferta(p)) {
+    const op = opcaoOferta(p, qtd)
+    return op ? { preco_unit: cent(op.preco_total / qtd), preco_total: cent(op.preco_total), oferta: 'progressiva' } : null
   }
   const unit = precoUnitario(p, qtd)
   return { preco_unit: unit, preco_total: cent(unit * qtd), oferta: null }
 }
-
-export const STATUS_PAGOS = ['pago', 'aguardando_entrega', 'em_entrega', 'enviado', 'entregue'] as const
-export const STATUS_ABERTOS = ['recebido', 'aguardando_atendimento', 'em_atendimento', 'aguardando_pagamento'] as const
-export const estaPago = (s: string) => (STATUS_PAGOS as readonly string[]).includes(s)
-export const estaAberto = (s: string) => (STATUS_ABERTOS as readonly string[]).includes(s)
+/** Total de uma linha do carrinho (quantidade fora da oferta, que o pedido recusa: preço unitário × quantidade). */
+export const valorDaLinha = (p: Precificavel, qtd: number) => precoDaLinha(p, qtd)?.preco_total ?? cent(precoUnitario(p, qtd) * qtd)
+/** Total de uma linha já gravada no pedido. */
+export const totalLinha = (i: { preco_unit: number; qtd: number; preco_total?: number | null }) => i.preco_total ?? cent(i.preco_unit * i.qtd)
 
 /** R$ 1.234,50 */
 export function brl(v: number | null | undefined) {
@@ -63,11 +69,9 @@ export function brl(v: number | null | undefined) {
   return (n < 0 ? '-' : '') + 'R$ ' + i.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + d
 }
 
-export const ROTULO_STATUS: Record<string, string> = {
-  recebido: 'Pedido recebido', aguardando_atendimento: 'Aguardando atendimento', em_atendimento: 'Em atendimento',
-  aguardando_pagamento: 'Aguardando pagamento', pago: 'Pago', aguardando_entrega: 'Aguardando combinar entrega',
-  em_entrega: 'Em entrega', enviado: 'Enviado', entregue: 'Entregue', cancelado: 'Cancelado', reserva_expirada: 'Reserva expirada',
-}
+/** Equipe: vendedores ao mesmo tempo e tamanho mínimo de senha nova (quem já tem senha de 8 ou 9 continua entrando). */
+export const LIMITE_VENDEDORES = 4
+export const MIN_SENHA = 10
 
 export const primeiroNome = (n: string) => n.trim().split(/\s+/)[0] ?? ''
 

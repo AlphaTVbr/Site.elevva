@@ -4,4 +4,3 @@ export function saida<T extends { _id: string; _creationTime: number }>(d: T) {
   void _creationTime; void legado_id
   return { id: _id as string, ...resto }
 }
-export const r2 = (n: number) => Math.round(n * 100) / 100

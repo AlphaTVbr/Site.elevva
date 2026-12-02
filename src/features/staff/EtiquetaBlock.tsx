@@ -1,3 +1,4 @@
+import { estaAEnviar } from '../../../convex/lib/pedido'
 import { Ban, Loader2, Printer, RefreshCw, Tag, Wallet } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
@@ -32,7 +33,7 @@ export function EtiquetaBlock({ o, onChanged }: { o: Order; onChanged: () => voi
   const [doc, setDoc] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
 
-  const paid = ['pago', 'aguardando_entrega'].includes(o.status)
+  const paid = estaAEnviar(o.status)
   const temEtiqueta = !!o.etiqueta_id && o.etiqueta_status !== 'canceled'
   const st = o.etiqueta_status ? STATUS[o.etiqueta_status] : null
 

@@ -8,12 +8,12 @@ import { mutation, query, type QueryCtx } from './_generated/server'
 import type { Doc, Id } from './_generated/dataModel'
 import { agora, exigirAdmin, exigirEquipe } from './lib/acesso'
 import { saida } from './lib/doc'
-import { diaSP, estaPago, somarDias } from './lib/regras'
+import { cent, diaSP, somarDias } from './lib/regras'
+import { estaPago } from './lib/pedido'
 import { fimMeta, limitesISO, linhasVenda, realizadoMeta } from './lib/vendas'
 import { momento, vAgora } from './loja'
 
-const r2 = (n: number) => Math.round(n * 100) / 100
-const soma = <T>(xs: T[], f: (x: T) => number) => r2(xs.reduce((s, x) => s + f(x), 0))
+const soma = <T>(xs: T[], f: (x: T) => number) => cent(xs.reduce((s, x) => s + f(x), 0))
 
 async function escopo(ctx: QueryCtx, vendedor: string | null | undefined) {
   const eu = await exigirEquipe(ctx)
@@ -107,7 +107,7 @@ export const caixa = query({
     if (rifa.length) {
       const quem = [...new Set((await Promise.all(rifa.map((r) => nome(r.pago_por)))).filter(Boolean))].sort()
       out.push({ seller_id: null, vendedor: 'Rifinha', forma: 'pix', pagamentos: rifa.length,
-        valor_recebido: Math.round(rifa.reduce((s, r) => s + (r.pago_valor ?? 0), 0) * 100) / 100, frete_repasse: 0,
+        valor_recebido: cent(rifa.reduce((s, r) => s + (r.pago_valor ?? 0), 0)), frete_repasse: 0,
         confirmado_por: quem.join(', ') || null })
     }
     const acoes = new Map<string, Doc<'arremate_vendas'>[]>()

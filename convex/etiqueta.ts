@@ -10,6 +10,7 @@ import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
 import { agora, perfilLogado } from './lib/acesso'
 import { config } from './lib/base'
+import { estaAEnviar } from './lib/pedido'
 
 const digits = (s: unknown) => String(s ?? '').replace(/\D/g, '')
 const cut = (s: unknown, n: number) => String(s ?? '').trim().slice(0, n)
@@ -80,7 +81,7 @@ export const montar = internalQuery({
     const o = oid && (await ctx.db.get(oid))
     if (!o) return { erro: 'Pedido não encontrado.' }
     if (o.entrega !== 'sedex') return { erro: 'Etiqueta só para pedidos com envio Sedex ou Jadlog.' }
-    if (!['pago', 'aguardando_entrega'].includes(o.status)) return { erro: 'Gere a etiqueta depois de confirmar o pagamento do pedido.' }
+    if (!estaAEnviar(o.status)) return { erro: 'Gere a etiqueta depois de confirmar o pagamento do pedido.' }
     if (!o.envio_centro_id) return { erro: 'Escolha de qual centro sai o envio antes de gerar a etiqueta.' }
     const servico = o.frete_sedex_servico === 'Jadlog' ? 'Jadlog' : 'Sedex'
     const c = await ctx.db.get(o.envio_centro_id)
@@ -320,7 +321,7 @@ export const executar = action({
         await sf('/api/v0/order/cancel', { body: { order: { id: o.etiqueta_id, description: motivo } } })
         // envio ainda não liberado: o rastreio era o da etiqueta cancelada → limpa para não ser usado por engano
         await ctx.runMutation(internal.etiqueta.salvar, { orderId: oid,
-          patch: { etiqueta_status: 'canceled', etiqueta_erro: null, ...(['pago', 'aguardando_entrega'].includes(o.status) ? { rastreio: null } : {}) },
+          patch: { etiqueta_status: 'canceled', etiqueta_erro: null, ...(estaAEnviar(o.status) ? { rastreio: null } : {}) },
           evento: ev({ acao: 'etiqueta_cancelada', depois: { etiqueta: o.etiqueta_id, motivo }, nota: `Etiqueta cancelada: ${motivo}` }) })
         return { ok: true, status: 'canceled' }
       }

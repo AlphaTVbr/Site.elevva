@@ -11,7 +11,7 @@ import { MotoIcon, WhatsAppIcon } from '../../components/BrandIcons'
 import { CheckoutForm, OpcaoFrete, Recomendado, type AdmDados } from '../checkout/CheckoutForm'
 import { ProductPicker } from './ProductPicker'
 import { EtiquetaBlock } from './EtiquetaBlock'
-import { STATUS_LABEL } from '../../lib/format'
+import { ROTULO_STATUS } from '../../../convex/lib/pedido'
 import type { CartLine, Order, PayMethod, Profile, ShippingOptions } from '../../lib/types'
 
 type Fase = 'cotacao' | 'dados' | 'pagamento' | 'concluido'
@@ -152,7 +152,7 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
       }, valorNum, forma,
       ehMotoboy && lerValor(freteComb) > 0 ? lerValor(freteComb) : null,
       ehMotoboy ? freteMeio || null : null)
-      toast.ok(`Pedido #${r.codigo} registrado · ${STATUS_LABEL[r.status] ?? r.status}`)
+      toast.ok(`Pedido #${r.codigo} registrado · ${ROTULO_STATUS[r.status] ?? r.status}`)
       load()
       // o pedido JÁ foi criado: falha ao buscar os detalhes não pode deixar o botão de salvar liberado (criaria um segundo pedido)
       setSemDetalhe({ codigo: String(r.codigo) })
@@ -315,7 +315,7 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
         <div className="flex flex-col gap-4">
           <Card className="ring-1 ring-emerald-400/30">
             <p className="flex items-center gap-2 font-display text-lg"><CheckCircle2 className="size-5 text-emerald-300" /> Pedido #{pedido.codigo} registrado</p>
-            <p className="mt-1 text-sm text-white/60">{STATUS_LABEL[pedido.status]} · recebido {brl(pedido.pago_valor ?? 0)} · {pedido.cliente_nome}</p>
+            <p className="mt-1 text-sm text-white/60">{ROTULO_STATUS[pedido.status]} · recebido {brl(pedido.pago_valor ?? 0)} · {pedido.cliente_nome}</p>
           </Card>
 
           {pedido.entrega === 'motoboy' ? (

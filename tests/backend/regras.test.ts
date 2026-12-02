@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { brPhone, estaAberto, estaPago, precoUnitario } from '../../convex/lib/regras'
+import { brPhone, precoUnitario } from '../../convex/lib/regras'
+import { estaAberto, estaPago } from '../../convex/lib/pedido'
 
 describe('regras de negócio puras', () => {
   it('brPhone tira o 55 e o 0 de operadora e deixa só dígitos', () => {

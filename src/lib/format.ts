@@ -1,51 +1,20 @@
-import type { OpcaoOferta, OrderStatus, PayMethod } from './types'
+import { brPhone as telefone, cent, opcaoOferta, type Precificavel } from '../../convex/lib/regras'
+import type { Status } from '../../convex/lib/pedido'
 
 export const brl = (v: number | null | undefined) =>
   (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
-/** Preço unitário considerando o preço por quantidade (mesma regra do banco: unit_price). */
-export function unitPrice(p: { preco_venda: number; qtd_atacado?: number | null; preco_atacado?: number | null }, qtd: number) {
-  return p.qtd_atacado && p.preco_atacado != null && qtd >= p.qtd_atacado ? p.preco_atacado : p.preco_venda
-}
-
-// ── oferta progressiva (mesma regra do servidor: convex/lib/regras.ts › precoDaLinha) ──
-// Com oferta, o preço vem do PACOTE da quantidade escolhida, e só essas quantidades são vendáveis.
-type ComOferta = { preco_venda: number; qtd_atacado?: number | null; preco_atacado?: number | null; oferta_progressiva?: OpcaoOferta[] | null }
-
-/** Opções da oferta em ordem de quantidade (null = produto sem oferta). */
-export function ofertaDe(p: Pick<ComOferta, 'oferta_progressiva'>): OpcaoOferta[] | null {
-  const o = p.oferta_progressiva
-  return o && o.length ? [...o].sort((a, b) => a.qtd - b.qtd) : null
-}
-/** Opção da oferta para essa quantidade, se existir. */
-export const opcaoOferta = (p: Pick<ComOferta, 'oferta_progressiva'>, qtd: number) => ofertaDe(p)?.find((o) => o.qtd === qtd) ?? null
-/** A quantidade pode ser comprada? Com oferta, só as quantidades das opções. */
-export const qtdValida = (p: Pick<ComOferta, 'oferta_progressiva'>, qtd: number) => !ofertaDe(p) || !!opcaoOferta(p, qtd)
-/** Total de uma linha: o pacote da oferta, ou preço unitário × quantidade. */
-export function valorLinha(p: ComOferta, qtd: number): number {
-  const op = opcaoOferta(p, qtd)
-  return op ? op.preco_total : unitPrice(p, qtd) * qtd
-}
 /** Preço médio por unidade de um pacote (2 casas). */
-export const precoPorUnidade = (total: number, qtd: number) => Math.round((total / qtd) * 100) / 100
+export const precoPorUnidade = (total: number, qtd: number) => cent(total / qtd)
 /** Quanto se economiza em relação a comprar as mesmas unidades avulsas (preço de venda). */
-export function economiaOferta(p: Pick<ComOferta, 'preco_venda' | 'oferta_progressiva'>, qtd: number): number {
+export function economiaOferta(p: Pick<Precificavel, 'preco_venda' | 'oferta_progressiva'>, qtd: number): number {
   const op = opcaoOferta(p, qtd)
-  return op ? Math.max(0, Math.round((p.preco_venda * qtd - op.preco_total) * 100) / 100) : 0
+  return op ? Math.max(0, cent(p.preco_venda * qtd - op.preco_total)) : 0
 }
-/** Total de uma linha já gravada no pedido. */
-export const totalLinha = (i: { preco_unit: number; qtd: number; preco_total?: number | null }) =>
-  i.preco_total ?? Math.round(i.preco_unit * i.qtd * 100) / 100
+export const digits = (s: string) => (s ?? '').replace(/\D/g, '')
 
-export const digits =(s: string) => (s ?? '').replace(/\D/g, '')
-
-/** Telefone BR só com DDD + número: tira o +55 e o 0 de operadora que o preenchimento automático do celular coloca. */
-export function brPhone(v: string) {
-  let d = digits(v)
-  if (/^55\d{10,11}$/.test(d)) d = d.slice(2)
-  else if (/^0\d{10,11}$/.test(d)) d = d.slice(1)
-  return d.slice(0, 11)
-}
+/** Telefone digitado: DDD + número, sem o +55 e o 0 de operadora que o preenchimento automático do celular coloca. */
+export const brPhone = (v: string) => telefone(v).slice(0, 11)
 /** Celular com 11 dígitos precisa do 9 depois do DDD; fixo tem 10. */
 export const phoneOk = (v: string) => { const d = brPhone(v); return (d.length === 11 && d[2] === '9') || d.length === 10 }
 
@@ -76,21 +45,7 @@ export function timeLeft(iso: string | null | undefined) {
   return h ? `${h}h${String(m).padStart(2, '0')}` : `${m} min`
 }
 
-export const STATUS_LABEL: Record<OrderStatus, string> = {
-  recebido: 'Pedido recebido',
-  aguardando_atendimento: 'Aguardando atendimento',
-  em_atendimento: 'Em atendimento',
-  aguardando_pagamento: 'Aguardando pagamento',
-  pago: 'Pago',
-  aguardando_entrega: 'Aguardando combinar entrega',
-  em_entrega: 'Em entrega',
-  enviado: 'Enviado',
-  entregue: 'Entregue',
-  cancelado: 'Cancelado',
-  reserva_expirada: 'Reserva expirada',
-}
-
-export const STATUS_COLOR: Record<OrderStatus, string> = {
+export const STATUS_COLOR: Record<Status, string> = {
   recebido: 'bg-cyan-400/15 text-cyan-300 ring-cyan-400/30',
   aguardando_atendimento: 'bg-orange-400/15 text-orange-200 ring-orange-400/40',
   em_atendimento: 'bg-cyan-400/15 text-cyan-300 ring-cyan-400/30',
@@ -104,8 +59,6 @@ export const STATUS_COLOR: Record<OrderStatus, string> = {
   reserva_expirada: 'bg-zinc-500/20 text-zinc-300 ring-zinc-400/30',
 }
 
-/** Próximos status manuais. Entrega ("em entrega"/"enviado") só pelo botão "Liberar envio". */
-
 export const MOTIVO_LABEL: Record<string, string> = {
   assumiu: 'Assumiu o pedido',
   motoboy_mais_proximo: 'Motoboy: centro mais próximo',
@@ -116,10 +69,6 @@ export const MOTIVO_LABEL: Record<string, string> = {
   reatribuicao_manual: 'Reatribuição manual',
   vendedor_do_pedido: 'Vendedor que lançou o pedido',
 }
-
-export const ENTREGA_LABEL = { motoboy: 'Motoboy', sedex: 'Sedex', a_combinar: 'Frete a definir' } as const
-
-export const PAY_LABEL: Record<PayMethod, string> = { pix: 'Pix', credito: 'Cartão de crédito' }
 
 export const ACTION_LABEL: Record<string, string> = {
   ia_executou: 'Confirmou alteração do PK Assistente',

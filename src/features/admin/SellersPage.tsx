@@ -6,6 +6,7 @@ import { Button, Card, Field, Input, Select, Sheet, Spinner, cx, toast } from '.
 import { useMe } from '../staff/StaffLayout'
 import { Avatar } from '../../components/Avatar'
 import type { Profile, Role } from '../../lib/types'
+import { LIMITE_VENDEDORES, MIN_SENHA } from '../../../convex/lib/regras'
 
 export function SellersPage() {
   const me = useMe()
@@ -22,12 +23,12 @@ export function SellersPage() {
 
   if (!list) return <Spinner />
   const active = list.filter((p) => !p.removido_em)
-  const sellersCount = active.filter((p) => p.role === 'vendedor').length // limite de 4 vale para vendedores (ADMs que vendem não contam)
+  const sellersCount = active.filter((p) => p.role === 'vendedor').length // o limite vale para vendedores (ADMs que vendem não contam)
 
   return (
     <div className="mx-auto max-w-2xl">
       <div className="mb-4 flex items-center justify-between">
-        <h1 className="font-display text-2xl">Equipe <span className="text-base text-white/40">({sellersCount}/4 vendedores)</span></h1>
+        <h1 className="font-display text-2xl">Equipe <span className="text-base text-white/40">({sellersCount}/{LIMITE_VENDEDORES} vendedores)</span></h1>
         <Button size="sm" onClick={() => setOpen(true)}><Plus className="size-4" /> Adicionar</Button>
       </div>
       <div className="flex flex-col gap-2">
@@ -58,7 +59,7 @@ export function SellersPage() {
             </div>
             {p.id !== me.id && (
               <div className="flex gap-1">
-                <IconBtn title="Redefinir senha" onClick={() => { const pw = prompt('Nova senha (mín. 10 caracteres):'); if (pw) act(() => api.resetSellerPassword(p.id, pw), 'Senha alterada') }}><KeyRound className="size-4" /></IconBtn>
+                <IconBtn title="Redefinir senha" onClick={() => { const pw = prompt(`Nova senha (mín. ${MIN_SENHA} caracteres):`); if (pw) act(() => api.resetSellerPassword(p.id, pw), 'Senha alterada') }}><KeyRound className="size-4" /></IconBtn>
                 <IconBtn title={p.ativo ? 'Desativar' : 'Reativar'} onClick={() => act(() => api.setSellerActive(p.id, !p.ativo), p.ativo ? 'Desativado' : 'Reativado')}><Power className="size-4" /></IconBtn>
                 <IconBtn title="Remover" danger onClick={() => { if (confirm(`Remover ${p.nome}? O login é bloqueado e as vendas antigas ficam no histórico.`)) act(() => api.removeSeller(p.id), 'Removido') }}><Trash2 className="size-4" /></IconBtn>
               </div>
@@ -76,7 +77,7 @@ export function SellersPage() {
         }}>
           <Field label="Nome"><Input required value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Field>
           <Field label="E-mail (login)"><Input type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
-          <Field label="Senha inicial" hint="Mínimo 10 caracteres. Passe para a pessoa por um canal seguro."><Input type="text" required minLength={10} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
+          <Field label="Senha inicial" hint={`Mínimo ${MIN_SENHA} caracteres. Passe para a pessoa por um canal seguro.`}><Input type="text" required minLength={MIN_SENHA} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
           <Field label="WhatsApp" hint="Usado no botão de contato dos links de pedido deste vendedor"><Input inputMode="tel" value={maskPhone(f.whatsapp)} onChange={(e) => setF({ ...f, whatsapp: digits(e.target.value) })} /></Field>
           <Field label="Função"><Select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as Role })}><option value="vendedor">Vendedor</option><option value="admin">ADM</option></Select></Field>
           <Button type="submit" loading={busy}>Adicionar</Button>

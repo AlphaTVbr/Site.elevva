@@ -3,7 +3,8 @@ import { X, Loader2 } from 'lucide-react'
 import { create } from 'zustand'
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
 import { useEffect, useId, useState } from 'react'
-import { STATUS_COLOR, STATUS_LABEL } from '../lib/format'
+import { STATUS_COLOR } from '../lib/format'
+import { ROTULO_STATUS } from '../../convex/lib/pedido'
 import type { OrderStatus } from '../lib/types'
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
@@ -54,7 +55,7 @@ export function Card({ className, children }: { className?: string; children: Re
 }
 
 export function StatusBadge({ status }: { status: OrderStatus }) {
-  return <span className={cx('inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ring-1', STATUS_COLOR[status])}>{STATUS_LABEL[status]}</span>
+  return <span className={cx('inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ring-1', STATUS_COLOR[status])}>{ROTULO_STATUS[status]}</span>
 }
 
 /**

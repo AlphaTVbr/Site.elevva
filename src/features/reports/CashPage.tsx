@@ -1,7 +1,8 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
-import { brl, PAY_LABEL } from '../../lib/format'
+import { brl } from '../../lib/format'
+import { ROTULO_PAGAMENTO } from '../../../convex/lib/pedido'
 import { Spinner } from '../../components/ui'
 import { ExportButtons, Kpi, Panel, Table, today } from './parts'
 import type { CashRow } from '../../lib/types'
@@ -51,7 +52,7 @@ export function CashPage() {
           <Panel title="Detalhe" right={<ExportButtons name={`caixa_${day}`} sheet={`Caixa ${day}`} rows={rows}
             columns={[
               { label: 'Vendedor', value: (r) => r.vendedor, width: 22 },
-              { label: 'Forma', value: (r) => r.forma ? PAY_LABEL[r.forma] : 'Ações', width: 18 },
+              { label: 'Forma', value: (r) => r.forma ? ROTULO_PAGAMENTO[r.forma] : 'Ações', width: 18 },
               { label: 'Pagamentos', value: (r) => r.pagamentos, width: 12 },
               { label: 'Recebido (produtos)', value: (r) => r.valor_recebido, money: true },
               { label: 'Frete (repasse)', value: (r) => r.frete_repasse ?? 0, money: true },
@@ -59,7 +60,7 @@ export function CashPage() {
             ]} />}>
             <Table rows={rows} empty="Nenhum pagamento confirmado neste dia" cols={[
               { label: 'Vendedor', cell: (r) => r.vendedor },
-              { label: 'Forma', cell: (r) => r.forma ? PAY_LABEL[r.forma] : <span className="text-fuchsia-200">Ações</span> },
+              { label: 'Forma', cell: (r) => r.forma ? ROTULO_PAGAMENTO[r.forma] : <span className="text-fuchsia-200">Ações</span> },
               { label: 'Pagamentos', num: true, cell: (r) => r.pagamentos },
               { label: 'Produtos', num: true, cell: (r) => <b>{brl(r.valor_recebido)}</b> },
               { label: 'Frete', num: true, cell: (r) => <span className="text-white/60">{brl(r.frete_repasse ?? 0)}</span> },
