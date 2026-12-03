@@ -2,12 +2,11 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Camera, CheckCircle2, ChevronRight, FileText, Keyboard, Lock, LockOpen, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../lib/api'
-import { brl, dateTime } from '../../lib/format'
+import { brl, dateTime, parseBRL, toInputBRL } from '../../lib/format'
 import { Button, Card, Field, Input, Select, Sheet, Spinner, cx, toast } from '../../components/ui'
 import type { ArremateDetalhe, ArremateFolha, ArremateVenda, Product } from '../../lib/types'
 import { FolhaFlow } from './FolhaFlow'
-import { dataBR } from './ArrematesPage'
-import { parseBRL, toInputBRL } from './money'
+import { dataBR } from '../../../convex/lib/regras'
 
 type ItemDraft = { id?: string; product_id: string; nome: string; apelidos: string; qtd: string; preco: string; ordem?: number }
 const STATUS_FOLHA: Record<ArremateFolha['status'], { label: string; cls: string }> = {

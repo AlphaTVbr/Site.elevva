@@ -1,4 +1,6 @@
-import { brl, digits, waDigits, maskCep, maskPhone, PAY_LABEL, totalLinha } from './format'
+import { brl, digits, waDigits, maskCep, maskPhone } from './format'
+import { ROTULO_PAGAMENTO } from '../../convex/lib/pedido'
+import { totalLinha } from '../../convex/lib/regras'
 import type { CustomerData, Delivery, Order, PayMethod } from './types'
 
 export const DEFAULT_CONTACT_TEMPLATE =
@@ -27,7 +29,7 @@ export function contactMessage(template: string | undefined, o: Order, atendente
     '{frete}': frete,
     '{prazo}': o.frete_sedex_prazo_dias ? `${o.frete_sedex_prazo_dias} dias úteis` : '—',
     '{total}': brl(o.total),
-    '{pagamento}': `${PAY_LABEL[o.forma_pagamento]}${o.forma_pagamento === 'credito' && o.parcelas > 1 ? ` em ${o.parcelas}x` : ''}`,
+    '{pagamento}': `${ROTULO_PAGAMENTO[o.forma_pagamento]}${o.forma_pagamento === 'credito' && o.parcelas > 1 ? ` em ${o.parcelas}x` : ''}`,
     '{endereco}': `${e.logradouro ?? ''}, ${e.numero ?? ''}${e.complemento ? ` - ${e.complemento}` : ''} — ${e.bairro ?? ''}, ${e.cidade ?? ''}/${e.uf ?? ''} · CEP ${maskCep(e.cep ?? '')}`,
     '{atendente}': atendente,
   }
@@ -59,7 +61,7 @@ export function mensagemConfirmacao(o: Order) {
     if (desconto > 0.009) L.push(`Desconto: -${brl(desconto)}`)
     if (sedex && frete > 0) L.push(`Frete ${servico}: ${brl(frete)}`)
   }
-  L.push(`*Total pago:* ${brl(o.pago_valor ?? o.total)} (${PAY_LABEL[forma]}${forma === 'credito' && o.parcelas > 1 ? ` em ${o.parcelas}x` : ''})`)
+  L.push(`*Total pago:* ${brl(o.pago_valor ?? o.total)} (${ROTULO_PAGAMENTO[forma]}${forma === 'credito' && o.parcelas > 1 ? ` em ${o.parcelas}x` : ''})`)
   L.push('')
   L.push('📍 *Entrega*')
   L.push(`${e.logradouro ?? ''}, ${e.numero ?? ''}${e.complemento ? ` - ${e.complemento}` : ''}`)
@@ -134,7 +136,7 @@ export function orderMessage(o: {
     if (o.cliente.referencia) L.push(`Referência: ${o.cliente.referencia}`)
   }
   L.push('')
-  L.push(`💳 *Pagamento:* ${PAY_LABEL[o.forma]}${o.forma === 'credito' ? ` em ${o.parcelas}x (taxas da maquininha por conta do comprador)` : ''}`)
+  L.push(`💳 *Pagamento:* ${ROTULO_PAGAMENTO[o.forma]}${o.forma === 'credito' ? ` em ${o.parcelas}x (taxas da maquininha por conta do comprador)` : ''}`)
   L.push(`🧑‍💼 *Vendedor:* ${o.vendedor ?? 'Não informado'}`)
   if (o.entrega === 'a_combinar') L.push('🚚 *Frete:* a combinar pelo WhatsApp')
   else if (o.entrega === 'motoboy') L.push(`🚚 *Frete:* Motoboy — a combinar${o.km != null ? ` (~${o.km} km)` : ''}`)

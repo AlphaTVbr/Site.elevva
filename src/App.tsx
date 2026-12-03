@@ -10,6 +10,7 @@ import { CartPage } from './features/cart/CartPage'
 import { CheckoutPage } from './features/checkout/CheckoutPage'
 import { SuccessPage } from './features/checkout/SuccessPage'
 import { OrderLinkPage } from './features/order-link/OrderLinkPage'
+import { ExigeAdm } from './components/ExigeAdm'
 
 /** Painel e login carregam só quando alguém da equipe abre (o cliente da loja não baixa esse código). */
 const load = <K extends string>(imp: () => Promise<Record<K, ComponentType>>, name: K) =>
@@ -83,9 +84,9 @@ export default function App() {
             <Route path="f/:token" element={<OrderLinkPage />} />
           </Route>
           <Route path="sorteio" element={<SorteioPage />} />
-          <Route path="sorteio-admin" element={<SorteioAdminPage />} />
+          <Route path="sorteio-admin" element={<ExigeAdm><SorteioAdminPage /></ExigeAdm>} />
           <Route path="rifinha" element={<RifinhaPage />} />
-          <Route path="rifinha-admin" element={<RifinhaAdminPage />} />
+          <Route path="rifinha-admin" element={<ExigeAdm><RifinhaAdminPage /></ExigeAdm>} />
           <Route path="login" element={<LoginPage />} />
           <Route path="painel" element={<StaffLayout />}>
             <Route index element={<PanelHome />} />

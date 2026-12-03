@@ -3,11 +3,11 @@ import { ChevronDown, Medal, Package, X } from 'lucide-react'
 import { api } from '../../lib/api'
 import { brl, brPhone, maskPhone, phoneOk, waPhone } from '../../lib/format'
 import { Button, Input, cx } from '../../components/ui'
-import { usePagina } from '../sorteio/usePagina'
+import { usePagina } from '../../lib/usePagina'
 import { PagamentoPix } from './PagamentoPix'
 import type { PixConfig } from './pix'
 import { PREMIOS_PADRAO, RIFINHA, pad2 } from './config'
-import { RESERVA_SEGUNDOS } from '../../lib/api/rifinha'
+import { RESERVA_SEGUNDOS } from '../../../convex/lib/rifinhaRegras'
 
 type Pronto = { numeros: number[]; nome: string; zap: string | null; pix: PixConfig | null; jaPaguei?: boolean; telefone?: string; /** quando a reserva vence (ms) */ expiraEm: number; /** venceu sem pagamento: os números voltaram para a lista */ expirou?: boolean; /** a equipe confirmou o pagamento de todos os números */ confirmado?: boolean; /** números desta tela que a equipe já marcou como pagos (não entram no valor) */ pagos?: number[]; /** a pessoa dispensou o aviso do topo, mas a reserva continua sendo acompanhada */ dispensado?: boolean }
 const CHAVE_PAGAMENTO = 'elevva-rifinha-pagamento'

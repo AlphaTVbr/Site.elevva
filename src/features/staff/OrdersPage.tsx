@@ -4,21 +4,20 @@ import { AlertTriangle, Clock, Hand, MessageCircleOff, Package, Search, SlidersH
 import { MotoIcon } from '../../components/BrandIcons'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../lib/api'
-import { brl, dateTime, digits, ENTREGA_LABEL, STATUS_LABEL, timeLeft } from '../../lib/format'
+import { brl, dateTime, digits, timeLeft } from '../../lib/format'
+import { estaAberto, estaEncerrado, ROTULO_ENTREGA, ROTULO_STATUS } from '../../../convex/lib/pedido'
 import { Card, Empty, Select, Spinner, StatusBadge, cx, toast } from '../../components/ui'
 import { useMe } from './StaffLayout'
 import { OrderDetail } from './OrderDetail'
 import { proximoPasso } from './proximoPasso'
 import type { Channel, Delivery, Order, OrderStatus, Profile, ShippingCenter } from '../../lib/types'
 
-const ACTIVE: OrderStatus[] = ['recebido', 'aguardando_atendimento', 'em_atendimento', 'aguardando_pagamento', 'pago', 'aguardando_entrega', 'em_entrega', 'enviado']
-const RESERVA: OrderStatus[] = ['recebido', 'aguardando_atendimento', 'em_atendimento', 'aguardando_pagamento']
 const CANAL: Record<Channel, string> = { site: 'Site', link: 'Link', vendedor: 'Painel' }
 const minutesSince = (iso: string) => (Date.now() - Date.parse(iso)) / 60000
 
 /** Pedido do site ainda sem o primeiro contato (o WhatsApp não foi aberto pelo painel) */
-const semContato = (o: Order) => o.canal === 'site' && !o.primeiro_contato_em && RESERVA.includes(o.status)
-const reservaPerto = (o: Order) => !!o.reservado_ate && RESERVA.includes(o.status) && Date.parse(o.reservado_ate) - Date.now() < 60 * 60_000
+const semContato = (o: Order) => o.canal === 'site' && !o.primeiro_contato_em && estaAberto(o.status)
+const reservaPerto = (o: Order) => !!o.reservado_ate && estaAberto(o.status) && Date.parse(o.reservado_ate) - Date.now() < 60 * 60_000
 /** Pedido do site esperando alguém assumir */
 const semResponsavel = (o: Order) => o.status === 'aguardando_atendimento'
 
@@ -68,7 +67,7 @@ export function OrdersPage() {
     let l = orders ?? []
     if (aba === 'aguardando') return l.filter(semResponsavel).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
     if (aba === 'meus') l = l.filter(mine)
-    if (status === 'ativos') l = l.filter((o) => ACTIVE.includes(o.status))
+    if (status === 'ativos') l = l.filter((o) => !estaEncerrado(o.status))
     else if (status !== 'todos') l = l.filter((o) => o.status === status)
     if (resp === '__none') l = l.filter((o) => !o.responsavel_id)
     else if (resp) l = l.filter((o) => o.responsavel_id === resp)
@@ -138,7 +137,7 @@ export function OrdersPage() {
       <div className={cx('mb-4 grid-cols-2 gap-2 text-sm md:grid md:grid-cols-5', filtrosAbertos ? 'grid' : 'hidden')}>
         <Select value={status} onChange={(e) => setStatus(e.target.value as any)}>
           <option value="ativos">Em andamento</option><option value="todos">Todos os status</option>
-          {(Object.keys(STATUS_LABEL) as OrderStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+          {(Object.keys(ROTULO_STATUS) as OrderStatus[]).map((s) => <option key={s} value={s}>{ROTULO_STATUS[s]}</option>)}
         </Select>
         <Select value={resp} onChange={(e) => setResp(e.target.value)}>
           <option value="">Quem atende: todas</option><option value="__none">Sem responsável</option>
@@ -178,7 +177,7 @@ export function OrdersPage() {
                       <div className="font-display font-bold">{brl(o.total)}</div>
                       <div className="flex items-center justify-end gap-1 text-[11px] text-white/50">
                         {o.entrega === 'motoboy' ? <MotoIcon className="size-3.5" /> : o.entrega === 'sedex' ? <Package className="size-3.5" /> : null}
-                        {o.entrega === 'sedex' ? o.frete_sedex_servico ?? 'Sedex' : ENTREGA_LABEL[o.entrega]}
+                        {o.entrega === 'sedex' ? o.frete_sedex_servico ?? 'Sedex' : ROTULO_ENTREGA[o.entrega]}
                       </div>
                     </div>
                   </div>
@@ -191,7 +190,7 @@ export function OrdersPage() {
                     <div className="flex flex-wrap gap-2 text-[11px]">
                       {sr && <span className="flex items-center gap-1 text-orange-300"><AlertTriangle className="size-3.5" /> aguardando há {Math.round(minutesSince(o.created_at))} min</span>}
                       {sc && <span className="flex items-center gap-1 text-amber-300"><MessageCircleOff className="size-3.5" /> sem contato há {Math.round(minutesSince(o.created_at))} min</span>}
-                      {o.reservado_ate && RESERVA.includes(o.status) && (
+                      {o.reservado_ate && estaAberto(o.status) && (
                         <span className={cx('flex items-center gap-1', rp ? 'text-orange-300' : 'text-white/50')}><Clock className="size-3.5" /> {timeLeft(o.reservado_ate)}</span>
                       )}
                       {o.status === 'enviado' && !o.rastreio && <span className="text-sky-300">sem rastreio</span>}

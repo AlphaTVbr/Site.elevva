@@ -1,6 +1,7 @@
 import { Minus, Plus } from 'lucide-react'
 import { useCatalog, stockState } from '../../lib/store'
-import { brl, economiaOferta, ofertaDe, precoPorUnidade, valorLinha } from '../../lib/format'
+import { brl, economiaOferta, precoPorUnidade } from '../../lib/format'
+import { opcoesOferta, valorDaLinha } from '../../../convex/lib/regras'
 import { cx } from '../../components/ui'
 import { ProductVisual } from '../../components/ProductVisual'
 import type { CartLine } from '../../lib/types'
@@ -10,18 +11,18 @@ export function ProductPicker({ lines, onChange }: { lines: CartLine[]; onChange
   const setQ = (id: string, q: number) =>
     onChange(q <= 0 ? lines.filter((l) => l.product_id !== id)
       : lines.some((l) => l.product_id === id) ? lines.map((l) => (l.product_id === id ? { ...l, qtd: q } : l)) : [...lines, { product_id: id, qtd: q }])
-  const total = lines.reduce((s, l) => { const p = products.find((x) => x.id === l.product_id); return s + (p ? valorLinha(p, l.qtd) : 0) }, 0)
+  const total = lines.reduce((s, l) => { const p = products.find((x) => x.id === l.product_id); return s + (p ? valorDaLinha(p, l.qtd) : 0) }, 0)
   return (
     <div>
       <div className="flex max-h-80 flex-col divide-y divide-white/5 overflow-y-auto pr-1">
         {products.map((p) => {
           const q = lines.find((l) => l.product_id === p.id)?.qtd ?? 0
           const disp = stockState(p, reservations).disponivel
-          const opcoes = ofertaDe(p)
+          const opcoes = opcoesOferta(p)
           const cabecalho = (
             <div className="flex-1 text-sm"><div className="leading-tight">{p.nome}</div><div className="text-xs text-white/50">{brl(p.preco_venda)} · estoque {disp}</div></div>
           )
-          const visual = <div className="size-10 shrink-0 overflow-hidden rounded-lg"><ProductVisual product={p} icon={categories.find((c) => c.id === p.category_id)?.icone} sizes="40px" /></div>
+          const visual = <div className="size-10 shrink-0 overflow-hidden rounded-lg"><ProductVisual product={p} icon={categories.find((c) => c.id === p.category_id)?.icone} /></div>
           if (opcoes) {
             // oferta progressiva: os 3 pacotes como cards; tocar no selecionado tira do pedido
             return (

@@ -3,16 +3,15 @@
  * Regras herdadas da v1 (Edge Function admin-users + set_absent/set_vende/set_avatar/public_sellers).
  */
 import { ConvexError, v } from 'convex/values'
-import { internalMutation, mutation, query, type MutationCtx } from './_generated/server'
+import { internalMutation, internalQuery, mutation, query, type MutationCtx } from './_generated/server'
 import { components } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
-import { agora, exigirAdmin, exigirEquipe, perfilLogado, registrar } from './lib/acesso'
+import { agora, exigirAdmin, exigirEquipe, perfilAtivo, perfilLogado, registrar } from './lib/acesso'
 import { saida } from './lib/doc'
 import { exigirImagem } from './lib/imagens'
 import { vRole } from './schema'
+import { LIMITE_VENDEDORES, MIN_SENHA } from './lib/regras'
 
-const MIN_SENHA = 10   // vale para senhas NOVAS (criar membro, redefinir); quem já tem senha de 8 ou 9 continua entrando
-const LIMITE_VENDEDORES = 4
 
 const perfilSaida = (p: Doc<'profiles'>) => {
   const { user_id, avatar_storage, ...resto } = saida(p)
@@ -45,7 +44,7 @@ export const vendedoresPublicos = query({
   args: {},
   handler: async (ctx) => {
     const todos = await ctx.db.query('profiles').collect()
-    return todos.filter((p) => p.vende && p.ativo && !p.removido_em)
+    return todos.filter((p) => p.vende && perfilAtivo(p))
       .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
       .map((p) => ({ id: p._id as string, nome: p.nome, whatsapp: p.whatsapp ?? null }))
   },
@@ -78,9 +77,9 @@ async function derrubarSessoes(ctx: MutationCtx, userId: Id<'users'> | undefined
   if (sessoes.length) await ctx.runMutation(components.auth.public.revokeSessions, { sessionIds: sessoes.map((s) => s.sessionId) })
 }
 
-/** Cria a conta de login + o perfil. Usada pelo ADM e pela cópia dos dados da v1. */
+/** Cria a conta de login + o perfil. */
 export async function criarConta(
-  ctx: MutationCtx, d: { email: string; senha: string; nome: string; whatsapp: string | null; role: 'admin' | 'vendedor'; legado_id?: string },
+  ctx: MutationCtx, d: { email: string; senha: string; nome: string; whatsapp: string | null; role: 'admin' | 'vendedor' },
 ) {
   const email = d.email.trim().toLowerCase()
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ConvexError('E-mail inválido')
@@ -96,7 +95,7 @@ export async function criarConta(
   return await ctx.db.insert('profiles', {
     user_id: userId, nome: d.nome.trim() || email.split('@')[0], email, role: d.role, whatsapp: d.whatsapp || null,
     ativo: true, removido_em: null, vende: d.role === 'vendedor', ausente: false, ausente_desde: null,
-    avatar_url: null, created_at: agora(), legado_id: d.legado_id,
+    avatar_url: null, created_at: agora(),
   })
 }
 
@@ -166,18 +165,6 @@ async function liberarEmail(ctx: MutationCtx, p: Doc<'profiles'>) {
   await ctx.db.patch(p._id, { email: marca })
   return true
 }
-
-/** Uma vez só: libera os e-mails de todas as contas já removidas (rodar com `npx convex run --prod equipe:liberarRemovidos`). */
-export const liberarRemovidos = internalMutation({
-  args: {},
-  handler: async (ctx) => {
-    const liberados: string[] = []
-    for (const p of await ctx.db.query('profiles').collect()) {
-      if (p.removido_em && await liberarEmail(ctx, p)) liberados.push(p.nome)
-    }
-    return liberados
-  },
-})
 
 /** Remove preservando o histórico de vendas: bloqueia o login, libera o e-mail e marca como removido. */
 export const remover = mutation({
@@ -274,5 +261,14 @@ export const definirFoto = mutation({
     }
     await ctx.db.patch(eu._id, { avatar_url: url, avatar_storage: a.storageId ?? undefined })
     return url
+  },
+})
+
+/** ADM logado, para as actions (que não leem o banco direto); null para quem não é ADM. */
+export const admLogado = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const p = await perfilLogado(ctx)
+    return p?.role === 'admin' ? { id: p._id as string, nome: p.nome } : null
   },
 })

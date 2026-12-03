@@ -21,8 +21,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Tipos (TypeScript)
-        run: npx tsc --noEmit
+      - name: Tipos (site e backend)
+        run: npm run typecheck
+      - name: Testes do backend (Convex em memória)
+        run: npm test
       - name: Testes de unidade (valores, WhatsApp, Pix, frete)
         run: bash tests/unit/rodar.sh
       - name: Build de produção

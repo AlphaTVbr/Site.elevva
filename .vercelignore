@@ -6,7 +6,6 @@ secrets.local.txt
 node_modules
 dist
 dev-dist
-supabase
 brand
 .github
 .claude

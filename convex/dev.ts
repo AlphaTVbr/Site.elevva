@@ -27,7 +27,7 @@ export const envelhecerPedido = internalMutation({
   },
 })
 import { agora } from './lib/acesso'
-import { CONFIG_PADRAO } from './lib/base'
+import { CONFIG_PADRAO } from './lib/configuracoes'
 
 export const semear = internalMutation({
   args: {},

@@ -33,7 +33,6 @@ import type * as lib_imagens from "../lib/imagens.js";
 import type * as lib_regras from "../lib/regras.js";
 import type * as lib_vendas from "../lib/vendas.js";
 import type * as loja from "../loja.js";
-import type * as migracao from "../migracao.js";
 import type * as pedidos from "../pedidos.js";
 import type * as relatorios from "../relatorios.js";
 import type * as rifinha from "../rifinha.js";
@@ -72,7 +71,6 @@ declare const fullApi: ApiFromModules<{
   "lib/regras": typeof lib_regras;
   "lib/vendas": typeof lib_vendas;
   loja: typeof loja;
-  migracao: typeof migracao;
   pedidos: typeof pedidos;
   relatorios: typeof relatorios;
   rifinha: typeof rifinha;

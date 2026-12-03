@@ -1,7 +1,8 @@
+import { estaAEnviar } from '../../../convex/lib/pedido'
 import { Ban, Loader2, Printer, RefreshCw, Tag, Wallet } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
-import { brl, dateTime, digits } from '../../lib/format'
+import { brl, dateTime, diasUteis, digits } from '../../lib/format'
 import { Button, Field, Input, cx, toast } from '../../components/ui'
 import type { EtiquetaPrevia, Order } from '../../lib/types'
 
@@ -32,7 +33,7 @@ export function EtiquetaBlock({ o, onChanged }: { o: Order; onChanged: () => voi
   const [doc, setDoc] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
 
-  const paid = ['pago', 'aguardando_entrega'].includes(o.status)
+  const paid = estaAEnviar(o.status)
   const temEtiqueta = !!o.etiqueta_id && o.etiqueta_status !== 'canceled'
   const st = o.etiqueta_status ? STATUS[o.etiqueta_status] : null
 
@@ -117,10 +118,10 @@ export function EtiquetaBlock({ o, onChanged }: { o: Order; onChanged: () => voi
           {previa && (
             <>
               <div className="grid gap-1 rounded-xl bg-white/[.04] p-3 text-xs text-white/70 ring-1 ring-white/10">
-                <span><b className="text-white">{previa.servico}</b> · sai de {previa.centro} · até {previa.prazo_dias} {previa.prazo_dias === 1 ? 'dia útil' : 'dias úteis'}</span>
+                <span><b className="text-white">{previa.servico}</b> · sai de {previa.centro} · até {diasUteis(previa.prazo_dias)}</span>
                 <span>De: {previa.remetente}</span>
                 <span>Para: {previa.destinatario}</span>
-                <span>Conteúdo declarado: 1 item Personalizado · R$ 20,00</span>
+                <span>Conteúdo declarado: {previa.conteudo}</span>
                 {previa.aviso_numero_centro && <span className="text-amber-200">{previa.aviso_numero_centro}</span>}
               </div>
               <Field label={precisaDoc ? 'CPF ou CNPJ do cliente (obrigatório)' : 'CPF ou CNPJ do cliente'}

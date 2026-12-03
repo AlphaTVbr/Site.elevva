@@ -7,12 +7,13 @@ import { ConvexError, v } from 'convex/values'
 import { internalMutation, internalQuery, mutation, query, type MutationCtx } from './_generated/server'
 import type { Doc, Id } from './_generated/dataModel'
 import { agora, ehAdmin, perfilLogado } from './lib/acesso'
-import { avisar, config, CONFIG_PADRAO, dentroDoLimite, expediente, moverEstoque } from './lib/base'
+import { avisar, config, dentroDoLimite, expediente, historico, moverEstoque } from './lib/base'
+import { CONFIG_PADRAO } from './lib/configuracoes'
 import { saida } from './lib/doc'
 import {
-  abertoEm, brl, brPhone, chaveCarrinho, digitos, estaAberto, opcoesOferta, precoDaLinha, primeiroNome, proximaAbertura, somarMinutosUteis,
-  STATUS_ABERTOS,
+  abertoEm, brl, brPhone, cent, chaveCarrinho, digitos, opcoesOferta, precoDaLinha, primeiroNome, proximaAbertura, somarMinutosUteis, telefoneValido,
 } from './lib/regras'
+import { estaAberto, recusaLink, STATUS_ABERTOS, totalDoPedido } from './lib/pedido'
 
 const COLUNAS_PUBLICAS = ['nome_loja', 'whatsapp_loja', 'horario_comercial', 'max_parcelas', 'reserva_horas', 'raio_motoboy_km',
   'conteudo', 'mensagem_contato', 'updated_at'] as const
@@ -121,8 +122,8 @@ export const linkPedido = query({
   handler: async (ctx, a) => {
     const l = await ctx.db.query('order_links').withIndex('por_token', (q) => q.eq('token', a.token)).first()
     if (!l) return { valid: false, motivo: 'Link não encontrado' }
-    if (l.usado_em) return { valid: false, motivo: 'Este link já foi usado' }
-    if (l.expira_em < new Date(momento(a.agora)).toISOString()) return { valid: false, motivo: 'Este link expirou (vale 24 horas)' }
+    const recusa = recusaLink(l, new Date(momento(a.agora)).toISOString())
+    if (recusa) return { valid: false, motivo: recusa }
     const s = await ctx.db.get(l.seller_id)
     return {
       valid: true, token: l.token, seller_id: l.seller_id as string, seller_nome: s?.nome, seller_whatsapp: s?.whatsapp ?? null,
@@ -240,14 +241,16 @@ export async function criarPedidoInterno(ctx: MutationCtx, p: PedidoEntrada, ip:
   let parcelas = Math.max(1, Math.floor(p.parcelas ?? 1))
   const tel = brPhone(p.cliente.telefone)
 
-  if (tel.length < 10 || tel.length > 13) throw new ConvexError('Telefone inválido')
+  if (!telefoneValido(tel)) throw new ConvexError('Telefone inválido')
 
   if (p.canal === 'vendedor' && eu) {
     canal = 'vendedor'; status = 'aguardando_pagamento'
     seller = (eu.role === 'admin' && p.seller_id && ctx.db.normalizeId('profiles', p.seller_id)) || eu._id
   } else if (p.link_token) {
     link = await ctx.db.query('order_links').withIndex('por_token', (q) => q.eq('token', p.link_token!)).first()
-    if (!link || link.usado_em || link.expira_em < agora()) throw new ConvexError('Link de pedido inválido ou expirado')
+    if (!link) throw new ConvexError('Link de pedido inválido ou expirado')
+    const recusa = recusaLink(link, agora())
+    if (recusa) throw new ConvexError(recusa)
     canal = 'link'; status = 'recebido'; seller = link.seller_id
     if (link.itens_prefill) itens = link.itens_prefill
     if (link.forma_pagamento_prefill) forma = link.forma_pagamento_prefill
@@ -340,10 +343,10 @@ export async function criarPedidoInterno(ctx: MutationCtx, p: PedidoEntrada, ip:
     sub += linha.preco_total
     nomes.push(`${qtd}x ${pr.nome}`)
   }
-  sub = Math.round(sub * 100) / 100
-  const total = Math.round((sub + (fr.valor ?? 0)) * 100) / 100
+  sub = cent(sub)
+  const total = totalDoPedido({ subtotal: sub, frete_sedex_valor: fr.valor })
   await ctx.db.patch(orderId, { subtotal: sub, total })
-  await ctx.db.insert('order_status_history', { order_id: orderId, de: null, para: status, user_id: eu?._id ?? null, nota: canal, created_at: agora() })
+  await historico(ctx, orderId, null, status, eu?._id ?? null, canal)
   if (fr.pendente) {
     await ctx.db.insert('shipping_errors', { etapa: 'pedido', cep: digitos(cliente.cep), centro_id: null, provedor: null,
       mensagem: 'Pedido com frete a definir: ' + fr.motivo, detalhe: { codigo, cotacao_id: cot?._id ?? null }, order_id: orderId, created_at: agora() })

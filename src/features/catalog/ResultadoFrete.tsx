@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 import { Package } from 'lucide-react'
 import { MotoIcon } from '../../components/BrandIcons'
-import { brl } from '../../lib/format'
+import { brl, diasUteis } from '../../lib/format'
 import type { ShippingResult } from '../../lib/types'
 
 /**
@@ -16,7 +16,7 @@ export function ResultadoFrete({ r }: { r: ShippingResult }) {
         <>
           <p className="flex items-center gap-2 font-semibold text-white"><Package className="size-5 text-cyan-300" aria-hidden="true" /> {sedex.servico}</p>
           <p className="mt-0.5 font-display text-2xl font-bold tabular-nums text-gold">{brl(sedex.valor)}</p>
-          {sedex.prazo_dias > 0 && <p className="mt-0.5 text-sm text-white/75">Prazo: até {textoPrazo(sedex.prazo_dias)}</p>}
+          {sedex.prazo_dias > 0 && <p className="mt-0.5 text-sm text-white/75">Prazo: até {diasUteis(sedex.prazo_dias)}</p>}
         </>
       ) : r.modalidade === 'motoboy' ? (
         <>
@@ -29,6 +29,3 @@ export function ResultadoFrete({ r }: { r: ShippingResult }) {
     </motion.div>
   )
 }
-
-/** "1 dia útil" / "3 dias úteis" (prazo da transportadora; 0 ou vazio = não mostra). */
-const textoPrazo = (d: number) => `${d} ${d === 1 ? 'dia útil' : 'dias úteis'}`

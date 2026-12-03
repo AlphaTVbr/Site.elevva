@@ -7,7 +7,8 @@ import { ConvexError } from 'convex/values'
 import type { MutationCtx, QueryCtx } from '../_generated/server'
 import type { Doc, Id } from '../_generated/dataModel'
 import { avisar } from './base'
-import { brl, diaSP, estaPago, somarDias } from './regras'
+import { brl, cent, diaSP, somarDias } from './regras'
+import { estaPago } from './pedido'
 
 type Ctx = QueryCtx | MutationCtx
 export type Linha = {
@@ -15,7 +16,6 @@ export type Linha = {
   pago_valor: number | null; product_id: Id<'products'> | null; nome: string; qtd: number; receita: number; custo: number
   origem: 'pedido' | 'acao'; canal: string | null; pedido?: Doc<'orders'>
 }
-const r2 = (n: number) => Math.round(n * 100) / 100
 
 /** Tetos de leitura de um relatório (ver linhasVenda). 3000 pedidos x ~3 itens + o resto cabem folgados no limite do Convex. */
 export const LIMITE_PEDIDOS_RELATORIO = 3000
@@ -39,7 +39,7 @@ export async function linhasVenda(ctx: Ctx, de: string, ate: string, vendedor?: 
       out.push({
         order_id: o._id, seller_id: o.seller_id ?? null, pago_em: o.pago_em, dia: diaSP(Date.parse(o.pago_em)), pago_forma: o.pago_forma ?? null,
         pago_valor: o.pago_valor ?? null, product_id: it.product_id ?? null, nome: it.nome, qtd: it.qtd,
-        receita: r2((it.preco_total ?? it.preco_unit * it.qtd) * (1 - o.desconto_pct / 100)), custo: r2((it.custo_unit ?? 0) * it.qtd),
+        receita: cent((it.preco_total ?? it.preco_unit * it.qtd) * (1 - o.desconto_pct / 100)), custo: cent((it.custo_unit ?? 0) * it.qtd),
         origem: 'pedido', canal: o.canal, pedido: o,
       })
     }
@@ -58,8 +58,8 @@ export async function linhasVenda(ctx: Ctx, de: string, ate: string, vendedor?: 
     }
     out.push({
       order_id: null, seller_id: v.criado_por ?? null, pago_em: v.created_at, dia: v.data, pago_forma: null, pago_valor: v.valor,
-      product_id: v.product_id ?? null, nome: v.produto_nome?.trim() || 'Ação (sem produto)', qtd: v.qtd, receita: r2(v.valor),
-      custo: r2(custo * v.qtd), origem: 'acao', canal: null,
+      product_id: v.product_id ?? null, nome: v.produto_nome?.trim() || 'Ação (sem produto)', qtd: v.qtd, receita: cent(v.valor),
+      custo: cent(custo * v.qtd), origem: 'acao', canal: null,
     })
   }
   return out
@@ -76,7 +76,7 @@ export function fimMeta(g: Pick<Doc<'sales_goals'>, 'periodo' | 'inicio'>) {
 
 export async function realizadoMeta(ctx: Ctx, g: Doc<'sales_goals'>) {
   const linhas = await linhasVenda(ctx, g.inicio, fimMeta(g), g.seller_id ?? null)
-  return r2(linhas.reduce((s, l) => s + (g.metrica === 'quantidade' ? l.qtd : l.receita), 0))
+  return cent(linhas.reduce((s, l) => s + (g.metrica === 'quantidade' ? l.qtd : l.receita), 0))
 }
 
 /** "Meta batida" (uma vez por meta): roda depois de cada pagamento confirmado / venda de ação. */

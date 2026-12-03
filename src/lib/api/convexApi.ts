@@ -10,8 +10,9 @@ import { AuthClient, defaultStorage } from '@convex-dev/auth/browser'
 import { api as fn } from '../../../convex/_generated/api'
 import type { Api } from './types'
 import type { Category, Product, Profile, Settings } from '../types'
-import { prepareImage } from '../image'
-import { TOTAL_PADRAO, type RifinhaApi } from './rifinha'
+import { prepareImage, sha256 } from '../image'
+import type { RifinhaApi } from './rifinha'
+import { PRECO_PADRAO, TOTAL_PADRAO } from '../../../convex/lib/rifinhaRegras'
 import type { SorteioApi } from './sorteio'
 import type { ArrematesApi } from './arremates'
 import type { IaApi } from './ia'
@@ -106,10 +107,8 @@ export function createConvexApi(url: string, siteUrl: string): Api {
   /** Hora atual arredondada ao minuto: o servidor usa nas consultas que dependem do relógio (cache de no máximo 1 min). */
   const minuto = () => Math.floor(Date.now() / 60_000) * 60_000
 
-  const pendente = (nome: string) => () => Promise.reject(new Error(`"${nome}" ainda não foi migrado para o Convex`))
 
-  const impl: Partial<Api> = {
-    mode: 'convex' as Api['mode'],
+  const impl: Omit<Api, 'arremates' | 'sorteio' | 'rifinha' | 'ia'> = {
 
     // ───── público ─────
     async getSettings() { return q<Settings>(fn.loja.configuracoes) },
@@ -256,6 +255,22 @@ export function createConvexApi(url: string, siteUrl: string): Api {
     async savePushSubscription(sub) {
       await m(fn.admin.salvarInscricaoPush, { endpoint: sub.endpoint!, p256dh: sub.keys!.p256dh, auth: sub.keys!.auth, userAgent: navigator.userAgent })
     },
+    async reportSummary(from, to, sellerId) { return q(fn.relatorios.resumo, { de: from, ate: to, vendedor: sellerId ?? null }) },
+    async reportProducts(from, to, sellerId) { return q(fn.relatorios.produtos, { de: from, ate: to, vendedor: sellerId ?? null }) },
+    async reportSellers(from, to) { return q(fn.relatorios.vendedores, { de: from, ate: to }) },
+    async reportCash(day) { return q(fn.relatorios.caixa, { dia: day }) },
+    async goalsProgress(onlyCurrent = true) { return q(fn.relatorios.progressoMetas, { soAtuais: onlyCurrent, agora: minuto() }) },
+    async saveGoal(g) {
+      await m(fn.relatorios.salvarMeta, { ...(g.id ? { id: g.id } : {}), seller_id: g.seller_id, periodo: g.periodo, metrica: g.metrica,
+        inicio: g.inicio, valor_meta: g.valor_meta, ativo: g.ativo })
+    },
+    async deleteGoal(id) { await m(fn.relatorios.excluirMeta, { id }) },
+    async etiqueta(acao: any, orderId: string, extra?: any) {
+      const r = await a<any>(fn.etiqueta.executar, { acao, orderId, ...(extra?.documento ? { documento: extra.documento } : {}),
+        ...(extra?.motivo ? { motivo: extra.motivo } : {}) })
+      if (r?.erro) throw new Error(r.mensagem ?? 'Não foi possível falar com o SuperFrete agora. Tente de novo.')
+      return r
+    },
   }
 
   const adm = (e: unknown) => {
@@ -267,7 +282,7 @@ export function createConvexApi(url: string, siteUrl: string): Api {
   const rifinha: RifinhaApi = {
     async total() { try { return await q<number>(fn.rifinha.total) } catch { return TOTAL_PADRAO } },
     async totalSalvar(total) { return soAdm(m(fn.rifinha.totalSalvar, { total })) },
-    async preco() { try { return await q<number>(fn.rifinha.preco) } catch { return 20 } },
+    async preco() { try { return await q<number>(fn.rifinha.preco) } catch { return PRECO_PADRAO } },
     async precoSalvar(preco) { return soAdm(m(fn.rifinha.precoSalvar, { preco })) },
     async ocupados() { return q(fn.rifinha.ocupados, { agora: minuto() }) },
     async reservar(numeros, nome, telefone) {
@@ -311,14 +326,6 @@ export function createConvexApi(url: string, siteUrl: string): Api {
     },
   }
 
-  const sha256 = async (file: Blob) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())))
-    .map((b) => b.toString(16).padStart(2, '0')).join('')
-  const toBase64 = (blob: Blob) => new Promise<string>((ok, err) => {
-    const r = new FileReader()
-    r.onload = () => ok(String(r.result).split(',')[1] ?? '')
-    r.onerror = () => err(new Error('Não consegui preparar a imagem.'))
-    r.readAsDataURL(blob)
-  })
   const ehHeic = (f: File) => /heic|heif/i.test(f.type) || /\.(heic|heif)$/i.test(f.name)
 
   const arremates: ArrematesApi = {
@@ -356,25 +363,6 @@ export function createConvexApi(url: string, siteUrl: string): Api {
     async excluirVenda(id) { await m(fn.arremates.excluirVenda, { id }) },
   }
 
-  const relatorios: Partial<Api> = {
-    async reportSummary(from, to, sellerId) { return q(fn.relatorios.resumo, { de: from, ate: to, vendedor: sellerId ?? null }) },
-    async reportProducts(from, to, sellerId) { return q(fn.relatorios.produtos, { de: from, ate: to, vendedor: sellerId ?? null }) },
-    async reportSellers(from, to) { return q(fn.relatorios.vendedores, { de: from, ate: to }) },
-    async reportCash(day) { return q(fn.relatorios.caixa, { dia: day }) },
-    async goalsProgress(onlyCurrent = true) { return q(fn.relatorios.progressoMetas, { soAtuais: onlyCurrent, agora: minuto() }) },
-    async saveGoal(g) {
-      await m(fn.relatorios.salvarMeta, { ...(g.id ? { id: g.id } : {}), seller_id: g.seller_id, periodo: g.periodo, metrica: g.metrica,
-        inicio: g.inicio, valor_meta: g.valor_meta, ativo: g.ativo })
-    },
-    async deleteGoal(id) { await m(fn.relatorios.excluirMeta, { id }) },
-    async etiqueta(acao: any, orderId: string, extra?: any) {
-      const r = await a<any>(fn.etiqueta.executar, { acao, orderId, ...(extra?.documento ? { documento: extra.documento } : {}),
-        ...(extra?.motivo ? { motivo: extra.motivo } : {}) })
-      if (r?.erro) throw new Error(r.mensagem ?? 'Não foi possível falar com o SuperFrete agora. Tente de novo.')
-      return r
-    },
-  }
-
   const ia: IaApi = {
     async conversar(mensagens) { return a(fn.ia.conversar, { mensagens }) },
     async confirmar(id) { return (await a<{ resultado: any[] }>(fn.ia.confirmar, { id })).resultado },
@@ -386,8 +374,5 @@ export function createConvexApi(url: string, siteUrl: string): Api {
     },
   }
 
-  const completo = { arremates, sorteio, rifinha, ia, ...impl, ...relatorios }
-  return new Proxy(completo, {
-    get: (t, k) => (k in t ? (t as any)[k] : typeof k === 'string' ? pendente(k) : undefined),
-  }) as Api
+  return { arremates, sorteio, rifinha, ia, ...impl }
 }

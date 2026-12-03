@@ -5,7 +5,7 @@ import { api } from '../../lib/api'
 import { useCatalog, useSession } from '../../lib/store'
 import { Sheet, Spinner, cx, toast } from '../../components/ui'
 import { Avatar, squareImage } from '../../components/Avatar'
-import { DemoBanner, Logo } from '../catalog/PublicLayout'
+import { DemoBanner, Logo } from '../../components/Marca'
 import { usePanelManifest } from '../../lib/pwa'
 import type { Profile } from '../../lib/types'
 

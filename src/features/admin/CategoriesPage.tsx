@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, Check, EyeOff, Pencil, Plus, Trash2 } from 'lucide-
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { useCatalog } from '../../lib/store'
-import { slugify } from '../../lib/format'
+import { slugDe } from '../../../convex/lib/regras'
 import { Button, Card, Field, Input, Sheet, Spinner, cx, toast } from '../../components/ui'
 import { ICONS, ICON_NAMES } from '../../components/ProductVisual'
 import type { Category, Product } from '../../lib/types'
@@ -36,7 +36,7 @@ export function CategoriesPage() {
     if (nome.length < 2) return toast.err(new Error('Informe o nome da categoria.'))
     setBusy(true)
     try {
-      await api.saveCategory({ ...d, nome, slug: slugify(nome), ordem: d.ordem ?? (list?.length ?? 0) + 1 })
+      await api.saveCategory({ ...d, nome, slug: slugDe(nome), ordem: d.ordem ?? (list?.length ?? 0) + 1 })
       await refresh(); setEdit(null); toast.ok(d.id ? 'Categoria atualizada' : 'Categoria criada')
     } catch (e) { toast.err(erroAmigavel(e)) } finally { setBusy(false) }
   }

@@ -1,4 +1,4 @@
-// Dados iniciais de EXEMPLO (modo demonstração e supabase/seed.sql).
+// Dados iniciais de EXEMPLO (modo demonstração).
 // Troque pelos seus produtos reais pelo painel ADM › Produtos.
 
 export const SEED_CATEGORIES = [

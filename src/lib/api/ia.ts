@@ -2,7 +2,7 @@
 export interface IaMensagem { papel: 'usuario' | 'ia'; texto: string; anexos?: string[] }
 export interface IaLinha { rotulo: string; antes: string; depois: string; imagens?: string[] }
 export interface IaProposta { id: string; titulo: string; itens: IaLinha[]; expira_em: string }
-export interface IaResposta { texto: string; proposta: IaProposta | null; /** modelo do OpenRouter que respondeu */ modelo?: string | null }
+export interface IaResposta { texto: string; proposta: IaProposta | null; /** modelo do Gemini que respondeu */ modelo?: string | null }
 export interface IaItemResultado { rotulo: string; ok: boolean; erro?: string; info?: string }
 
 export interface IaApi {

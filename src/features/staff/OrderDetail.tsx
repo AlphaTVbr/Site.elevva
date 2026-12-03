@@ -3,15 +3,15 @@ import { WhatsAppIcon } from '../../components/BrandIcons'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from '../../lib/api'
 import { useCatalog } from '../../lib/store'
-import { brl, dateTime, ENTREGA_LABEL, maskCep, maskPhone, MOTIVO_LABEL, PAY_LABEL, STATUS_LABEL, timeLeft, totalLinha, waPhone } from '../../lib/format'
-import { contactMessage, mensagemConfirmacao } from '../../lib/whatsapp'
+import { brl, dateTime, diasUteis, maskCep, maskPhone, MOTIVO_LABEL, timeLeft } from '../../lib/format'
+import { estaAberto, estaAEnviar, estaEncerrado, podeTrocarCentro, ROTULO_CANAL, ROTULO_ENTREGA, ROTULO_PAGAMENTO, ROTULO_STATUS } from '../../../convex/lib/pedido'
+import { totalLinha } from '../../../convex/lib/regras'
+import { contactMessage, mensagemConfirmacao, waLink } from '../../lib/whatsapp'
 import { EtiquetaBlock } from './EtiquetaBlock'
 import { proximoPasso } from './proximoPasso'
 import { Button, Field, Input, Select, Sheet, StatusBadge, cx, toast } from '../../components/ui'
 import type { Order, PayMethod, Profile, ShippingCenter } from '../../lib/types'
 
-const CANAL = { site: 'Site', link: 'Link do vendedor', vendedor: 'Lançado no painel' } as const
-const RESERVA = ['recebido', 'aguardando_atendimento', 'em_atendimento', 'aguardando_pagamento']
 
 /**
  * Pedido no painel, organizado por prioridade:
@@ -52,15 +52,15 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
   const name = (id: string | null | undefined) => staff.find((s) => s.id === id)?.nome ?? (id === me.id ? me.nome : '—')
   const isAdmin = me.role === 'admin'
   // pagamento/reserva só depois de alguém assumir
-  const pending = !!o && RESERVA.includes(o.status) && o.status !== 'aguardando_atendimento'
-  const closed = !!o && ['cancelado', 'reserva_expirada', 'entregue'].includes(o.status)
-  const paid = !!o && ['pago', 'aguardando_entrega'].includes(o.status)
+  const pending = !!o && estaAberto(o.status) && o.status !== 'aguardando_atendimento'
+  const closed = !!o && estaEncerrado(o.status)
+  const paid = !!o && estaAEnviar(o.status)
 
   // pedido do site é assumido; quem assumiu escolhe o centro; qualquer ADM libera o envio (o banco confere)
   const aguardando = o?.status === 'aguardando_atendimento'
   const souResp = !!o && o.responsavel_id === me.id
   const canRelease = isAdmin || souResp
-  const canChooseCenter = !!o && (isAdmin || souResp) && !aguardando && !['em_entrega', 'enviado', 'entregue', 'cancelado', 'reserva_expirada'].includes(o.status)
+  const canChooseCenter = !!o && (isAdmin || souResp) && !aguardando && podeTrocarCentro(o.status)
     && !(o.entrega === 'motoboy' && o.envio_centro_id && !isAdmin)
   const [centroSel, setCentroSel] = useState<string>('')
   // sem centro escolhido: já deixa marcado o centro padrão (a escolha só vale ao tocar em "Confirmar centro")
@@ -69,13 +69,13 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
   function chamarWhatsApp() {
     if (!o) return
     const msg = contactMessage(settings?.mensagem_contato, o, me.nome)
-    window.open(`https://wa.me/${waPhone(o.cliente_telefone)}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener')
+    window.open(waLink(o.cliente_telefone, msg), '_blank', 'noopener')
     if (!o.primeiro_contato_em) api.registerFirstContact(o.id).then(onChanged).catch(() => {})
   }
   // confirmação do pedido pago, com todos os dados (e o rastreio, se já existir). Registra a abertura quando há rastreio.
   function enviarConfirmacao() {
     if (!o) return
-    window.open(`https://wa.me/${waPhone(o.cliente_telefone)}?text=${encodeURIComponent(mensagemConfirmacao(o))}`, '_blank', 'noopener')
+    window.open(waLink(o.cliente_telefone, mensagemConfirmacao(o)), '_blank', 'noopener')
     if (o.rastreio) api.registrarMensagemRastreio(o.id).then(onChanged).catch(() => {})
     else if (!o.primeiro_contato_em) api.registerFirstContact(o.id).then(onChanged).catch(() => {})
   }
@@ -197,7 +197,7 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
             <Button variant="soft" loading={busy === 'tr'} onClick={() => run('tr', () => api.setTracking(o.id, rastreio), 'Rastreio salvo')}>Salvar</Button>
           </div>
         )}
-        <Button className="w-full" loading={busy === 'entregue'} onClick={() => run('entregue', () => api.setOrderStatus(o.id, 'entregue'), STATUS_LABEL.entregue)}>
+        <Button className="w-full" loading={busy === 'entregue'} onClick={() => run('entregue', () => api.setOrderStatus(o.id, 'entregue'), ROTULO_STATUS.entregue)}>
           <PackageCheck className="size-4" /> Confirmar entrega
         </Button>
         {o.status === 'enviado' && o.etiqueta_id && isAdmin && <EtiquetaBlock o={o} onChanged={onChanged} />}
@@ -317,8 +317,8 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
             <Row k="Motivo" v={MOTIVO_LABEL[o.atribuicao_motivo ?? ''] ?? '—'} />
             {o.atribuido_em && <Row k="Atribuído" v={`${dateTime(o.atribuido_em)}${o.atribuido_por ? ` · por ${name(o.atribuido_por)}` : ' · automático'}`} />}
             <Row k="Venda de" v={name(o.seller_id)} />
-            <Row k="Canal" v={CANAL[o.canal]} />
-            <Row k="Pagamento" v={`${PAY_LABEL[o.forma_pagamento]}${o.forma_pagamento === 'credito' ? ` ${o.parcelas}x` : ''}`} />
+            <Row k="Canal" v={ROTULO_CANAL[o.canal]} />
+            <Row k="Pagamento" v={`${ROTULO_PAGAMENTO[o.forma_pagamento]}${o.forma_pagamento === 'credito' ? ` ${o.parcelas}x` : ''}`} />
             {o.pago_em && <Row k="Pago" v={`${brl(o.pago_valor)} · ok de ${name(o.pago_por)} em ${dateTime(o.pago_em)}`} />}
             {o.pago_em && (o.pago_frete ?? 0) > 0 && <Row k="Separação" v={`produtos ${brl(o.pago_produtos)} + frete ${brl(o.pago_frete)}`} />}
             {o.observacao && <Row k="Obs." v={o.observacao} />}
@@ -327,8 +327,8 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
 
         <div id="pd-envio">
           <Block title="Envio">
-            <Row k="Modalidade" v={`${o.entrega === 'sedex' ? o.frete_sedex_servico ?? 'Sedex' : ENTREGA_LABEL[o.entrega]}${o.entrega === 'motoboy' && o.distancia_km ? ` (~${o.distancia_km} km)` : ''}`} />
-            {o.entrega === 'sedex' && <Row k="Frete pago pelo cliente" v={`${brl(o.frete_sedex_valor)}${o.frete_sedex_prazo_dias ? ` · até ${o.frete_sedex_prazo_dias} dias úteis` : ''}`} />}
+            <Row k="Modalidade" v={`${o.entrega === 'sedex' ? o.frete_sedex_servico ?? 'Sedex' : ROTULO_ENTREGA[o.entrega]}${o.entrega === 'motoboy' && o.distancia_km ? ` (~${o.distancia_km} km)` : ''}`} />
+            {o.entrega === 'sedex' && <Row k="Frete pago pelo cliente" v={`${brl(o.frete_sedex_valor)}${o.frete_sedex_prazo_dias ? ` · até ${diasUteis(o.frete_sedex_prazo_dias)}` : ''}`} />}
             {o.frete_pendente_motivo && o.frete_pendente && <Row k="Frete a definir" v={o.frete_pendente_motivo} />}
             <Row k="Sai de" v={o.envio_centro_nome ?? <span className="text-amber-300">{o.entrega === 'motoboy' ? 'centro do raio' : 'a escolher'}</span>} />
             {o.entrega === 'motoboy' && o.envio_centro_id && <p className="text-[11px] text-white/40">Motoboy: o centro é fixo, é o do raio em que o cliente está.</p>}
@@ -397,7 +397,7 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
             {(o.order_status_history ?? []).map((h) => (
               <li key={h.id} className="flex items-start gap-2 text-xs">
                 <span className="mt-1 size-2 shrink-0 rounded-full bg-cyan-400" />
-                <span><b>{STATUS_LABEL[h.para]}</b> · {dateTime(h.created_at)}{h.user_id ? ` · ${name(h.user_id)}` : ''}{h.nota ? ` — ${h.nota}` : ''}</span>
+                <span><b>{ROTULO_STATUS[h.para]}</b> · {dateTime(h.created_at)}{h.user_id ? ` · ${name(h.user_id)}` : ''}{h.nota ? ` — ${h.nota}` : ''}</span>
               </li>
             ))}
           </ol>

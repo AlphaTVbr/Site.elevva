@@ -15,7 +15,9 @@ import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
 import { agora, ehAdmin, perfilLogado } from './lib/acesso'
 import { config } from './lib/base'
-import { digitos, haversineKm } from './lib/regras'
+import { cent, chaveCarrinho, digitos, haversineKm } from './lib/regras'
+import { calcular, pacoteDe, temMedidas, type Pacote, type Servico } from './lib/superfrete'
+import { CONFIG_PADRAO } from './lib/configuracoes'
 
 const UA_GEO = 'ElevvaPharmaShop/1.0 (frete)'
 const TIMEOUT_MS = 8000
@@ -30,17 +32,15 @@ type Dados = {
   centros: Centro[]
   produtos: { id: string; nome: string; peso_g?: number | null; altura_cm?: number | null; largura_cm?: number | null; comprimento_cm?: number | null }[]
 }
-type Pacote = { quantity: number; height: number; width: number; length: number; weight: number }
 
 function comTempo<T>(p: Promise<T>, ms = TIMEOUT_MS): Promise<T> {
-  return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(`tempo esgotado (${ms / 1000}s)`)), ms))])
+  let t: ReturnType<typeof setTimeout> | undefined
+  const limite = new Promise<T>((_, rej) => { t = setTimeout(() => rej(new Error(`tempo esgotado (${ms / 1000}s)`)), ms) })
+  return Promise.race([p, limite]).finally(() => clearTimeout(t))
 }
 const centroOut = (c: Centro) => ({ id: c.id, nome: c.nome, cidade: c.cidade ?? null, uf: c.uf ?? null })
 const normalizarItens = (items: Item[] | undefined) => (items ?? []).filter((i) => i?.product_id && Number(i.qtd) > 0)
   .map((i) => ({ product_id: String(i.product_id), qtd: Math.floor(Number(i.qtd)) }))
-const chaveItens = (items: Item[]) => [...items].sort((a, b) => (a.product_id < b.product_id ? -1 : 1)).map((i) => `${i.product_id}:${i.qtd}`).join(',')
-const temMedidas = (p: Pick<Doc<'products'>, 'peso_g' | 'altura_cm' | 'largura_cm' | 'comprimento_cm'>) =>
-  Number(p.peso_g) > 0 && Number(p.altura_cm) > 0 && Number(p.largura_cm) > 0 && Number(p.comprimento_cm) > 0
 
 // ───────────── leituras e gravações (internas) ─────────────
 
@@ -208,14 +208,12 @@ function distanciasAteCentros(dest: Ponto | null, centros: Centro[], fator: numb
 }
 type Distancias = ReturnType<typeof distanciasAteCentros>
 
-/** O centro mais perto cujo raio de motoboy alcança o destino (padrão de 40 km). */
-const centroNoRaio = (dist: Distancias) => dist.find((x) => x.km <= Number(x.c.raio_motoboy_km ?? 40))
+/** O centro mais perto cujo raio de motoboy alcança o destino. */
+const centroNoRaio = (dist: Distancias) => dist.find((x) => x.km <= Number(x.c.raio_motoboy_km ?? CONFIG_PADRAO.raio_motoboy_km))
 
-/** Pacote da transportadora a partir dos itens e das medidas dos produtos (peso em kg). */
-const pacoteDosItens = (items: Item[], produtos: Dados['produtos']): Pacote[] => items.map((i) => {
-  const p = produtos.find((x) => x.id === i.product_id)!
-  return { quantity: i.qtd, height: Number(p.altura_cm), width: Number(p.largura_cm), length: Number(p.comprimento_cm), weight: Number(p.peso_g) / 1000 }
-})
+/** Pacote da transportadora a partir dos itens e das medidas dos produtos. */
+const pacoteDosItens = (items: Item[], produtos: Dados['produtos']): Pacote[] =>
+  items.map((i) => pacoteDe(produtos.find((x) => x.id === i.product_id)!, i.qtd))
 
 /** Produtos sem peso ou medidas (ou que não existem mais): sem isso não dá para cotar Sedex. null = tudo certo. */
 function problemaDeMedidas(produtos: Dados['produtos'], items: Item[]): { ids: string[]; texto: string } | null {
@@ -225,37 +223,21 @@ function problemaDeMedidas(produtos: Dados['produtos'], items: Item[]): { ids: s
 }
 
 /** Preço e prazo simulados do Sedex (modo de teste, sem transportadora). */
-const sedexDeTeste = (km: number) => ({ valor: Math.round((18 + km * 0.025) * 100) / 100, prazo_dias: 1 + Math.ceil(km / 400) })
+const sedexDeTeste = (km: number) => ({ valor: cent(18 + km * 0.025), prazo_dias: 1 + Math.ceil(km / 400) })
 
 // ───────────── provedores ─────────────
 
-async function superFreteServicos(from: string, to: string, pacote: Pacote[], servicos: string): Promise<{ lista: Cot[]; bruto: string }> {
-  const token = process.env.SUPERFRETE_TOKEN
-  if (!token) throw new ConvexError('SUPERFRETE_TOKEN não configurado')
-  const base = process.env.SUPERFRETE_SANDBOX === 'true' ? 'https://sandbox.superfrete.com' : 'https://api.superfrete.com'
-  const r = await comTempo(fetch(`${base}/api/v0/calculator`, {
-    method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'User-Agent': process.env.SUPERFRETE_USER_AGENT ?? 'Elevva Pharma Shop' },
-    body: JSON.stringify({
-      from: { postal_code: from }, to: { postal_code: to }, services: servicos,
-      options: { own_hand: false, receipt: false, insurance_value: 0, use_insurance_value: false },
-      products: pacote,
-    }),
-  }))
-  const bruto = await r.text()
-  if (!r.ok) throw new ConvexError(`SuperFrete ${r.status}: ${bruto.slice(0, 200)}`)
-  const arr = JSON.parse(bruto)
-  const lista = (Array.isArray(arr) ? arr : []).filter((o: any) => !o.has_error && !o.error && Number(o.price) > 0).map((o: any) => {
+/** Sedex (e Jadlog, quando o centro oferece) pelo SuperFrete. */
+async function superFreteServicos(from: string, to: string, pacote: Pacote[], servicos: Servico[]): Promise<Cot[]> {
+  return (await calcular('cotacao', from, to, servicos, pacote, TIMEOUT_MS)).map((o: any) => {
     const nome = String(o.name ?? '')
     const servico = /sedex/i.test(nome) ? 'Sedex' : /jadlog/i.test(nome) || /jadlog/i.test(String(o.company?.name ?? '')) ? 'Jadlog' : nome || 'Transportadora'
     return { valor: Number(o.price), prazo_dias: Number(o.delivery_time ?? o.delivery_range?.max ?? 0), servico, provedor: 'superfrete' }
   })
-  return { lista, bruto }
 }
 async function sedexSuperFrete(from: string, to: string, pacote: Pacote[]): Promise<Cot> {
-  const { lista, bruto } = await superFreteServicos(from, to, pacote, '2')
-  const s = lista.find((q) => q.servico === 'Sedex')
-  if (!s) throw new ConvexError(`SuperFrete sem Sedex para este trecho: ${bruto.slice(0, 200)}`)
+  const s = (await superFreteServicos(from, to, pacote, ['Sedex'])).find((q) => q.servico === 'Sedex')
+  if (!s) throw new ConvexError('SuperFrete sem Sedex para este trecho')
   return s
 }
 async function sedexMelhorEnvio(from: string, to: string, pacote: Pacote[]): Promise<Cot> {
@@ -286,7 +268,7 @@ export const cotar = internalAction({
     if (cep.length !== 8) return { erro: 'cep_invalido', mensagem: 'CEP inválido. Confira os 8 números.', status: 400 }
     const items = normalizarItens(a.items)
     if (!items.length) return { erro: 'carrinho_vazio', mensagem: 'Carrinho vazio.', status: 400 }
-    const itensChave = chaveItens(items)
+    const itensChave = chaveCarrinho(items)
     const log = (etapa: string, mensagem: string, extra: { centro_id?: string; provedor?: string; detalhe?: unknown } = {}) =>
       ctx.runMutation(internal.frete.registrarErro, { etapa, mensagem, cep, ...extra }).catch(() => undefined)
 
@@ -398,7 +380,7 @@ export const opcoes = action({
     if (cep.length !== 8) return vazio('CEP inválido. Confira os 8 números.', { invalido: 'CEP inválido. Confira os 8 números.' })
     const items = normalizarItens(a.items)
     if (!items.length && !pacoteFixo) return vazio('Carrinho vazio.')
-    const itensChave = pacoteFixo ? 'pacote-fixo' : chaveItens(items)
+    const itensChave = pacoteFixo ? 'pacote-fixo' : chaveCarrinho(items)
     const d: Dados = await ctx.runQuery(internal.frete.dados, { produtos: items.map((i) => i.product_id) })
     const { cfg, centros } = d
     const temJadlog = (c: Centro) => c.jadlog_painel === true
@@ -416,18 +398,18 @@ export const opcoes = action({
       erros.push({ centro: 'todos', erro: medidas.texto })
     } else {
       const pacote: Pacote[] = pacoteFixo
-        ? [{ quantity: 1, height: cfg.pacote.altura_cm, width: cfg.pacote.largura_cm, length: cfg.pacote.comprimento_cm, weight: cfg.pacote.peso_g / 1000 }]
+        ? [pacoteDe(cfg.pacote, 1)]
         : pacoteDosItens(items, d.produtos)
       const res = await Promise.allSettled(centros.map(async (c) => {
         if (cfg.frete_preco_teste) {
           const km = dist.find((x) => x.c.id === c.id)?.km ?? 500   // sem coordenadas, o preço de teste assume 500 km
           const sedex = sedexDeTeste(km)
           const l: Cot[] = [{ ...sedex, servico: 'Sedex', provedor: 'teste' }]
-          if (temJadlog(c)) l.push({ valor: Math.round(sedex.valor * 0.85 * 100) / 100, prazo_dias: 3 + Math.ceil(km / 400), servico: 'Jadlog', provedor: 'teste' })
+          if (temJadlog(c)) l.push({ valor: cent(sedex.valor * 0.85), prazo_dias: 3 + Math.ceil(km / 400), servico: 'Jadlog', provedor: 'teste' })
           return { c, l }
         }
         if (cfg.frete_provedor === 'melhorenvio') return { c, l: [await sedexMelhorEnvio(c.cep, cep, pacote)] }
-        return { c, l: (await superFreteServicos(c.cep, cep, pacote, temJadlog(c) ? '2,3' : '2')).lista }
+        return { c, l: await superFreteServicos(c.cep, cep, pacote, temJadlog(c) ? ['Sedex', 'Jadlog'] : ['Sedex']) }
       }))
       for (let i = 0; i < res.length; i++) {
         const r = res[i], c = centros[i]

@@ -1,12 +1,11 @@
-import { AlertTriangle, Check, Eye, EyeOff, Image as ImageIcon, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { Check, Eye, EyeOff, Image as ImageIcon, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../lib/api'
-import { brl } from '../../lib/format'
+import { brl, parseBRL, toInputBRL } from '../../lib/format'
 import { Button, Card, Input, Select, cx, toast } from '../../components/ui'
 import type { ArremateFolha, ArremateItem, ArremateLinha } from '../../lib/types'
-import { parseBRL, toInputBRL } from './money'
 
-type Fase = 'previa' | 'corrigir' | 'erro'
+type Fase = 'previa' | 'corrigir'
 let seq = 0
 const LIVRE = '__livre__'
 
@@ -36,7 +35,6 @@ export function FolhaFlow({ folha, file, itens, vendidoPorItem, onClose, onSaved
   const [fase, setFase] = useState<Fase>('corrigir')
   const [linhas, setLinhas] = useState<ArremateLinha[]>([])
   const [obs, setObs] = useState('')
-  const [erro, setErro] = useState('')
   const [salvando, setSalvando] = useState(false)
   const [fotoUrl, setFotoUrl] = useState<string | null>(null)
   const [verFoto, setVerFoto] = useState(false)
@@ -87,7 +85,7 @@ export function FolhaFlow({ folha, file, itens, vendidoPorItem, onClose, onSaved
       <div className="mx-auto max-w-2xl px-4 pb-32 pt-[calc(env(safe-area-inset-top)+16px)]">
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="font-display text-xl">
-            {fase === 'previa' ? 'Prévia das vendas' : fase === 'corrigir' ? (folha.origem === 'manual' ? 'Digitar linhas' : 'Corrigir linhas') : 'Leitura não concluída'}
+            {fase === 'previa' ? 'Prévia das vendas' : folha.origem === 'manual' ? 'Digitar linhas' : 'Corrigir linhas'}
           </h2>
           <button onClick={onClose} aria-label="Fechar" className="grid size-10 place-items-center rounded-full ring-1 ring-white/15"><X className="size-5" /></button>
         </div>
@@ -99,15 +97,6 @@ export function FolhaFlow({ folha, file, itens, vendidoPorItem, onClose, onSaved
         )}
         {verFoto && fotoUrl && <img src={fotoUrl} alt="Foto da folha" className="mb-4 max-h-[60vh] w-full rounded-2xl object-contain ring-1 ring-white/10" />}
 
-        {fase === 'erro' && (
-          <Card className="flex flex-col gap-4 text-sm">
-            <p className="flex items-start gap-2 text-amber-100"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-300" /> {erro}</p>
-            <p className="text-white/55">Você pode digitar as linhas da folha. Elas passam pela mesma prévia e confirmação.</p>
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={() => { setLinhas(linhas.length ? linhas : [novaLinha()]); setFase('corrigir') }}><Pencil className="size-4" /> Digitar as linhas</Button>
-            </div>
-          </Card>
-        )}
 
         {fase === 'previa' && (
           <>

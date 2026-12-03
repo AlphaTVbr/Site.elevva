@@ -3,14 +3,14 @@
  * A foto da folha fica no storage do Convex; `foto_path` guarda o id do arquivo (as telas tratam como texto).
  */
 import { ConvexError, v } from 'convex/values'
-import { internalMutation, internalQuery, mutation, query } from './_generated/server'
-import type { Doc, Id } from './_generated/dataModel'
+import { mutation, query } from './_generated/server'
+import type { Doc } from './_generated/dataModel'
 import { agora, exigirAdmin, registrar } from './lib/acesso'
 import { saida } from './lib/doc'
 import { exigirImagem } from './lib/imagens'
+import { cent } from './lib/regras'
 import { internal } from './_generated/api'
 
-const n2 = (x: number) => Math.round(x * 100) / 100
 const folhaSaida = (f: Doc<'arremate_folhas'>) => {
   const { foto_storage, ...r } = saida(f)
   void foto_storage
@@ -24,7 +24,7 @@ export const resumo = query({
   handler: async (ctx, a) => {
     await exigirAdmin(ctx)
     const vs = await ctx.db.query('arremate_vendas').withIndex('por_data', (q) => q.gte('data', a.de).lte('data', a.ate)).collect()
-    const soma = (xs: Doc<'arremate_vendas'>[], f: (x: Doc<'arremate_vendas'>) => number) => n2(xs.reduce((s, x) => s + f(x), 0))
+    const soma = (xs: Doc<'arremate_vendas'>[], f: (x: Doc<'arremate_vendas'>) => number) => cent(xs.reduce((s, x) => s + f(x), 0))
     const agrupar = <K>(chave: (x: Doc<'arremate_vendas'>) => K) => {
       const m = new Map<K, Doc<'arremate_vendas'>[]>()
       for (const x of vs) m.set(chave(x), [...(m.get(chave(x)) ?? []), x])
@@ -69,7 +69,7 @@ export const dinamicas = query({
       .sort((x, y) => y.data.localeCompare(x.data) || y.created_at.localeCompare(x.created_at))
     return await Promise.all(ds.map(async (d) => {
       const vs = await ctx.db.query('arremate_vendas').withIndex('por_dinamica', (q) => q.eq('dinamica_id', d._id)).collect()
-      return { ...saida(d), linhas: vs.length, total: n2(vs.reduce((s, x) => s + x.valor, 0)) }
+      return { ...saida(d), linhas: vs.length, total: cent(vs.reduce((s, x) => s + x.valor, 0)) }
     }))
   },
 })
@@ -136,7 +136,7 @@ export const salvarItem = mutation({
     const d = await dinamicaDe(ctx, a.dinamica_id)
     const campos = { dinamica_id: d._id, product_id: a.product_id ? ctx.db.normalizeId('products', a.product_id) : null, nome: a.nome.trim(),
       apelidos: (a.apelidos ?? []).map((x) => x.trim()).filter(Boolean), qtd_disponivel: Math.max(0, Math.floor(a.qtd_disponivel)),
-      preco: n2(a.preco), ordem: a.ordem ?? 0 }
+      preco: cent(a.preco), ordem: a.ordem ?? 0 }
     const iid = a.id ? ctx.db.normalizeId('arremate_itens', a.id) : null
     if (iid) await ctx.db.patch(iid, campos)
     else await ctx.db.insert('arremate_itens', { ...campos, created_at: agora() })
@@ -253,18 +253,18 @@ export const confirmar = mutation({
         const iid = ctx.db.normalizeId('arremate_itens', l.item_id)
         const it = iid && (await ctx.db.get(iid))
         if (!it || it.dinamica_id !== d._id) throw new ConvexError(`Produto de outra dinâmica na linha de ${cliente}`)
-        valor = n2(it.preco * qtd)
+        valor = cent(it.preco * qtd)
         await ctx.db.insert('arremate_vendas', { ...base, item_id: it._id, product_id: it.product_id ?? null, produto_nome: it.nome, preco_unit: it.preco, valor })
       } else {
-        valor = n2(Number(l.valor))
+        valor = cent(Number(l.valor))
         if (!(valor > 0)) throw new ConvexError(`Informe o valor da linha de ${cliente} (sem produto)`)
         if (valor > 1_000_000) throw new ConvexError(`Valor alto demais na linha de ${cliente}`)
         await ctx.db.insert('arremate_vendas', { ...base, item_id: null, product_id: null, produto_nome: (l.produto_lido ?? '').slice(0, 60).trim() || 'Sem produto',
-          preco_unit: n2(valor / qtd), valor })
+          preco_unit: cent(valor / qtd), valor })
       }
       n++; total += valor
     }
-    total = n2(total)
+    total = cent(total)
     await ctx.db.patch(f._id, { status: 'confirmada', confirmada_em: agora(), confirmada_por: eu._id })
     await registrar(ctx, eu, 'arremate_confirmado', 'arremate', d._id, null, { dinamica: d.nome, linhas: n, total })
     await ctx.scheduler.runAfter(0, internal.pedidos.verificarMetasAgendada, {})   // fora da transação (recalcula todas as metas)
@@ -281,29 +281,5 @@ export const excluirVenda = mutation({
     if (!x) throw new ConvexError('Venda não encontrada')
     await ctx.db.delete(x._id)
     await registrar(ctx, eu, 'arremate_venda_excluida', 'arremate', x.dinamica_id, { cliente: x.cliente, produto: x.produto_nome, qtd: x.qtd, valor: x.valor, data: x.data }, null)
-  },
-})
-
-// ───────────── leitura da folha (usadas pela action em convex/leitura.ts) ─────────────
-
-export const dadosLeitura = internalQuery({
-  args: { folhaId: v.string() },
-  handler: async (ctx, a) => {
-    const fid = ctx.db.normalizeId('arremate_folhas', a.folhaId)
-    const f = fid && (await ctx.db.get(fid))
-    if (!f) return null
-    const itens = (await ctx.db.query('arremate_itens').withIndex('por_dinamica', (q) => q.eq('dinamica_id', f.dinamica_id)).collect())
-      .sort((x, y) => x.ordem - y.ordem)
-    const d = await ctx.db.get(f.dinamica_id)
-    const p = d?.padrao_id ? await ctx.db.get(d.padrao_id) : null
-    return { id: f._id as Id<'arremate_folhas'>, status: f.status, itens: itens.map((i) => ({ id: i._id as string, nome: i.nome, apelidos: i.apelidos })),
-      padrao: p ? { nome: p.nome, instrucoes: p.instrucoes } : null }
-  },
-})
-
-export const gravarLeitura = internalMutation({
-  args: { id: v.id('arremate_folhas'), status: v.string(), leitura: v.optional(v.any()), erro: v.union(v.string(), v.null()), modelo: v.string() },
-  handler: async (ctx, a) => {
-    await ctx.db.patch(a.id, { status: a.status, erro: a.erro?.slice(0, 500) ?? null, modelo: a.modelo, ...(a.leitura !== undefined ? { leitura: a.leitura } : {}) })
   },
 })

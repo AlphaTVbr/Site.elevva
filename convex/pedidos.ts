@@ -10,11 +10,16 @@ import { ConvexError, v } from 'convex/values'
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server'
 import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
-import { agora, exigirAdmin, exigirEquipe, perfilLogado, registrar } from './lib/acesso'
-import { avisar, config, devolverEstoque, expediente } from './lib/base'
+import { agora, exigirAdmin, exigirEquipe, perfilAtivo, perfilLogado, registrar } from './lib/acesso'
+import { avisar, config, devolverEstoque, expediente, historico } from './lib/base'
 import { saida } from './lib/doc'
-import { brl, diaSP, estaPago, minutosUteisEntre, primeiroNome, ROTULO_STATUS, somarMinutosUteis } from './lib/regras'
+import { brl, cent, diaSP, minutosUteisEntre, primeiroNome, somarMinutosUteis } from './lib/regras'
+import {
+  descontoParaCobrar, dividirPagamento, DESCONTO_MAX_PCT, estaAberto, estaAEnviar, estaDesfeito, estaEncerrado, estaPago, LINK_HORAS,
+  podeTrocarCentro, recusaMudanca, recusaPagamento, RESERVA_EXTRA, ROTULO_PAGAMENTO, STATUS_COM_DESCONTO, totalDoPedido,
+} from './lib/pedido'
 import { limitesISO, verificarMetas } from './lib/vendas'
+import { temMedidas } from './lib/superfrete'
 import { criarPedidoInterno, momento, vAgora, vPedidoEntrada } from './loja'
 import { vPay, vStatus } from './schema'
 
@@ -41,9 +46,8 @@ async function gerenciavel(ctx: MutationCtx, id: string) {
   if (!podeGerenciar(eu, o)) throw new ConvexError('Sem permissão para esta ação')
   return { eu, o }
 }
-async function historico(ctx: MutationCtx, o: Pedido, para: Pedido['status'], eu: Perfil | null, nota: string | null, de: Pedido['status'] | null = o.status) {
-  await ctx.db.insert('order_status_history', { order_id: o._id, de, para, user_id: eu?._id ?? null, nota, created_at: agora() })
-}
+const anotar = (ctx: MutationCtx, o: Pedido, para: Pedido['status'], eu: Perfil | null, nota: string | null, de: Pedido['status'] | null = o.status) =>
+  historico(ctx, o._id, de, para, eu?._id ?? null, nota)
 const atualizar = (ctx: MutationCtx, id: Id<'orders'>, campos: Partial<Pedido>) => ctx.db.patch(id, { ...campos, updated_at: agora() })
 
 async function comDetalhes(ctx: QueryCtx, o: Pedido) {
@@ -81,6 +85,22 @@ export const obter = query({
   },
 })
 
+/** Pedido pelo id ou pelo código ("#A1B2C3", maiúsculas ou não); null se não existir ou se a pessoa não puder ver. */
+export const porReferencia = query({
+  args: { ref: v.string() },
+  handler: async (ctx, a) => {
+    const eu = await exigirEquipe(ctx)
+    const ref = a.ref.trim().replace(/^#/, '')
+    const oid = ctx.db.normalizeId('orders', ref)
+    const o = (oid && (await ctx.db.get(oid)))
+      ?? (await ctx.db.query('orders').withIndex('por_codigo', (q) => q.eq('codigo', ref.toUpperCase())).first())
+      ?? (await ctx.db.query('orders').withIndex('por_codigo', (q) => q.eq('codigo', ref)).first())
+    if (!o || !podeVer(eu, o)) return null
+    const d = await comDetalhes(ctx, o)
+    return eu.role === 'admin' ? d : { ...d, order_items: d.order_items.map((i) => ({ ...i, custo_unit: undefined })) }
+  },
+})
+
 /** Marcador barato que muda a cada alteração em qualquer pedido (painel em tempo real). */
 export const versao = query({
   args: {},
@@ -93,46 +113,35 @@ export const versao = query({
 
 // ───────────── status, pagamento, reserva ─────────────
 
-export const TRANSICOES: Record<string, string[]> = {
-  recebido: ['aguardando_pagamento', 'cancelado'], aguardando_atendimento: ['cancelado'], em_atendimento: ['aguardando_pagamento', 'cancelado'],
-  aguardando_pagamento: ['cancelado'], pago: ['cancelado'], aguardando_entrega: ['cancelado'], em_entrega: ['entregue', 'cancelado'],
-  enviado: ['entregue', 'cancelado'],
-}
-
 export const definirStatus = mutation({
   args: { id: v.string(), status: vStatus, nota: v.optional(v.union(v.string(), v.null())) },
   handler: async (ctx, a) => {
     const { eu, o } = await gerenciavel(ctx, a.id)
-    if (a.status === 'em_entrega' || a.status === 'enviado') throw new ConvexError('Use "Liberar envio"')
-    if (!(TRANSICOES[o.status] ?? []).includes(a.status)) {
-      throw new ConvexError(`Mudança de status não permitida: ${ROTULO_STATUS[o.status]} → ${ROTULO_STATUS[a.status]}`)
-    }
+    const recusa = recusaMudanca(o.status, a.status)
+    if (recusa) throw new ConvexError(recusa)
     if (a.status === 'cancelado') {
       await devolverEstoque(ctx, o._id, eu._id)
       await registrar(ctx, eu, 'cancelar_pedido', 'pedido', o.codigo, { status: o.status }, { status: a.status, nota: a.nota ?? null })
     }
     await atualizar(ctx, o._id, { status: a.status, ...(a.status === 'cancelado' ? { reservado_ate: null } : {}) })
-    await historico(ctx, o, a.status, eu, a.nota ?? null)
+    await anotar(ctx, o, a.status, eu, a.nota ?? null)
   },
 })
 
 async function confirmarPagamentoInterno(ctx: MutationCtx, eu: Perfil, o: Pedido, valor: number, forma: 'pix' | 'credito') {
-  if (o.status === 'aguardando_atendimento') throw new ConvexError('Assuma o pedido antes de confirmar o pagamento')
-  if (!['recebido', 'em_atendimento', 'aguardando_pagamento'].includes(o.status)) {
-    throw new ConvexError(`Pedido com status "${ROTULO_STATUS[o.status]}" não pode ser confirmado como pago`)
-  }
+  const recusa = recusaPagamento(o.status)
+  if (recusa) throw new ConvexError(recusa)
   if (!(valor > 0)) throw new ConvexError('Informe o valor recebido')
-  const frete = o.entrega === 'sedex' ? Math.min(o.frete_sedex_valor ?? 0, valor) : 0
-  const prod = Math.round((valor - frete) * 100) / 100
+  const { frete, produtos: prod } = dividirPagamento(o, valor)
   await atualizar(ctx, o._id, { status: 'pago', pago_valor: valor, pago_produtos: prod, pago_frete: frete, pago_forma: forma, pago_por: eu._id,
     pago_em: agora(), reservado_ate: null })
-  await historico(ctx, o, 'pago', eu, `Recebido ${brl(valor)} via ${forma}` + (frete > 0 ? ` (produtos ${brl(prod)} + frete ${brl(frete)})` : '')
+  await anotar(ctx, o, 'pago', eu, `Recebido ${brl(valor)} via ${forma}` + (frete > 0 ? ` (produtos ${brl(prod)} + frete ${brl(frete)})` : '')
     + (Math.abs(valor - o.total) > 0.009 ? ` · atenção: ${brl(Math.abs(valor - o.total))} ${valor > o.total ? 'a mais' : 'a menos'} que o total do pedido (${brl(o.total)})` : ''))
   await registrar(ctx, eu, 'confirmar_pagamento', 'pedido', o.codigo, { status: o.status, total: o.total },
     { status: 'pago', valor_recebido: valor, produtos: prod, frete, forma })
   const vend = o.seller_id ? (await ctx.db.get(o.seller_id))?.nome : null
   await avisar(ctx, { tipo: 'pagamento_confirmado', titulo: `✅ Pagamento confirmado · ${primeiroNome(o.cliente_nome)}`,
-    corpo: `${vend ?? 'Sem vendedor'} · ${brl(prod)}${frete > 0 ? ' + frete ' + brl(frete) : ''} via ${forma === 'pix' ? 'Pix' : 'crédito'} · ok de ${eu.nome}`,
+    corpo: `${vend ?? 'Sem vendedor'} · ${brl(prod)}${frete > 0 ? ' + frete ' + brl(frete) : ''} via ${ROTULO_PAGAMENTO[forma]} · ok de ${eu.nome}`,
     url: `/painel/pedidos?id=${o._id}`, payload: { order_id: o._id } })
   await ctx.scheduler.runAfter(0, internal.pedidos.verificarMetasAgendada, {})   // fora da transação do pagamento (recalcula todas as metas)
 }
@@ -149,10 +158,8 @@ export const estenderReserva = mutation({
   args: { id: v.string(), horas: v.number() },
   handler: async (ctx, a) => {
     const { eu, o } = await gerenciavel(ctx, a.id)
-    if (!(a.horas >= 0.5 && a.horas <= 48)) throw new ConvexError('Informe entre 0,5 e 48 horas')
-    if (!['recebido', 'aguardando_atendimento', 'em_atendimento', 'aguardando_pagamento'].includes(o.status)) {
-      throw new ConvexError('Só é possível estender reserva ativa')
-    }
+    if (!(a.horas >= RESERVA_EXTRA.min && a.horas <= RESERVA_EXTRA.max)) throw new ConvexError(`Informe entre ${String(RESERVA_EXTRA.min).replace('.', ',')} e ${RESERVA_EXTRA.max} horas`)
+    if (!estaAberto(o.status)) throw new ConvexError('Só é possível estender reserva ativa')
     const base = Math.max(o.reservado_ate ? Date.parse(o.reservado_ate) : Date.now(), Date.now())
     const novo = new Date(somarMinutosUteis(await expediente(ctx), base, a.horas * 60)).toISOString()
     await atualizar(ctx, o._id, { reservado_ate: novo, aviso_expiracao_em: null })
@@ -161,11 +168,10 @@ export const estenderReserva = mutation({
 })
 
 async function aplicarDescontoInterno(ctx: MutationCtx, eu: Perfil, o: Pedido, pct: number) {
-  if (eu.role !== 'admin') throw new ConvexError('Apenas o ADM pode liberar desconto')
-  if (!(pct >= 0 && pct <= 100)) throw new ConvexError('Percentual inválido')
-  if (!['recebido', 'aguardando_pagamento'].includes(o.status)) throw new ConvexError('Desconto só antes do pagamento')
-  const total = Math.round(o.subtotal * (1 - pct / 100) * 100) / 100 + (o.frete_sedex_valor ?? 0)
-  await atualizar(ctx, o._id, { desconto_pct: pct, desconto_por: eu._id, desconto_em: agora(), total: Math.round(total * 100) / 100 })
+  if (!(pct >= 0 && pct <= DESCONTO_MAX_PCT)) throw new ConvexError('Percentual inválido')
+  if (!(STATUS_COM_DESCONTO as readonly string[]).includes(o.status)) throw new ConvexError('Desconto só antes do pagamento')
+  const total = totalDoPedido({ ...o, desconto_pct: pct })
+  await atualizar(ctx, o._id, { desconto_pct: pct, desconto_por: eu._id, desconto_em: agora(), total })
   await registrar(ctx, eu, 'liberar_desconto', 'pedido', o.codigo, { desconto_pct: o.desconto_pct, total: o.total }, { desconto_pct: pct, total })
 }
 
@@ -179,7 +185,7 @@ export const aplicarDesconto = mutation({
 
 async function registrarFreteInterno(ctx: MutationCtx, o: Pedido, valor: number | null, meio: string | null) {
   if (valor != null && (valor < 0 || valor > 10000)) throw new ConvexError('Valor de frete inválido')
-  await atualizar(ctx, o._id, { frete_combinado_valor: valor == null ? null : Math.round(valor * 100) / 100,
+  await atualizar(ctx, o._id, { frete_combinado_valor: valor == null ? null : cent(valor),
     frete_combinado_meio: (meio ?? '').trim().slice(0, 60) || null })
 }
 export const registrarFrete = mutation({
@@ -213,7 +219,7 @@ export const assumir = mutation({
     }
     await atualizar(ctx, o._id, { responsavel_id: eu._id, seller_id: eu._id, status: 'em_atendimento', atribuicao_motivo: 'assumiu',
       atribuido_em: agora(), atribuido_por: eu._id, assumido_em: agora() })
-    await historico(ctx, o, 'em_atendimento', eu, `Assumido por ${eu.nome}`)
+    await anotar(ctx, o, 'em_atendimento', eu, `Assumido por ${eu.nome}`)
     await registrar(ctx, eu, 'assumir_pedido', 'pedido', o.codigo, null, { responsavel: eu.nome })
     await avisar(ctx, { tipo: 'pedido_assumido', titulo: `👤 Pedido de ${primeiroNome(o.cliente_nome)} assumido por ${eu.nome}`,
       corpo: `${brl(o.total)} · ${o.cliente_nome}`, url: `/painel/pedidos?id=${o._id}`, payload: { order_id: o._id }, excluir_id: eu._id })
@@ -242,7 +248,7 @@ export const reatribuir = mutation({
     if (a.userId) {
       const pid = ctx.db.normalizeId('profiles', a.userId)
       pessoa = pid && (await ctx.db.get(pid))
-      if (!pessoa || !pessoa.ativo || pessoa.removido_em) throw new ConvexError('Usuário inválido ou inativo')
+      if (!pessoa || !perfilAtivo(pessoa)) throw new ConvexError('Usuário inválido ou inativo')
     }
     let centroId = o.envio_centro_id ?? null
     if (a.centroId) {
@@ -259,7 +265,7 @@ export const reatribuir = mutation({
     const antes = o.responsavel_id ? (await ctx.db.get(o.responsavel_id))?.nome ?? null : null
     await registrar(ctx, eu, a.centroId && centroId !== o.envio_centro_id ? 'trocar_centro' : 'reatribuir_pedido', 'pedido', o.codigo,
       { responsavel: antes, centro: o.envio_centro_nome ?? null }, { responsavel: pessoa?.nome ?? null, centro: centro?.nome ?? null, motivo: a.motivo })
-    await historico(ctx, o, status, eu, `Reatribuído para ${pessoa?.nome ?? 'ninguém'}${centro ? ' · ' + centro.nome : ''} · ${a.motivo}`)
+    await anotar(ctx, o, status, eu, `Reatribuído para ${pessoa?.nome ?? 'ninguém'}${centro ? ' · ' + centro.nome : ''} · ${a.motivo}`)
     if (pessoa) {
       await avisar(ctx, { tipo: 'pedido_reatribuido', titulo: `🔁 Pedido de ${primeiroNome(o.cliente_nome)} agora é seu`,
         corpo: `${brl(o.total)} · ${a.motivo}`, url: `/painel/pedidos?id=${o._id}`, payload: { order_id: o._id }, destinatario_id: pessoa._id })
@@ -276,7 +282,7 @@ export const escolherCentro = mutation({
     const o = await carregar(ctx, a.id)
     if (!(eu.role === 'admin' || o.responsavel_id === eu._id)) throw new ConvexError('Só quem atende o pedido (ou uma ADM) escolhe o centro')
     if (o.status === 'aguardando_atendimento') throw new ConvexError('Assuma o pedido antes de escolher o centro')
-    if (['em_entrega', 'enviado', 'entregue', 'cancelado', 'reserva_expirada'].includes(o.status)) throw new ConvexError('O envio já foi liberado ou o pedido foi encerrado')
+    if (!podeTrocarCentro(o.status)) throw new ConvexError('O envio já foi liberado ou o pedido foi encerrado')
     if (o.entrega === 'motoboy' && o.envio_centro_id && eu.role !== 'admin') throw new ConvexError('Motoboy: o centro é o do raio do cliente')
     const cid = ctx.db.normalizeId('shipping_centers', a.centroId)
     const c = cid && (await ctx.db.get(cid))
@@ -287,9 +293,9 @@ export const escolherCentro = mutation({
     const servico = o.frete_sedex_servico ?? 'Sedex'
     const cot = ((o.frete_cotacao as any)?.cotacoes ?? []).find((x: any) => x?.centro_id === (c._id as string) && (x.servico ?? 'Sedex') === servico)
     const custo = cot?.valor != null ? Number(cot.valor) : null
-    const dif = o.entrega === 'sedex' && custo != null ? Math.max(0, Math.round((custo - (o.frete_sedex_valor ?? 0)) * 100) / 100) : null
+    const dif = o.entrega === 'sedex' && custo != null ? Math.max(0, cent(custo - (o.frete_sedex_valor ?? 0))) : null
     await atualizar(ctx, o._id, { envio_centro_id: c._id, envio_centro_nome: c.nome, frete_centro_valor: custo, frete_diferenca: dif })
-    await historico(ctx, o, o.status, eu, `Centro de envio: ${c.nome}` + (custo != null ? ` · ${servico} ${brl(custo)}` : '')
+    await anotar(ctx, o, o.status, eu, `Centro de envio: ${c.nome}` + (custo != null ? ` · ${servico} ${brl(custo)}` : '')
       + ((dif ?? 0) > 0 ? ` · diferença ${brl(dif)} a mais que o cliente pagou` : ''))
     await registrar(ctx, eu, 'escolher_centro', 'pedido', o.codigo, { centro: o.envio_centro_nome ?? null },
       { centro: c.nome, custo_centro: custo, frete_pago: o.frete_sedex_valor ?? null, diferenca: dif })
@@ -304,11 +310,11 @@ export const liberarEnvio = mutation({
     const o = await carregar(ctx, a.id)
     if (!podeLiberar(eu, o)) throw new ConvexError('Sem permissão para liberar este envio')
     if (!o.envio_centro_id) throw new ConvexError('Escolha o centro de envio antes de liberar')
-    if (!['pago', 'aguardando_entrega'].includes(o.status)) throw new ConvexError('O envio só pode ser liberado com o pagamento confirmado')
+    if (!estaAEnviar(o.status)) throw new ConvexError('O envio só pode ser liberado com o pagamento confirmado')
     const novo: Pedido['status'] = o.entrega === 'sedex' ? 'enviado' : 'em_entrega'
     const rastreio = (a.rastreio ?? '').trim() || null
     await atualizar(ctx, o._id, { status: novo, rastreio, envio_liberado_em: agora(), envio_liberado_por: eu._id })
-    await historico(ctx, o, novo, eu, `Envio liberado · ${o.envio_centro_nome}` + (rastreio ? ` · rastreio ${rastreio}` : ''))
+    await anotar(ctx, o, novo, eu, `Envio liberado · ${o.envio_centro_nome}` + (rastreio ? ` · rastreio ${rastreio}` : ''))
     await registrar(ctx, eu, 'liberar_envio', 'pedido', o.codigo, { status: o.status }, { status: novo, centro: o.envio_centro_nome ?? null, rastreio })
   },
 })
@@ -329,7 +335,7 @@ export const registrarMensagemRastreio = mutation({
   handler: async (ctx, a) => {
     const { eu, o } = await gerenciavel(ctx, a.id)
     if (!o.rastreio) throw new ConvexError('O pedido ainda não tem código de rastreio')
-    await historico(ctx, o, o.status, eu, 'Mensagem de rastreio aberta no WhatsApp')
+    await anotar(ctx, o, o.status, eu, 'Mensagem de rastreio aberta no WhatsApp')
     await registrar(ctx, eu, 'mensagem_rastreio_aberta', 'pedido', o.codigo, null, { rastreio: o.rastreio })
   },
 })
@@ -349,15 +355,16 @@ export const registrarPainel = mutation({
     if (a.valor < (o.frete_sedex_valor ?? 0)) {
       throw new ConvexError(`O valor recebido (${brl(a.valor)}) não pode ser menor que o frete (${brl(o.frete_sedex_valor)}).`)
     }
-    if (a.valor < o.total && o.subtotal > 0) {
-      await aplicarDescontoInterno(ctx, eu, o, Math.min(Math.round((o.total - a.valor) / o.subtotal * 100 * 10000) / 10000, 100))
+    const pct = descontoParaCobrar(o, a.valor)
+    if (pct > 0) {
+      await aplicarDescontoInterno(ctx, eu, o, pct)
       o = (await ctx.db.get(o._id))!
     }
     await confirmarPagamentoInterno(ctx, eu, o, a.valor, a.forma)
     if (o.entrega === 'motoboy') {
       o = (await ctx.db.get(o._id))!
       await atualizar(ctx, o._id, { status: 'aguardando_entrega' })
-      await historico(ctx, o, 'aguardando_entrega', eu, 'Motoboy: combinar a entrega', 'pago')
+      await anotar(ctx, o, 'aguardando_entrega', eu, 'Motoboy: combinar a entrega', 'pago')
       if (a.freteCombinado != null || (a.freteMeio ?? '').trim()) await registrarFreteInterno(ctx, o, a.freteCombinado ?? null, a.freteMeio ?? null)
     }
     await registrar(ctx, eu, 'pedido_registrado_painel', 'pedido', o.codigo, null, { valor: a.valor, forma: a.forma, entrega: o.entrega })
@@ -374,7 +381,7 @@ export const criarLink = mutation({
     const token = Array.from(crypto.getRandomValues(new Uint8Array(12))).map((b) => b.toString(16).padStart(2, '0')).join('')
     const ms = Date.now()
     await ctx.db.insert('order_links', { token, seller_id: eu._id, itens_prefill: a.itens?.length ? a.itens : null,
-      forma_pagamento_prefill: a.forma, parcelas_prefill: a.parcelas, expira_em: new Date(ms + 24 * 3600_000).toISOString(),
+      forma_pagamento_prefill: a.forma, parcelas_prefill: a.parcelas, expira_em: new Date(ms + LINK_HORAS * 3600_000).toISOString(),
       usado_em: null, order_id: null, created_at: new Date(ms).toISOString() })
     return token
   },
@@ -414,25 +421,25 @@ export const dashboard = query({
     const parcial = recentes.length > LIMITE_PEDIDOS_DASHBOARD
     if (parcial) recentes.pop()
     const criadosHoje = recentes.filter((o) => o.created_at >= ini && o.created_at < fim)
-    const validos = criadosHoje.filter((o) => o.status !== 'cancelado' && o.status !== 'reserva_expirada')
+    const validos = criadosHoje.filter((o) => !estaDesfeito(o.status))
     // só pedidos ainda pagos (pago e depois cancelado não conta como recebido), igual aos relatórios
     const pagosHoje = (await ctx.db.query('orders').withIndex('por_pago_em', (q) => q.gte('pago_em', ini).lt('pago_em', fim)).collect())
       .filter((o) => estaPago(o.status))
     const por_status: Record<string, number> = {}
     for (const o of recentes) por_status[o.status] = (por_status[o.status] ?? 0) + 1
     const produtos = await ctx.db.query('products').take(2000)
-    const semMedidas = produtos.filter((p) => p.ativo && !(Number(p.peso_g) > 0 && Number(p.altura_cm) > 0 && Number(p.largura_cm) > 0 && Number(p.comprimento_cm) > 0))
+    const semMedidas = produtos.filter((p) => p.ativo && !temMedidas(p))
     const ontem = new Date(msAgora - 24 * 3600_000).toISOString()
     const erros = await ctx.db.query('shipping_errors').withIndex('por_criacao', (q) => q.gt('created_at', ontem)).collect()
     const acoes = await ctx.db.query('arremate_vendas').withIndex('por_data', (q) => q.eq('data', hoje)).collect()
-    const soma = (xs: number[]) => Math.round(xs.reduce((s, x) => s + x, 0) * 100) / 100
+    const soma = (xs: number[]) => cent(xs.reduce((s, x) => s + x, 0))
     return {
       pedidos_hoje: validos.length,
       vendido_hoje: soma(validos.map((o) => o.total - (o.frete_sedex_valor ?? 0))),
       recebido_hoje: soma(pagosHoje.map((o) => o.pago_produtos ?? o.pago_valor ?? 0)),
       frete_hoje: soma(pagosHoje.map((o) => o.pago_frete ?? 0)),
       por_status, por_status_dias: JANELA_DASHBOARD_DIAS, por_status_parcial: parcial,
-      frete_pendentes: recentes.filter((o) => o.frete_pendente && !['cancelado', 'reserva_expirada', 'entregue'].includes(o.status)).length,
+      frete_pendentes: recentes.filter((o) => o.frete_pendente && !estaEncerrado(o.status)).length,
       produtos_sem_medidas: semMedidas.length,
       erros_frete_24h: erros.length,
       arremate_hoje: soma(acoes.map((x) => x.valor)), arremate_linhas_hoje: acoes.length,
@@ -448,7 +455,7 @@ export const dashboardAtendimento = query({
     const [ini, fim] = limitesISO(a.de, a.ate)
     const doPeriodo = await ctx.db.query('orders').withIndex('por_criacao', (q) => q.gte('created_at', ini).lt('created_at', fim)).take(LIMITE_PEDIDOS_DASHBOARD + 1)
     if (doPeriodo.length > LIMITE_PEDIDOS_DASHBOARD) throw new ConvexError('Período grande demais para este painel. Escolha um intervalo menor.')
-    const base = doPeriodo.filter((o) => o.status !== 'cancelado' && o.status !== 'reserva_expirada')
+    const base = doPeriodo.filter((o) => !estaDesfeito(o.status))
     const contar = <K extends string>(chave: (o: Pedido) => K) => {
       const m = new Map<K, number>()
       for (const o of base) m.set(chave(o), (m.get(chave(o)) ?? 0) + 1)
@@ -477,7 +484,7 @@ export const dashboardAtendimento = query({
         .sort((x, y) => (x.media_min ?? Infinity) - (y.media_min ?? Infinity)),
       sem_responsavel: semResp.length,
       sem_rastreio: enviados.filter((o) => !o.rastreio).length,
-      diferenca_frete: Math.round(base.reduce((s, o) => s + Math.max(0, o.frete_diferenca ?? 0), 0) * 100) / 100,
+      diferenca_frete: cent(base.reduce((s, o) => s + Math.max(0, o.frete_diferenca ?? 0), 0)),
     }
   },
 })

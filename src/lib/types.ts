@@ -1,11 +1,8 @@
-export type Role = 'admin' | 'vendedor'
-export type OrderStatus =
-  | 'recebido' | 'aguardando_atendimento' | 'em_atendimento' | 'aguardando_pagamento' | 'pago' | 'aguardando_entrega'
-  | 'em_entrega' | 'enviado' | 'entregue' | 'cancelado' | 'reserva_expirada'
-export type PayMethod = 'pix' | 'credito'
-/** 'a_combinar' = loja ainda sem CEP de origem configurado: entrega definida no WhatsApp */
-export type Delivery = 'motoboy' | 'sedex' | 'a_combinar'
-export type Channel = 'site' | 'vendedor' | 'link'
+// As uniões vêm do schema do Convex (via convex/lib/pedido): um status novo no banco aparece aqui sozinho.
+export type { Canal as Channel, Entrega as Delivery, FormaPagamento as PayMethod, Papel as Role, Status as OrderStatus } from '../../convex/lib/pedido'
+import type { Canal as Channel, Entrega as Delivery, FormaPagamento as PayMethod, Papel as Role, Status as OrderStatus } from '../../convex/lib/pedido'
+export type { OpcaoOferta } from '../../convex/lib/regras'
+import type { OpcaoOferta } from '../../convex/lib/regras'
 
 export interface Settings {
   nome_loja: string
@@ -148,7 +145,6 @@ export interface CreatedOrder {
   status?: OrderStatus
 }
 
-export interface OpcaoOferta { qtd: number; preco_total: number }
 
 interface OrderItem {
   id: number | string; product_id: string | null; nome: string; qtd: number; preco_unit: number; custo_unit?: number
@@ -393,7 +389,7 @@ export interface DashboardService {
 interface ShippingSedex { valor: number; prazo_dias: number; servico: string; provedor: string }
 type CentroRef = { id: string; nome: string; cidade: string | null; uf: string | null }
 /** Etiqueta SuperFrete: prévia antes de pagar e resposta das ações */
-export interface EtiquetaPrevia { servico: string; valor: number; prazo_dias: number; centro: string; remetente: string; destinatario: string; documento_salvo: string | null; aviso_numero_centro: string | null }
+export interface EtiquetaPrevia { servico: string; valor: number; prazo_dias: number; centro: string; remetente: string; destinatario: string; documento_salvo: string | null; aviso_numero_centro: string | null; conteudo: string }
 export interface EtiquetaResultado { ok: boolean; status?: string; tracking?: string | null; url?: string; aviso?: string; valor?: number }
 export type EtiquetaAcao = 'previa' | 'gerar' | 'pagar' | 'atualizar' | 'imprimir' | 'cancelar'
 /** Painel: uma opção de envio (Sedex ou Jadlog de um centro) */

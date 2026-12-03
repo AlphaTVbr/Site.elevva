@@ -3,7 +3,7 @@ import { ArrowLeft, CheckCircle2, CreditCard, Loader2, MapPin, Package, QrCode, 
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api'
 import { useCatalog } from '../../lib/store'
-import { brl, digits, maskCep } from '../../lib/format'
+import { brl, diasUteis, digits, maskCep, parseBRL } from '../../lib/format'
 import { fetchViaCep } from '../../lib/geo'
 import { mensagemConfirmacao, waLink } from '../../lib/whatsapp'
 import { Button, Card, Field, Input, Select, cx, toast } from '../../components/ui'
@@ -11,7 +11,7 @@ import { MotoIcon, WhatsAppIcon } from '../../components/BrandIcons'
 import { CheckoutForm, OpcaoFrete, Recomendado, type AdmDados } from '../checkout/CheckoutForm'
 import { ProductPicker } from './ProductPicker'
 import { EtiquetaBlock } from './EtiquetaBlock'
-import { STATUS_LABEL } from '../../lib/format'
+import { ROTULO_STATUS } from '../../../convex/lib/pedido'
 import type { CartLine, Order, PayMethod, Profile, ShippingOptions } from '../../lib/types'
 
 type Fase = 'cotacao' | 'dados' | 'pagamento' | 'concluido'
@@ -19,15 +19,6 @@ const MEIOS = ['99', 'Uber', 'Particular']
 /** Cotação gravada vale 120 min no banco; acima de 100 min recota antes de salvar (margem de segurança) */
 const RECOTAR_APOS_MS = 100 * 60_000
 
-/** Lê valores digitados em reais: "1.234,56", "370,00", "370.00" e "370" */
-function lerValor(s: string): number {
-  const t = s.trim()
-  if (!t) return NaN
-  if (t.includes(',')) return Number(t.replace(/\./g, '').replace(',', '.'))
-  // só ponto: é decimal quando há um único ponto com 1 ou 2 casas depois (370.5 / 370.00); senão é milhar (1.234)
-  if (/^\d+\.\d{1,2}$/.test(t)) return Number(t)
-  return Number(t.replace(/\./g, ''))
-}
 
 /**
  * Novo pedido do ADM:
@@ -122,7 +113,7 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const valorNum = lerValor(valor)
+  const valorNum = parseBRL(valor)
   const totalCheio = (dados?.totalProdutos ?? 0) + valorFrete
   const desconto = totalCheio - valorNum
   const valorInvalido = !(valorNum > 0) || valorNum < valorFrete
@@ -150,9 +141,9 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
         forma_pagamento: forma, parcelas: 1, seller_id: dados.seller_id,
         frete_cotacao_id: qid, frete_opcao: opcao, observacao: dados.observacao,
       }, valorNum, forma,
-      ehMotoboy && lerValor(freteComb) > 0 ? lerValor(freteComb) : null,
+      ehMotoboy && parseBRL(freteComb) > 0 ? parseBRL(freteComb) : null,
       ehMotoboy ? freteMeio || null : null)
-      toast.ok(`Pedido #${r.codigo} registrado · ${STATUS_LABEL[r.status] ?? r.status}`)
+      toast.ok(`Pedido #${r.codigo} registrado · ${ROTULO_STATUS[r.status] ?? r.status}`)
       load()
       // o pedido JÁ foi criado: falha ao buscar os detalhes não pode deixar o botão de salvar liberado (criaria um segundo pedido)
       setSemDetalhe({ codigo: String(r.codigo) })
@@ -226,7 +217,7 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
                   <OpcaoFrete key={o.key} ativa={opcao === o.key} onClick={() => setOpcao(o.key)} rotulo={`${o.servico} ${o.centro.nome}`}
                     icon={<Package className={cx('size-6', o.servico === 'Jadlog' ? 'text-amber-300' : 'text-fuchsia-300')} />}
                     titulo={<>{o.servico} <span className="font-normal text-white/60">· {o.centro.nome}</span>{recomendada === o.key && <Recomendado />}</>}
-                    sub={`Até ${o.prazo_dias} ${o.prazo_dias === 1 ? 'dia útil' : 'dias úteis'}${o.centro.cidade ? ` · sai de ${o.centro.cidade}/${o.centro.uf}` : ''}`}
+                    sub={`Até ${diasUteis(o.prazo_dias)}${o.centro.cidade ? ` · sai de ${o.centro.cidade}/${o.centro.uf}` : ''}`}
                     valor={brl(o.valor)} />
                 ))}
                 {!opts.motoboy && !opts.opcoes.length && <p className="text-sm text-amber-200">Nenhuma opção de envio para este CEP agora.</p>}
@@ -315,7 +306,7 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
         <div className="flex flex-col gap-4">
           <Card className="ring-1 ring-emerald-400/30">
             <p className="flex items-center gap-2 font-display text-lg"><CheckCircle2 className="size-5 text-emerald-300" /> Pedido #{pedido.codigo} registrado</p>
-            <p className="mt-1 text-sm text-white/60">{STATUS_LABEL[pedido.status]} · recebido {brl(pedido.pago_valor ?? 0)} · {pedido.cliente_nome}</p>
+            <p className="mt-1 text-sm text-white/60">{ROTULO_STATUS[pedido.status]} · recebido {brl(pedido.pago_valor ?? 0)} · {pedido.cliente_nome}</p>
           </Card>
 
           {pedido.entrega === 'motoboy' ? (
@@ -356,7 +347,7 @@ function ResumoFrete({ opts, opcao, cep, onVoltar, voltarLabel = 'Trocar entrega
     <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/[.04] p-3 text-sm ring-1 ring-white/10">
       <span className="min-w-0">
         <span className="block text-[11px] text-white/45">Entrega · CEP {maskCep(cep)}</span>
-        <span className="block truncate">{opcao === 'motoboy' ? 'Motoboy (combinado à parte)' : op ? `${op.servico} · ${op.centro.nome} · ${brl(op.valor)} · até ${op.prazo_dias} ${op.prazo_dias === 1 ? 'dia útil' : 'dias úteis'}` : '—'}</span>
+        <span className="block truncate">{opcao === 'motoboy' ? 'Motoboy (combinado à parte)' : op ? `${op.servico} · ${op.centro.nome} · ${brl(op.valor)} · até ${diasUteis(op.prazo_dias)}` : '—'}</span>
       </span>
       <button type="button" onClick={onVoltar} className="flex shrink-0 items-center gap-1 text-xs text-cyan-200"><ArrowLeft className="size-3.5" /> {voltarLabel}</button>
     </div>

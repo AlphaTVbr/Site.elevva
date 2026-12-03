@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { api, isDemo } from '../../lib/api'
 import { DEMO_PASSWORD, DEMO_USERS } from '../../lib/api/demoApi'
 import { Button, Card, Field, Input, toast } from '../../components/ui'
-import { Logo } from '../catalog/PublicLayout'
+import { Logo } from '../../components/Marca'
 import { usePanelManifest } from '../../lib/pwa'
 
 export function LoginPage() {

@@ -6,8 +6,9 @@ import { internal } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
 import { internalAction, internalMutation } from './_generated/server'
 import { agora } from './lib/acesso'
-import { avisar, config, dentroDoLimite, devolverEstoque, expediente } from './lib/base'
-import { brl, diaSP, horaSP, minutosUteisEntre, primeiroNome, STATUS_ABERTOS } from './lib/regras'
+import { avisar, config, dentroDoLimite, devolverEstoque, expediente, historico } from './lib/base'
+import { brl, diaSP, horaSP, minutosUteisEntre, primeiroNome } from './lib/regras'
+import { estaAberto, STATUS_ABERTOS } from './lib/pedido'
 import { linhasVenda } from './lib/vendas'
 
 /** O que precisa ser feito com um pedido neste momento (idempotente: recalculado dentro da transação do pedido). */
@@ -16,7 +17,7 @@ function acoesDe(o: Doc<'orders'>, exp: Awaited<ReturnType<typeof expediente>>, 
   // 1) pedido do site que ninguém assumiu
   const lembrete = o.status === 'aguardando_atendimento' && !o.responsavel_id && !o.lembrete_assumir_em
     && minutosUteisEntre(exp, Date.parse(o.created_at), ms) >= minLembrete
-  const aberto = (STATUS_ABERTOS as readonly string[]).includes(o.status) && !!o.reservado_ate
+  const aberto = estaAberto(o.status) && !!o.reservado_ate
   // 2) reserva vence em até 30 min (avisa uma vez)
   const aviso = aberto && !o.aviso_expiracao_em && o.reservado_ate! >= iso && o.reservado_ate! <= em30
   // 3) reserva vencida: devolve o estoque e marca "reserva expirada"
@@ -90,8 +91,7 @@ export const aplicarPedido = internalMutation({
     if (a.expirar) {
       await devolverEstoque(ctx, o._id, null)
       await ctx.db.patch(o._id, { status: 'reserva_expirada', updated_at: agora() })
-      await ctx.db.insert('order_status_history', { order_id: o._id, de: o.status, para: 'reserva_expirada', user_id: null,
-        nota: 'expirou automaticamente', created_at: agora() })
+      await historico(ctx, o._id, o.status, 'reserva_expirada', null, 'expirou automaticamente')
     }
   },
 })

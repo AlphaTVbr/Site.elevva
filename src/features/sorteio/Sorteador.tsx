@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Trophy } from 'lucide-react'
 import { WhatsAppIcon } from '../../components/BrandIcons'
-import { maskPhone, waPhone } from '../../lib/format'
+import { maskPhone } from '../../lib/format'
 import type { SorteioParticipante } from '../../lib/api/sorteio'
 import { Button } from '../../components/ui'
-import { aleatorio, reduzMovimento, sortear } from './aleatorio'
+import { aleatorio, reduzMovimento, sortear } from '../../lib/aleatorio'
+import { waLink } from '../../lib/whatsapp'
 
 const msgZap = (nome: string) =>
   `🎉 Parabéns, ${nome.split(' ')[0]}! 🎉\nVocê foi sorteado(a) na Lista Misteriosa da Elevva Pharma Shop 💜\n\nMe responde aqui para combinarmos o seu prêmio. Obrigado por estar com a gente!`
@@ -82,7 +83,7 @@ export function Sorteador({ lista }: { lista: SorteioParticipante[] }) {
                     <div className="truncate text-lg font-semibold">{p.nome}</div>
                     <div className="text-sm tabular-nums text-white/60">{maskPhone(p.telefone)}</div>
                   </div>
-                  <a href={`https://wa.me/${waPhone(p.telefone)}?text=${encodeURIComponent(msgZap(p.nome))}`} target="_blank" rel="noreferrer"
+                  <a href={waLink(p.telefone, msgZap(p.nome))} target="_blank" rel="noreferrer"
                     aria-label={`Chamar ${p.nome} no WhatsApp`}
                     className="grid size-10 shrink-0 place-items-center rounded-full bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/40 transition hover:bg-emerald-500/30">
                     <WhatsAppIcon className="size-5" />

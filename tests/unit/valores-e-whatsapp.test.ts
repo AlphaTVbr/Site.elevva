@@ -1,4 +1,4 @@
-import { parseBRL } from '../../src/features/arremates/money'
+import { parseBRL } from '../../src/lib/format'
 import { waPhone, waDigits } from '../../src/lib/format'
 let f=0; const eq=(n:string,a:any,b:any)=>{ const ok=Object.is(a,b)||(Number.isNaN(a)&&Number.isNaN(b)); if(!ok){f++} console.log(ok?'OK ':'FALHA',n,JSON.stringify(a),ok?'':'esperado '+JSON.stringify(b)) }
 eq('1.500 = 1500',parseBRL('1.500'),1500); eq('1.200 = 1200',parseBRL('1.200'),1200); eq('1.234,56',parseBRL('1.234,56'),1234.56); eq('370.5',parseBRL('370.5'),370.5); eq('370.00',parseBRL('370.00'),370); eq('849,9',parseBRL('849,9'),849.9); eq('1234.56',parseBRL('1234.56'),1234.56); eq('R$ 20',parseBRL('R$ 20'),20); eq('1.234.567',parseBRL('1.234.567'),1234567); eq('vazio',parseBRL(''),NaN); eq('1,500',parseBRL('1,500'),1.5)

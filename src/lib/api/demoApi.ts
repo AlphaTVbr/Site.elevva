@@ -10,8 +10,13 @@ import type {
   ShippingCenter, ShippingError, ShippingResult, ShippingOptions, ShippingOption,
 } from '../types'
 import { SEED_CATEGORIES, SEED_PRODUCTS } from '../../data/seed.js'
-import { opcaoOferta, qtdValida, unitPrice, valorLinha } from '../format'
-import { cepCoords, haversineKm } from '../geo'
+import { cent, chaveCarrinho, LIMITE_VENDEDORES, haversineKm, opcaoOferta, precoUnitario, qtdValida, valorDaLinha } from '../../../convex/lib/regras'
+import {
+  descontoParaCobrar, DESCONTO_MAX_PCT, dividirPagamento, estaAberto, estaAEnviar, estaPago, LINK_HORAS, recusaMudanca, recusaPagamento,
+  STATUS_COM_DESCONTO, totalDoPedido,
+} from '../../../convex/lib/pedido'
+import { CONFIG_PADRAO } from '../../../convex/lib/configuracoes'
+import { cepCoords } from '../geo'
 
 const KEY = 'elevva-demo-v3'
 const SESSION = 'nexus-demo-session'
@@ -40,8 +45,6 @@ const DEMO_CENTERS: ShippingCenter[] = [
 
 /** Data 'AAAA-MM-DD' no fuso de São Paulo */
 const spDate = (iso: string) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })
-const PAID = ['pago', 'aguardando_entrega', 'em_entrega', 'entregue']
-const r2 = (n: number) => Math.round(n * 100) / 100
 
 export const DEMO_USERS = [
   { id: 'u-admin', nome: 'Ana', email: 'admin@demo.com', role: 'admin' as const, whatsapp: '11999990000' },
@@ -58,8 +61,8 @@ const money = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', curr
 function fresh(): DB {
   return {
     settings: {
-      nome_loja: 'Elevva Pharma Shop', whatsapp_loja: '11999990000', origem_cep: '01310100', origem_cidade: 'São Paulo',
-      origem_uf: 'SP', origem_lat: -23.5613, origem_lng: -46.6565, raio_motoboy_km: 40, reserva_horas: 4, max_parcelas: 12,
+      ...CONFIG_PADRAO, whatsapp_loja: '11999990000', origem_cep: '01310100', origem_cidade: 'São Paulo',
+      origem_uf: 'SP', origem_lat: -23.5613, origem_lng: -46.6565,
     },
     profiles: DEMO_USERS.map((u) => ({ ...u, ativo: true, removido_em: null })),
     categories: SEED_CATEGORIES.map((c: any) => ({ ...c, ativo: true })),
@@ -99,11 +102,11 @@ function demoHistory(): Order[] {
       const items = Array.from({ length: Math.floor(rnd() * 2) + 1 }, (_, i) => {
         const p: any = SEED_PRODUCTS[Math.floor(rnd() * SEED_PRODUCTS.length)]
         const qtd = rnd() < 0.15 ? 3 : 1
-        return { id: i + 1, product_id: p.id, nome: p.nome, qtd, preco_unit: unitPrice(p, qtd), preco_total: unitPrice(p, qtd) * qtd, custo_unit: p.custo }
+        return { id: i + 1, product_id: p.id, nome: p.nome, qtd, preco_unit: precoUnitario(p, qtd), preco_total: precoUnitario(p, qtd) * qtd, custo_unit: p.custo }
       })
       const desconto = rnd() < 0.08 ? 10 : 0
       const subtotal = items.reduce((s, i) => s + i.preco_total, 0)
-      const total = Math.round(subtotal * (1 - desconto / 100) * 100) / 100
+      const total = cent(subtotal * (1 - desconto / 100))
       const forma = rnd() < 0.6 ? 'pix' : 'credito'
       const seller = sellers[Math.floor(rnd() * sellers.length)]
       const iso = when.toISOString()
@@ -163,10 +166,10 @@ const isAdmin = () => me()?.role === 'admin'
 interface Line { order_id: string; seller_id: string | null; dia: string; product_id: string | null; nome: string; qtd: number; receita: number; custo: number }
 function lines(sellerId: string | null | undefined): Line[] {
   return db.orders
-    .filter((o) => PAID.includes(o.status) && o.pago_em && (!sellerId || o.seller_id === sellerId))
+    .filter((o) => estaPago(o.status) && o.pago_em && (!sellerId || o.seller_id === sellerId))
     .flatMap((o) => o.order_items.map((i) => ({
       order_id: o.id, seller_id: o.seller_id, dia: spDate(o.pago_em!), product_id: i.product_id, nome: i.nome, qtd: i.qtd,
-      receita: r2((i.preco_total ?? i.preco_unit * i.qtd) * (1 - o.desconto_pct / 100)), custo: r2((i.custo_unit ?? 0) * i.qtd),
+      receita: cent((i.preco_total ?? i.preco_unit * i.qtd) * (1 - o.desconto_pct / 100)), custo: cent((i.custo_unit ?? 0) * i.qtd),
     })))
 }
 /** ADM pode filtrar por vendedor; vendedor sempre vê só o próprio. */
@@ -196,7 +199,7 @@ function restoreStock(o: Order) {
 function expire() {
   let changed = false
   for (const o of db.orders) {
-    if ((o.status === 'recebido' || o.status === 'aguardando_pagamento') && o.reservado_ate && o.reservado_ate < now()) {
+    if (estaAberto(o.status) && o.reservado_ate && o.reservado_ate < now()) {
       restoreStock(o)
       history(o, o.status, 'reserva_expirada', 'expirou automaticamente')
       o.status = 'reserva_expirada'
@@ -211,7 +214,6 @@ function deny(): never { throw new Error('Sem permissão') }
 export function createDemoApi(): Api {
   iniciar()
   return {
-    mode: 'demo',
     arremates: makeArrematesDemo(),
     sorteio: makeSorteioDemo(),
     rifinha: makeRifinhaDemo(),
@@ -227,7 +229,7 @@ export function createDemoApi(): Api {
       expire()
       const map = new Map<string, { product_id: string; qtd: number; libera_em: string }>()
       for (const o of db.orders) {
-        if (!(o.status === 'recebido' || o.status === 'aguardando_pagamento') || !o.reservado_ate) continue
+        if (!estaAberto(o.status) || !o.reservado_ate) continue
         for (const it of o.order_items) {
           if (!it.product_id) continue
           const r = map.get(it.product_id) ?? { product_id: it.product_id, qtd: 0, libera_em: o.reservado_ate }
@@ -297,13 +299,13 @@ export function createDemoApi(): Api {
       const order_items = items.map((it, i) => {
         const pr = db.products.find((x) => x.id === it.product_id)!
         pr.estoque -= it.qtd
-        const total = valorLinha(pr, it.qtd)
-        return { id: i + 1, product_id: pr.id, nome: pr.nome, qtd: it.qtd, preco_unit: Math.round((total / it.qtd) * 100) / 100,
+        const total = valorDaLinha(pr, it.qtd)
+        return { id: i + 1, product_id: pr.id, nome: pr.nome, qtd: it.qtd, preco_unit: cent(total / it.qtd),
           preco_total: total, oferta: opcaoOferta(pr, it.qtd) ? 'progressiva' : null, custo_unit: db.costs[pr.id] ?? 0 }
       })
       const subtotal = order_items.reduce((s, i) => s + i.preco_total, 0)
       const saved = p.frete_cotacao_id ? db.quotes?.[p.frete_cotacao_id] : undefined
-      const cartKey = [...items].sort((a, b) => a.product_id.localeCompare(b.product_id)).map((i) => `${i.product_id}:${i.qtd}`).join(',')
+      const cartKey = chaveCarrinho(items)
       let q: any = saved && saved.cep === digits(cust.cep) && (saved.key === cartKey || (saved.r as any)?.pacote_fixo) ? saved.r : null
       // cotação de opções (painel): vale a opção escolhida, com valor/centro da cotação guardada
       if (q?.modalidade === 'opcoes') {
@@ -320,7 +322,7 @@ export function createDemoApi(): Api {
         cliente_nome: cust.nome, cliente_telefone: tel,
         endereco: { cep: cust.cep, logradouro: cust.logradouro, bairro: cust.bairro, cidade: cust.cidade, uf: cust.uf, numero: cust.numero, complemento: cust.complemento, referencia: cust.referencia },
         seller_id: seller, canal: canal as any, status, forma_pagamento: forma, parcelas, subtotal, desconto_pct: 0,
-        desconto_por: null, desconto_em: null, total: subtotal + (q?.sedex?.valor ?? 0), entrega, distancia_km: q?.distancia_km ?? null,
+        desconto_por: null, desconto_em: null, total: totalDoPedido({ subtotal, frete_sedex_valor: q?.sedex?.valor }), entrega, distancia_km: q?.distancia_km ?? null,
         frete_sedex_valor: q?.sedex?.valor ?? null, frete_sedex_servico: q?.sedex?.servico ?? null, frete_combinado_valor: null,
         frete_sedex_prazo_dias: q?.sedex?.prazo_dias ?? null, envio_centro_id: q?.centro?.id ?? null, envio_centro_nome: q?.centro?.nome ?? null,
         frete_pendente: pendente, frete_pendente_motivo: pendente ? (q?.motivo ?? 'Sem cotação de frete') : null,
@@ -344,13 +346,13 @@ export function createDemoApi(): Api {
       const pos = await cepCoords(d)
       if (!pos) r = { ...base, modalidade: 'a_combinar', motivo: 'Não foi possível localizar o CEP' }
       else {
-        const fator = db.settings.fator_rota ?? 1.3
+        const fator = db.settings.fator_rota ?? CONFIG_PADRAO.fator_rota
         const best = centers.map((c) => ({ c, km: Math.round(haversineKm(pos, { lat: c.lat!, lng: c.lng! }) * fator * 10) / 10 })).sort((a, b) => a.km - b.km)[0]
         r = best && best.km <= db.settings.raio_motoboy_km
           ? { ...base, modalidade: 'motoboy', centro: { id: best.c.id, nome: best.c.nome, cidade: best.c.cidade, uf: best.c.uf }, distancia_km: best.km }
           : { ...base, modalidade: 'a_combinar', motivo: 'Sedex disponível só fora do modo demonstração' }
       }
-      const key = [...items].sort((a, b) => a.product_id.localeCompare(b.product_id)).map((i) => `${i.product_id}:${i.qtd}`).join(',')
+      const key = chaveCarrinho(items)
       db.quotes = { ...(db.quotes ?? {}), [r.quote_id!]: { cep: d, key, r } }
       save()
       return wait(r)
@@ -359,17 +361,17 @@ export function createDemoApi(): Api {
       // Demonstração: simula o SuperFrete (nada é cobrado)
       if (!isAdmin()) deny()
       const o = db.orders.find((x) => x.id === orderId); if (!o) throw new Error('Pedido não encontrado.')
-      const valor = r2(o.frete_sedex_valor ?? 25)
+      const valor = cent(o.frete_sedex_valor ?? 25)
       const servico = o.frete_sedex_servico ?? 'Sedex'
       if (acao === 'previa' || acao === 'gerar') {
         if (o.entrega !== 'sedex') throw new Error('Etiqueta só para pedidos com envio Sedex ou Jadlog.')
-        if (!['pago', 'aguardando_entrega'].includes(o.status)) throw new Error('Gere a etiqueta depois de confirmar o pagamento do pedido.')
+        if (!estaAEnviar(o.status)) throw new Error('Gere a etiqueta depois de confirmar o pagamento do pedido.')
         if (!o.envio_centro_id) throw new Error('Escolha de qual centro sai o envio antes de gerar a etiqueta.')
         if (o.etiqueta_id && o.etiqueta_status !== 'canceled') throw new Error('Este pedido já tem etiqueta.')
         const doc = digits(extra?.documento ?? '') || digits(o.cliente_documento ?? '')
         if (acao === 'previa') return wait({ servico, valor, prazo_dias: o.frete_sedex_prazo_dias ?? 3, centro: o.envio_centro_nome ?? '—',
           remetente: `${/rj/i.test(o.envio_centro_nome ?? '') ? 'Anna Silva' : /sp/i.test(o.envio_centro_nome ?? '') ? 'Hellen Nunes' : 'Elevva Pharma Shop'} · ${o.envio_centro_nome}`, destinatario: `${o.cliente_nome} · ${o.endereco?.cidade ?? ''}/${o.endereco?.uf ?? ''}`,
-          documento_salvo: doc ? `${doc.slice(0, 3)}…${doc.slice(-2)}` : null, aviso_numero_centro: null })
+          documento_salvo: doc ? `${doc.slice(0, 3)}…${doc.slice(-2)}` : null, aviso_numero_centro: null, conteudo: '1 item Personalizado · R$ 20,00' })
         if (doc.length !== 11 && doc.length !== 14) throw new Error('Informe um CPF ou CNPJ válido do cliente (obrigatório para a etiqueta).')
         Object.assign(o, { cliente_documento: doc, etiqueta_id: 'DEMO' + uid().slice(0, 8), etiqueta_status: 'released', etiqueta_servico: servico, etiqueta_valor: valor,
           etiqueta_gerada_em: now(), etiqueta_gerada_por: me()?.id ?? null, etiqueta_erro: null, rastreio: o.rastreio ?? 'DM' + Math.floor(Math.random() * 1e9) + 'BR' })
@@ -391,7 +393,8 @@ export function createDemoApi(): Api {
       const a = createDemoApi()
       const r = await a.createOrder({ ...input, canal: 'vendedor' })
       const o = db.orders.find((x) => x.id === r.id)!
-      if (valor < o.total && o.subtotal > 0) await a.applyDiscount(o.id, Math.min(100, Math.round((o.total - valor) / o.subtotal * 100 * 10000) / 10000))
+      const pct = descontoParaCobrar(o, valor)
+      if (pct > 0) await a.applyDiscount(o.id, pct)
       await a.confirmPayment(o.id, valor, forma)
       if (o.entrega === 'motoboy') {
         history(o, 'pago', 'aguardando_entrega', 'Motoboy: combinar a entrega'); o.status = 'aguardando_entrega'
@@ -415,22 +418,22 @@ export function createDemoApi(): Api {
       if (d.length !== 8) return { quote_id: null, opcoes: [], motoboy: null, erros: [], invalido: 'CEP inválido. Confira os 8 números.' }
       const centers = (db.centers ?? DEMO_CENTERS).filter((c) => c.ativo && c.lat != null && c.lng != null)
       const pos = await cepCoords(d)
-      const fator = db.settings.fator_rota ?? 1.3
+      const fator = db.settings.fator_rota ?? CONFIG_PADRAO.fator_rota
       const dist = pos ? centers.map((c) => ({ c, km: Math.round(haversineKm(pos, { lat: c.lat!, lng: c.lng! }) * fator * 10) / 10 })).sort((a, b) => a.km - b.km) : []
       const ref = (c: ShippingCenter) => ({ id: c.id, nome: c.nome, cidade: c.cidade, uf: c.uf })
       const perto = dist.find((x) => x.km <= db.settings.raio_motoboy_km)
       const opcoes: ShippingOption[] = dist.flatMap(({ c, km }) => {
-        const sedex = r2(18 + km * 0.025)
+        const sedex = cent(18 + km * 0.025)
         const out: ShippingOption[] = [{ key: `${c.id}:Sedex`, centro: ref(c), servico: 'Sedex', valor: sedex, prazo_dias: 1 + Math.ceil(km / 400), provedor: 'demo', distancia_km: km }]
         // Jadlog só nos centros marcados (demonstração antiga sem o campo: só RJ)
-        if (c.jadlog_painel ?? c.uf === 'RJ') out.push({ key: `${c.id}:Jadlog`, centro: ref(c), servico: 'Jadlog', valor: r2(sedex * 0.85), prazo_dias: 3 + Math.ceil(km / 400), provedor: 'demo', distancia_km: km })
+        if (c.jadlog_painel ?? c.uf === 'RJ') out.push({ key: `${c.id}:Jadlog`, centro: ref(c), servico: 'Jadlog', valor: cent(sedex * 0.85), prazo_dias: 3 + Math.ceil(km / 400), provedor: 'demo', distancia_km: km })
         return out
       }).sort((a, b) => a.valor - b.valor || a.prazo_dias - b.prazo_dias)
       const out: ShippingOptions = { quote_id: uid(), opcoes, motoboy: perto ? { centro: ref(perto.c), distancia_km: perto.km } : null,
         erros: pos ? [] : [{ centro: 'todos', erro: 'Não foi possível localizar o CEP' }] }
       const fixo = opts?.pacote === 'padrao'
       if (opts?.salvar === false) return wait({ ...out, quote_id: null })   // só consulta: nada gravado
-      const key = fixo ? 'pacote-fixo' : [...items].sort((a, b) => a.product_id.localeCompare(b.product_id)).map((i) => `${i.product_id}:${i.qtd}`).join(',')
+      const key = fixo ? 'pacote-fixo' : chaveCarrinho(items)
       db.quotes = { ...(db.quotes ?? {}), [out.quote_id!]: { cep: d, key, r: { modalidade: 'opcoes', ...out, ...(fixo ? { pacote_fixo: true } : {}) } as any } }
       save()
       return wait(out)
@@ -455,13 +458,8 @@ export function createDemoApi(): Api {
     async setOrderStatus(id, status, nota) {
       const o = db.orders.find((x) => x.id === id)!
       if (!canManage(o)) deny()
-      const allowed: Record<string, OrderStatus[]> = {
-        recebido: ['aguardando_pagamento', 'cancelado'], aguardando_atendimento: ['cancelado'], em_atendimento: ['aguardando_pagamento', 'cancelado'], aguardando_pagamento: ['cancelado'],
-        pago: ['cancelado'], aguardando_entrega: ['cancelado'],
-        em_entrega: ['entregue', 'cancelado'], enviado: ['entregue', 'cancelado'],
-      }
-      if (status === 'em_entrega' || status === 'enviado') throw new Error('Use "Liberar envio"')
-      if (!allowed[o.status]?.includes(status)) throw new Error(`Mudança de status não permitida`)
+      const recusa = recusaMudanca(o.status, status)
+      if (recusa) throw new Error(recusa)
       if (status === 'cancelado') { restoreStock(o); o.reservado_ate = null; log('cancelar_pedido', 'pedido', o.codigo, { status: o.status }, { status, nota }) }
       history(o, o.status, status, nota ?? null)
       o.status = status; o.updated_at = now()
@@ -470,13 +468,14 @@ export function createDemoApi(): Api {
     async confirmPayment(id, valor, forma) {
       const o = db.orders.find((x) => x.id === id)!
       if (!canManage(o)) deny()
-      if (!['recebido', 'em_atendimento', 'aguardando_pagamento'].includes(o.status)) throw new Error('Este pedido não pode ser confirmado como pago')
+      const recusa = recusaPagamento(o.status)
+      if (recusa) throw new Error(recusa)
       if (!(valor > 0)) throw new Error('Informe o valor recebido')
-      const frete = o.entrega === 'sedex' ? Math.min(o.frete_sedex_valor ?? 0, valor) : 0
+      const { frete, produtos } = dividirPagamento(o, valor)
       const novo: OrderStatus = 'pago'
-      history(o, o.status, novo, `Recebido ${money(valor)} via ${forma}${frete ? ` (produtos ${money(valor - frete)} + frete ${money(frete)})` : ''}`)
+      history(o, o.status, novo, `Recebido ${money(valor)} via ${forma}${frete ? ` (produtos ${money(produtos)} + frete ${money(frete)})` : ''}`)
       log('confirmar_pagamento', 'pedido', o.codigo, { status: o.status, total: o.total }, { status: novo, valor_recebido: valor, frete, forma })
-      Object.assign(o, { status: novo, pago_valor: valor, pago_produtos: valor - frete, pago_frete: frete, pago_forma: forma, pago_por: me()!.id, pago_em: now(), reservado_ate: null, updated_at: now() })
+      Object.assign(o, { status: novo, pago_valor: valor, pago_produtos: produtos, pago_frete: frete, pago_forma: forma, pago_por: me()!.id, pago_em: now(), reservado_ate: null, updated_at: now() })
       save()
     },
     async resolveShippingPending(id) {
@@ -529,7 +528,7 @@ export function createDemoApi(): Api {
       const o = db.orders.find((x) => x.id === id)!
       if (!isAdmin()) throw new Error('Sem permissão para liberar este envio')
       if (!o.envio_centro_id) throw new Error('Escolha o centro de envio antes de liberar')
-      if (!['pago', 'aguardando_entrega'].includes(o.status)) throw new Error('O envio só pode ser liberado com o pagamento confirmado')
+      if (!estaAEnviar(o.status)) throw new Error('O envio só pode ser liberado com o pagamento confirmado')
       const novo: OrderStatus = o.entrega === 'sedex' ? 'enviado' : 'em_entrega'
       history(o, o.status, novo, 'Envio liberado')
       Object.assign(o, { status: novo, rastreio: rastreio || null, envio_liberado_em: now(), envio_liberado_por: me()!.id })
@@ -579,7 +578,7 @@ export function createDemoApi(): Api {
       const l: OrderLink = {
         token: Math.random().toString(16).slice(2) + Math.random().toString(16).slice(2, 10), seller_id: me()!.id,
         itens_prefill: itens && itens.length ? itens : null, forma_pagamento_prefill: forma, parcelas_prefill: parcelas,
-        expira_em: new Date(Date.now() + 24 * 3600_000).toISOString(), usado_em: null, order_id: null, created_at: now(),
+        expira_em: new Date(Date.now() + LINK_HORAS * 3600_000).toISOString(), usado_em: null, order_id: null, created_at: now(),
       }
       db.links.unshift(l); save()
       return l.token
@@ -597,9 +596,9 @@ export function createDemoApi(): Api {
     async applyDiscount(id, pct) {
       if (!isAdmin()) throw new Error('Apenas o ADM pode liberar desconto')
       const o = db.orders.find((x) => x.id === id)!
-      if (!['recebido', 'aguardando_pagamento'].includes(o.status)) throw new Error('Desconto só antes do pagamento')
-      // desconto só sobre os produtos; o frete do Sedex/Jadlog continua no total (igual ao banco)
-      const total = Math.round((o.subtotal * (1 - pct / 100) + (o.entrega === 'sedex' ? o.frete_sedex_valor ?? 0 : 0)) * 100) / 100
+      if (!(pct >= 0 && pct <= DESCONTO_MAX_PCT)) throw new Error('Percentual inválido')
+      if (!(STATUS_COM_DESCONTO as readonly string[]).includes(o.status)) throw new Error('Desconto só antes do pagamento')
+      const total = totalDoPedido({ ...o, desconto_pct: pct })
       log('liberar_desconto', 'pedido', o.codigo, { desconto_pct: o.desconto_pct, total: o.total }, { desconto_pct: pct, total })
       Object.assign(o, { desconto_pct: pct, total, desconto_por: me()!.id, desconto_em: now() })
       save()
@@ -677,8 +676,8 @@ export function createDemoApi(): Api {
     },
     async createSeller(s) {
       if (!isAdmin()) deny()
-      if (s.role === 'vendedor' && db.profiles.filter((p) => p.role === 'vendedor' && !p.removido_em).length >= 4)
-        throw new Error('Limite de 4 vendedores atingido')
+      if (s.role === 'vendedor' && db.profiles.filter((p) => p.role === 'vendedor' && !p.removido_em).length >= LIMITE_VENDEDORES)
+        throw new Error(`Limite de ${LIMITE_VENDEDORES} vendedores atingido`)
       if (db.profiles.some((p) => p.email === s.email)) throw new Error('E-mail já cadastrado')
       const p: Profile = { id: uid(), nome: s.nome, email: s.email, role: s.role, whatsapp: s.whatsapp, ativo: true, removido_em: null }
       db.profiles.push(p)
@@ -717,11 +716,11 @@ export function createDemoApi(): Api {
       const serie = []
       for (let d = new Date(from + 'T12:00:00'); spDate(d.toISOString()) <= to; d = new Date(d.getTime() + 86400_000)) {
         const dia = spDate(d.toISOString()), dl = ls.filter((l) => l.dia === dia)
-        serie.push({ dia, faturamento: r2(sum(dl, 'receita')), lucro: adm ? r2(sum(dl, 'receita') - sum(dl, 'custo')) : null })
+        serie.push({ dia, faturamento: cent(sum(dl, 'receita')), lucro: adm ? cent(sum(dl, 'receita') - sum(dl, 'custo')) : null })
       }
       return wait({
-        pedidos: new Set(ls.map((l) => l.order_id)).size, itens: sum(ls, 'qtd'), faturamento: r2(sum(ls, 'receita')),
-        custo: adm ? r2(sum(ls, 'custo')) : null, lucro: adm ? r2(sum(ls, 'receita') - sum(ls, 'custo')) : null, serie,
+        pedidos: new Set(ls.map((l) => l.order_id)).size, itens: sum(ls, 'qtd'), faturamento: cent(sum(ls, 'receita')),
+        custo: adm ? cent(sum(ls, 'custo')) : null, lucro: adm ? cent(sum(ls, 'receita') - sum(ls, 'custo')) : null, serie,
       })
     },
     async reportProducts(from, to, sellerId) {
@@ -730,7 +729,7 @@ export function createDemoApi(): Api {
       const map = new Map<string, any>()
       for (const l of ls) {
         const r = map.get(l.product_id ?? l.nome) ?? { product_id: l.product_id, nome: l.nome, qtd: 0, faturamento: 0, custo: 0, lucro: 0 }
-        r.qtd += l.qtd; r.faturamento = r2(r.faturamento + l.receita); r.custo = r2(r.custo + l.custo); r.lucro = r2(r.faturamento - r.custo)
+        r.qtd += l.qtd; r.faturamento = cent(r.faturamento + l.receita); r.custo = cent(r.custo + l.custo); r.lucro = cent(r.faturamento - r.custo)
         map.set(l.product_id ?? l.nome, r)
       }
       return wait([...map.values()].map((r) => (adm ? r : { ...r, custo: null, lucro: null }))
@@ -747,18 +746,18 @@ export function createDemoApi(): Api {
         map.set(k, r)
       }
       return wait([...map.values()].map((r) => ({
-        seller_id: r.seller_id, nome: r.nome, pedidos: r.orders.size, itens: r.itens, faturamento: r2(r.faturamento),
-        lucro: adm ? r2(r.faturamento - r.custo) : null,
+        seller_id: r.seller_id, nome: r.nome, pedidos: r.orders.size, itens: r.itens, faturamento: cent(r.faturamento),
+        lucro: adm ? cent(r.faturamento - r.custo) : null,
       })).sort((a, b) => b.faturamento - a.faturamento))
     },
     async reportCash(day) {
       if (!isAdmin()) deny()
       const map = new Map<string, any>()
       for (const o of db.orders) {
-        if (!PAID.includes(o.status) || !o.pago_em || spDate(o.pago_em) !== day) continue
+        if (!estaPago(o.status) || !o.pago_em || spDate(o.pago_em) !== day) continue
         const k = (o.seller_id ?? 'none') + o.pago_forma
         const r = map.get(k) ?? { seller_id: o.seller_id, vendedor: db.profiles.find((p) => p.id === o.seller_id)?.nome ?? 'Sem vendedor', forma: o.pago_forma, pagamentos: 0, valor_recebido: 0, by: new Set<string>() }
-        r.pagamentos++; r.valor_recebido = r2(r.valor_recebido + (o.pago_valor ?? 0)); r.by.add(db.profiles.find((p) => p.id === o.pago_por)?.nome ?? '—')
+        r.pagamentos++; r.valor_recebido = cent(r.valor_recebido + (o.pago_valor ?? 0)); r.by.add(db.profiles.find((p) => p.id === o.pago_por)?.nome ?? '—')
         map.set(k, r)
       }
       return wait([...map.values()].map(({ by, ...r }) => ({ ...r, confirmado_por: [...by].join(', ') })))
@@ -771,7 +770,7 @@ export function createDemoApi(): Api {
         .map((g) => {
           const fim = goalEnd(g)
           const ls = lines(g.seller_id).filter((l) => l.dia >= g.inicio && l.dia <= fim)
-          const realizado = g.metrica === 'quantidade' ? sum(ls, 'qtd') : r2(sum(ls, 'receita'))
+          const realizado = g.metrica === 'quantidade' ? sum(ls, 'qtd') : cent(sum(ls, 'receita'))
           return { ...g, id: g.id!, vendedor: db.profiles.find((p) => p.id === g.seller_id)?.nome ?? 'Loja (geral)', fim, realizado, pct: Math.round((1000 * realizado) / g.valor_meta) / 10 }
         })
         .filter((g) => !onlyCurrent || (hoje >= g.inicio && hoje <= g.fim))

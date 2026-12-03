@@ -4,7 +4,7 @@ import { CheckCircle2, Heart } from 'lucide-react'
 import { api } from '../../lib/api'
 import { brPhone, maskPhone, phoneOk } from '../../lib/format'
 import { Button, Input } from '../../components/ui'
-import { usePagina } from './usePagina'
+import { usePagina } from '../../lib/usePagina'
 
 const MSG_ERRO: Record<string, string> = {
   nome_invalido: 'Informe seu nome (pelo menos 2 letras).',

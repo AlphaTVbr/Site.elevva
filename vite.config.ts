@@ -2,12 +2,10 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
-import { fileURLToPath, URL } from 'node:url'
 
 
 export default defineConfig({
   // "@/..." aponta para src/ (padrão shadcn: @/components/ui, @/lib/utils)
-  resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   // Duas páginas de entrada: loja (index.html) e painel (painel.html, com manifest do app "Elevva Painel")
   build: {
     rollupOptions: {

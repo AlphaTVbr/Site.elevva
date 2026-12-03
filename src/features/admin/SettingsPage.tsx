@@ -9,6 +9,7 @@ import { resetDemo } from '../../lib/api/demoApi'
 import { Button, Card, Field, Input, Select, Spinner, Textarea, cx, toast } from '../../components/ui'
 import { PushCard } from './PushCard'
 import type { BusinessClosure, Settings } from '../../lib/types'
+import { CONFIG_PADRAO } from '../../../convex/lib/configuracoes'
 
 const DIAS: [string, string][] = [['1', 'Segunda'], ['2', 'Terça'], ['3', 'Quarta'], ['4', 'Quinta'], ['5', 'Sexta'], ['6', 'Sábado'], ['7', 'Domingo']]
 
@@ -37,10 +38,10 @@ export function SettingsPage() {
     try {
       await api.saveSettings({
         nome_loja: s!.nome_loja, whatsapp_loja: digits(s!.whatsapp_loja), reserva_horas: Number(s!.reserva_horas),
-        max_parcelas: Number(s!.max_parcelas), resumo_diario_hora: Number(s!.resumo_diario_hora ?? 21),
+        max_parcelas: Number(s!.max_parcelas), resumo_diario_hora: Number(s!.resumo_diario_hora ?? CONFIG_PADRAO.resumo_diario_hora),
         horario_comercial: horario, push_fora_horario: !!s!.push_fora_horario,
-        lembrete_assumir_min: Math.min(240, Math.max(1, Math.floor(Number(s!.lembrete_assumir_min ?? 15)))),
-        fator_rota: Number(s!.fator_rota ?? 1.3), cotacao_cache_min: Number(s!.cotacao_cache_min ?? 10),
+        lembrete_assumir_min: Number(s!.lembrete_assumir_min ?? CONFIG_PADRAO.lembrete_assumir_min),
+        fator_rota: Number(s!.fator_rota ?? CONFIG_PADRAO.fator_rota), cotacao_cache_min: Number(s!.cotacao_cache_min ?? CONFIG_PADRAO.cotacao_cache_min),
         frete_provedor: s!.frete_provedor ?? 'superfrete', frete_simular_falha: s!.frete_simular_falha ?? 'nenhuma',
         frete_preco_teste: !!s!.frete_preco_teste, mensagem_contato: s!.mensagem_contato || DEFAULT_CONTACT_TEMPLATE,
       })
@@ -68,7 +69,7 @@ export function SettingsPage() {
           <Field label="Reserva de estoque (horas)" hint="Contadas só no horário comercial"><Input inputMode="decimal" value={s.reserva_horas} onChange={(e) => up('reserva_horas', e.target.value)} /></Field>
           <Field label="Máximo de parcelas"><Input inputMode="numeric" value={s.max_parcelas} onChange={(e) => up('max_parcelas', e.target.value)} /></Field>
           <Field label="Resumo do dia (push) às" className="col-span-2" hint="Todas as ADMs recebem o total do dia nesse horário">
-            <Select value={s.resumo_diario_hora ?? 21} onChange={(e) => up('resumo_diario_hora', Number(e.target.value))}>
+            <Select value={s.resumo_diario_hora ?? CONFIG_PADRAO.resumo_diario_hora} onChange={(e) => up('resumo_diario_hora', Number(e.target.value))}>
               {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>)}
             </Select>
           </Field>
@@ -118,7 +119,7 @@ export function SettingsPage() {
           <span>Enviar push de pedido novo fora do horário comercial<br /><span className="text-xs text-white/40">Desligado: o aviso chega na próxima abertura.</span></span>
         </label>
         <Field label="Lembrete se ninguém assumir (minutos de horário comercial)" className="mt-3" hint="Push para todas as ADMs quando um pedido do site fica esse tempo sem ninguém assumir.">
-          <Input inputMode="numeric" className="w-32" value={s.lembrete_assumir_min ?? 15} onChange={(e) => up('lembrete_assumir_min', e.target.value)} />
+          <Input inputMode="numeric" className="w-32" value={s.lembrete_assumir_min ?? CONFIG_PADRAO.lembrete_assumir_min} onChange={(e) => up('lembrete_assumir_min', e.target.value)} />
         </Field>
       </Section>
 
@@ -135,8 +136,8 @@ export function SettingsPage() {
 
       <Section title="Frete" icon={<Truck className="size-4" />}>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Fator de rota" hint="Linha reta × fator ≈ trajeto real (1,3 recomendado)"><Input inputMode="decimal" value={s.fator_rota ?? 1.3} onChange={(e) => up('fator_rota', e.target.value.replace(',', '.'))} /></Field>
-          <Field label="Guardar cotação por (min)"><Input inputMode="numeric" value={s.cotacao_cache_min ?? 10} onChange={(e) => up('cotacao_cache_min', e.target.value)} /></Field>
+          <Field label="Fator de rota" hint="Linha reta × fator ≈ trajeto real (1,3 recomendado)"><Input inputMode="decimal" value={s.fator_rota ?? CONFIG_PADRAO.fator_rota} onChange={(e) => up('fator_rota', e.target.value.replace(',', '.'))} /></Field>
+          <Field label="Guardar cotação por (min)"><Input inputMode="numeric" value={s.cotacao_cache_min ?? CONFIG_PADRAO.cotacao_cache_min} onChange={(e) => up('cotacao_cache_min', e.target.value)} /></Field>
           <Field label="Provedor do Sedex" className="col-span-2">
             <Select value={s.frete_provedor ?? 'superfrete'} onChange={(e) => up('frete_provedor', e.target.value)}>
               <option value="superfrete">SuperFrete (recomendado)</option><option value="melhorenvio">Melhor Envio</option>

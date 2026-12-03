@@ -1,20 +1,10 @@
 import type { MutationCtx, QueryCtx } from '../_generated/server'
 import { internal } from '../_generated/api'
 import type { Doc, Id } from '../_generated/dataModel'
-import type { Expediente } from './regras'
+import { estoqueBaixo, type Expediente } from './regras'
+import { CONFIG_PADRAO } from './configuracoes'
 
 type Ctx = QueryCtx | MutationCtx
-
-/** Valores iniciais das configurações (os mesmos da v1). A cópia dos dados substitui pelos reais. */
-export const CONFIG_PADRAO: Omit<Doc<'settings'>, '_id' | '_creationTime'> = {
-  nome_loja: 'Elevva Pharma Shop', whatsapp_loja: '', origem_cep: '', origem_cidade: '', origem_uf: '',
-  origem_lat: null, origem_lng: null, raio_motoboy_km: 40, reserva_horas: 4, max_parcelas: 12, conteudo: {},
-  resumo_diario_hora: 21, resumo_enviado_em: null, fator_rota: 1.3, cotacao_cache_min: 10, frete_provedor: 'superfrete',
-  frete_simular_falha: 'nenhuma', frete_preco_teste: false,
-  horario_comercial: Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((d) => [String(d), { abre: '07:00', fecha: '21:00' }])),
-  centro_padrao_id: null, push_fora_horario: true, mensagem_contato: '', lembrete_assumir_min: 15,
-  pacote_peso_g: 300, pacote_altura_cm: 9, pacote_largura_cm: 8, pacote_comprimento_cm: 13, updated_at: new Date(0).toISOString(),
-}
 
 /** Configurações da loja (documento único). Sem documento ainda → valores padrão. */
 export async function config(ctx: Ctx): Promise<Doc<'settings'>> {
@@ -67,7 +57,7 @@ export async function moverEstoque(ctx: MutationCtx, p: Doc<'products'>, delta: 
     product_id: p._id, delta, motivo: m.motivo, custo_unitario: m.custo_unitario ?? null, order_id: m.order_id ?? null,
     user_id: m.user_id ?? null, center_id: null, created_at: new Date().toISOString(),
   })
-  if (p.ativo && novo <= p.estoque_minimo && p.estoque > p.estoque_minimo) {
+  if (p.ativo && estoqueBaixo({ ...p, estoque: novo }) && !estoqueBaixo(p)) {
     await avisar(ctx, { tipo: 'estoque_baixo', titulo: `📦 Estoque baixo: ${p.nome}`, corpo: `Restam ${novo} (mínimo ${p.estoque_minimo})`,
       url: '/painel/produtos', payload: { product_id: p._id } })
   }
@@ -81,4 +71,10 @@ export async function devolverEstoque(ctx: MutationCtx, orderId: Id<'orders'>, u
     const p = await ctx.db.get(it.product_id)
     if (p) await moverEstoque(ctx, p, it.qtd, { motivo: 'liberacao', order_id: orderId, user_id: userId })
   }
+}
+
+/** Linha do histórico do pedido (mudança de situação ou anotação, quando `de` = `para`). */
+export async function historico(ctx: MutationCtx, orderId: Id<'orders'>, de: Doc<'orders'>['status'] | null, para: Doc<'orders'>['status'],
+  userId: Id<'profiles'> | null, nota: string | null) {
+  await ctx.db.insert('order_status_history', { order_id: orderId, de, para, user_id: userId, nota, created_at: new Date().toISOString() })
 }

@@ -1,19 +1,19 @@
 /**
  * Etiqueta SuperFrete direto do painel (só ADM) — traduzida da Edge Function "etiqueta" da v1.
  * Ações: previa · gerar (cria e paga com o saldo) · pagar · atualizar · imprimir · cancelar.
- * Variáveis no Convex: SUPERFRETE_TOKEN (com permissão de etiquetas), SUPERFRETE_USER_AGENT (opcional).
- * Sandbox só desta função: SUPERFRETE_ETIQUETA_SANDBOX=true + SUPERFRETE_SANDBOX_TOKEN.
+ * O token precisa ter permissão de etiquetas; variáveis e sandbox em convex/lib/superfrete.ts.
  */
 import { ConvexError, v } from 'convex/values'
 import { action, internalMutation, internalQuery } from './_generated/server'
 import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
-import { agora, perfilLogado } from './lib/acesso'
-import { config } from './lib/base'
+import { agora } from './lib/acesso'
+import { config, historico } from './lib/base'
+import { estaAEnviar } from './lib/pedido'
+import { brl, digitos } from './lib/regras'
+import { calcular, emSandbox, pacoteDe, pacotePadrao, SERVICO_ID, superfrete, temMedidas, type Pacote } from './lib/superfrete'
 
-const digits = (s: unknown) => String(s ?? '').replace(/\D/g, '')
 const cut = (s: unknown, n: number) => String(s ?? '').trim().slice(0, n)
-const sandbox = () => process.env.SUPERFRETE_ETIQUETA_SANDBOX === 'true' || process.env.SUPERFRETE_SANDBOX === 'true'
 
 function cpfOk(c: string) {
   if (c.length !== 11 || /^(\d)\1+$/.test(c)) return false
@@ -27,30 +27,8 @@ function cnpjOk(c: string) {
 }
 const documentoOk = (d: string) => cpfOk(d) || cnpjOk(d)
 
-async function sf(path: string, init: { method?: string; body?: unknown } = {}): Promise<any> {
-  const token = sandbox() ? process.env.SUPERFRETE_SANDBOX_TOKEN : process.env.SUPERFRETE_TOKEN
-  if (!token) throw new ConvexError(sandbox() ? 'Token do sandbox do SuperFrete (SUPERFRETE_SANDBOX_TOKEN) não configurado' : 'Token do SuperFrete não configurado')
-  const base = sandbox() ? 'https://sandbox.superfrete.com' : 'https://api.superfrete.com'
-  const ctrl = new AbortController()
-  const t = setTimeout(() => ctrl.abort(), 20000)
-  try {
-    const r = await fetch(`${base}${path}`, {
-      method: init.method ?? 'POST', signal: ctrl.signal,
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'User-Agent': process.env.SUPERFRETE_USER_AGENT ?? 'Elevva Pharma Shop' },
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
-    })
-    const text = await r.text()
-    let data: any = null
-    try { data = text ? JSON.parse(text) : null } catch { data = { raw: text } }
-    if (!r.ok) {
-      const msg = data?.message ?? data?.error ?? data?.errors ?? text
-      throw new ConvexError(`SuperFrete ${r.status}: ${typeof msg === 'string' ? msg : JSON.stringify(msg)}`.slice(0, 400))
-    }
-    return data
-  } finally { clearTimeout(t) }
-}
+const sf = (path: string, init: { method?: string; body?: unknown } = {}) => superfrete('etiqueta', path, { ...init, timeoutMs: 20000 })
 
-const SERVICO_ID: Record<string, number> = { Sedex: 2, Jadlog: 3 }
 const REMETENTE_POR_UF: Record<string, string> = { SP: 'Hellen Nunes', RJ: 'Anna Silva' }   // remetente na etiqueta, pelo estado do centro
 const CONTEUDO = { name: 'Personalizado', quantity: '1', unitary_value: '20.00' }            // declaração de conteúdo fixa
 
@@ -59,18 +37,10 @@ type Montado = {
   c: { nome: string; cep: string; logradouro: string; numero: string | null; complemento: string | null; bairro: string | null; cidade: string; uf: string }
   e: { cep: string; logradouro: string; numero: string | null; complemento: string | null; bairro: string | null; cidade: string; uf: string }
   customerId: string | null; servico: 'Sedex' | 'Jadlog'; documento: string; remetente: string
-  produtos: { quantity: number; height: number; width: number; length: number; weight: number }[]
+  produtos: Pacote[]
 }
 
 // ───────────── dados (internos) ─────────────
-
-export const ator = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    const p = await perfilLogado(ctx)
-    return p?.role === 'admin' ? { id: p._id as string, nome: p.nome } : null
-  },
-})
 
 /** Junta o pedido, o cliente e o centro e confere se dá para gerar a etiqueta. */
 export const montar = internalQuery({
@@ -80,35 +50,32 @@ export const montar = internalQuery({
     const o = oid && (await ctx.db.get(oid))
     if (!o) return { erro: 'Pedido não encontrado.' }
     if (o.entrega !== 'sedex') return { erro: 'Etiqueta só para pedidos com envio Sedex ou Jadlog.' }
-    if (!['pago', 'aguardando_entrega'].includes(o.status)) return { erro: 'Gere a etiqueta depois de confirmar o pagamento do pedido.' }
+    if (!estaAEnviar(o.status)) return { erro: 'Gere a etiqueta depois de confirmar o pagamento do pedido.' }
     if (!o.envio_centro_id) return { erro: 'Escolha de qual centro sai o envio antes de gerar a etiqueta.' }
     const servico = o.frete_sedex_servico === 'Jadlog' ? 'Jadlog' : 'Sedex'
     const c = await ctx.db.get(o.envio_centro_id)
     if (!c) return { erro: 'Centro de envio não encontrado.' }
     if (servico === 'Jadlog' && !c.jadlog_painel) return { erro: `O centro ${c.nome} não envia Jadlog.` }
-    const faltaCentro = [!c.logradouro && 'rua', !c.bairro && 'bairro', !c.cidade && 'cidade', !c.uf && 'UF', digits(c.cep).length !== 8 && 'CEP'].filter(Boolean)
+    const faltaCentro = [!c.logradouro && 'rua', !c.bairro && 'bairro', !c.cidade && 'cidade', !c.uf && 'UF', digitos(c.cep).length !== 8 && 'CEP'].filter(Boolean)
     if (faltaCentro.length) return { erro: `Complete o endereço do centro ${c.nome} em Centros de envio: ${faltaCentro.join(', ')}.` }
     const e = (o.endereco ?? {}) as Record<string, string | null>
-    const faltaCliente = [!e.logradouro && 'rua', !e.cidade && 'cidade', !e.uf && 'UF', digits(e.cep).length !== 8 && 'CEP'].filter(Boolean)
+    const faltaCliente = [!e.logradouro && 'rua', !e.cidade && 'cidade', !e.uf && 'UF', digitos(e.cep).length !== 8 && 'CEP'].filter(Boolean)
     if (faltaCliente.length) return { erro: `Endereço do cliente incompleto: ${faltaCliente.join(', ')}.` }
     const cust = o.customer_id ? await ctx.db.get(o.customer_id) : null
-    const documento = digits(a.documento ?? '') || digits(o.cliente_documento) || digits(cust?.documento)
+    const documento = digitos(a.documento ?? '') || digitos(o.cliente_documento) || digitos(cust?.documento)
     const st = await config(ctx)
     const itens = await ctx.db.query('order_items').withIndex('por_pedido', (q) => q.eq('order_id', o._id)).collect()
     let produtos: Montado['produtos']
     if ((o.frete_cotacao as any)?.pacote_fixo === true) {
-      produtos = [{ quantity: 1, height: st.pacote_altura_cm, width: st.pacote_largura_cm, length: st.pacote_comprimento_cm, weight: st.pacote_peso_g / 1000 }]
+      produtos = [pacotePadrao(st)]
     } else {
       const prods = new Map<string, Doc<'products'>>()
       for (const i of itens) if (i.product_id) { const p = await ctx.db.get(i.product_id); if (p) prods.set(i.product_id, p) }
-      const semMedida = [...prods.values()].filter((p) => !(Number(p.peso_g) > 0 && Number(p.altura_cm) > 0 && Number(p.largura_cm) > 0 && Number(p.comprimento_cm) > 0))
+      const semMedida = [...prods.values()].filter((p) => !temMedidas(p))
       if (semMedida.length || itens.some((i) => !i.product_id || !prods.has(i.product_id))) {
         return { erro: `Produto sem peso ou medidas: ${semMedida.map((p) => p.nome).join(', ') || 'confira os produtos'}.` }
       }
-      produtos = itens.map((i) => {
-        const p = prods.get(i.product_id!)!
-        return { quantity: i.qtd, height: Number(p.altura_cm), width: Number(p.largura_cm), length: Number(p.comprimento_cm), weight: Number(p.peso_g) / 1000 }
-      })
+      produtos = itens.map((i) => pacoteDe(prods.get(i.product_id!)!, i.qtd))
     }
     const lojaNome = (st.nome_loja || 'Elevva Pharma Shop').trim()
     const remetente = REMETENTE_POR_UF[(c.uf ?? '').toUpperCase()] ?? (lojaNome.split(/\s+/).length > 1 ? lojaNome : `Loja ${lojaNome}`)
@@ -176,7 +143,7 @@ export const salvar = internalMutation({
         antes: null, depois: a.evento.depois ?? null, created_at: agora() })
     }
     if (a.evento?.nota) {
-      await ctx.db.insert('order_status_history', { order_id: o._id, de: o.status, para: o.status, user_id: a.evento.atorId, nota: a.evento.nota, created_at: agora() })
+      await historico(ctx, o._id, o.status, o.status, a.evento.atorId, a.evento.nota)
     }
   },
 })
@@ -189,7 +156,7 @@ const falha = (mensagem: string): Resposta => ({ erro: true, mensagem })
 export const executar = action({
   args: { acao: v.string(), orderId: v.string(), documento: v.optional(v.string()), motivo: v.optional(v.string()) },
   handler: async (ctx, a): Promise<Resposta> => {
-    const eu: { id: string; nome: string } | null = await ctx.runQuery(internal.etiqueta.ator, {})
+    const eu: { id: string; nome: string } | null = await ctx.runQuery(internal.equipe.admLogado, {})
     if (!eu) return falha('Apenas ADM pode gerar etiquetas.')
     const atorId = eu.id as Id<'profiles'>
     const ev = (extra: { acao?: string; depois?: unknown; nota?: string }) => ({ atorId, atorNome: eu.nome, ...extra })
@@ -202,11 +169,8 @@ export const executar = action({
         if (m.o.etiqueta_status === 'gerando' && !travaMorta) return falha('A etiqueta deste pedido já está sendo gerada. Aguarde e atualize.')
         if (m.o.etiqueta_id && m.o.etiqueta_status !== 'canceled') return falha('Este pedido já tem etiqueta. Use imprimir, atualizar ou cancelar.')
         // valor e pacote do serviço (o pacote devolvido pelo cálculo é o que a etiqueta usa)
-        const lista = await sf('/api/v0/calculator', { body: {
-          from: { postal_code: digits(m.c.cep) }, to: { postal_code: digits(m.e.cep) }, services: String(SERVICO_ID[m.servico]),
-          options: { own_hand: false, receipt: false, insurance_value: 0, use_insurance_value: false }, products: m.produtos,
-        } })
-        const s = (Array.isArray(lista) ? lista : []).find((x: any) => Number(x.id) === SERVICO_ID[m.servico] && !x.has_error && !x.error && Number(x.price) > 0)
+        const lista = await calcular('etiqueta', digitos(m.c.cep), digitos(m.e.cep), [m.servico], m.produtos, 20000)
+        const s = lista.find((x: any) => Number(x.id) === SERVICO_ID[m.servico])
         if (!s) throw new ConvexError(`${m.servico} não atende este trecho agora.`)
         const pk = s.packages?.[0] ?? {}
         const volumes = { height: Number(pk.dimensions?.height), width: Number(pk.dimensions?.width), length: Number(pk.dimensions?.length), weight: Number(pk.weight) }
@@ -218,10 +182,10 @@ export const executar = action({
             destinatario: `${m.o.cliente_nome} · ${m.e.logradouro}${m.e.numero ? `, ${m.e.numero}` : ''} · ${m.e.cidade}/${m.e.uf}`,
             documento_salvo: m.documento ? `${m.documento.slice(0, 3)}…${m.documento.slice(-2)}` : null,
             aviso_numero_centro: m.c.numero ? null : `O centro ${m.c.nome} está sem número no endereço (a etiqueta sai sem número).`,
-            conteudo: '1 item Personalizado · R$ 20,00', sandbox: sandbox() }
+            conteudo: `${CONTEUDO.quantity} item ${CONTEUDO.name} · ${brl(Number(CONTEUDO.unitary_value))}`, sandbox: emSandbox('etiqueta') }
         }
         if (!documentoOk(m.documento)) return falha('Informe um CPF ou CNPJ válido do cliente (obrigatório para a etiqueta).')
-        const tel = digits(m.o.cliente_telefone).slice(-11)
+        const tel = digitos(m.o.cliente_telefone).slice(-11)
         const antes = m.o.etiqueta_status
         if (!(await ctx.runMutation(internal.etiqueta.travar, { orderId: oid }))) return falha('A etiqueta deste pedido já está sendo gerada. Aguarde e atualize.')
         let carrinho: any
@@ -235,9 +199,9 @@ export const executar = action({
         try {
           carrinho = await sf('/api/v0/cart', { body: {
             from: { name: cut(m.remetente, 50), address: cut(m.c.logradouro, 50), complement: cut(m.c.complemento, 20), number: cut(m.c.numero, 10),
-              district: cut(m.c.bairro || 'NA', 60), city: cut(m.c.cidade, 50), state_abbr: m.c.uf.toUpperCase(), postal_code: digits(m.c.cep) },
+              district: cut(m.c.bairro || 'NA', 60), city: cut(m.c.cidade, 50), state_abbr: m.c.uf.toUpperCase(), postal_code: digitos(m.c.cep) },
             to: { name: cut(m.o.cliente_nome, 50), address: cut(m.e.logradouro, 50), complement: cut(m.e.complemento, 20), number: cut(m.e.numero, 10),
-              district: cut(m.e.bairro || 'NA', 50), city: cut(m.e.cidade, 50), state_abbr: m.e.uf.toUpperCase(), postal_code: digits(m.e.cep),
+              district: cut(m.e.bairro || 'NA', 50), city: cut(m.e.cidade, 50), state_abbr: m.e.uf.toUpperCase(), postal_code: digitos(m.e.cep),
               document: m.documento, ...(tel.length === 11 ? { phone: tel } : {}) },
             service: SERVICO_ID[m.servico], products: [CONTEUDO], volumes,
             options: { insurance_value: null, receipt: false, own_hand: false, non_commercial: true }, platform: 'Elevva Pharma Shop',
@@ -320,7 +284,7 @@ export const executar = action({
         await sf('/api/v0/order/cancel', { body: { order: { id: o.etiqueta_id, description: motivo } } })
         // envio ainda não liberado: o rastreio era o da etiqueta cancelada → limpa para não ser usado por engano
         await ctx.runMutation(internal.etiqueta.salvar, { orderId: oid,
-          patch: { etiqueta_status: 'canceled', etiqueta_erro: null, ...(['pago', 'aguardando_entrega'].includes(o.status) ? { rastreio: null } : {}) },
+          patch: { etiqueta_status: 'canceled', etiqueta_erro: null, ...(estaAEnviar(o.status) ? { rastreio: null } : {}) },
           evento: ev({ acao: 'etiqueta_cancelada', depois: { etiqueta: o.etiqueta_id, motivo }, nota: `Etiqueta cancelada: ${motivo}` }) })
         return { ok: true, status: 'canceled' }
       }

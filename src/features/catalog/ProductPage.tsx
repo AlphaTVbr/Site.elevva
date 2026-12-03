@@ -3,9 +3,9 @@ import { motion } from 'framer-motion'
 import { ArrowLeft, Check, Minus, Plus, ShoppingBag } from 'lucide-react'
 import { useState } from 'react'
 import { useCart, useCatalog, stockState } from '../../lib/store'
-import { brl, economiaOferta, ofertaDe, opcaoOferta, precoPorUnidade, valorLinha } from '../../lib/format'
+import { brl, economiaOferta, precoPorUnidade } from '../../lib/format'
+import { opcaoOferta, opcoesOferta, valorDaLinha } from '../../../convex/lib/regras'
 import { ProductVisual } from '../../components/ProductVisual'
-import { Foto } from '../../components/Foto'
 import { Button, Empty, Spinner, cx, toast } from '../../components/ui'
 import { StockTag } from './StockTag'
 import { PriceTier } from './PriceTier'
@@ -32,12 +32,12 @@ export function ProductPage() {
 
   // oferta progressiva: 3 pacotes; a seleção padrão é a primeira opção que tem estoque
   const escolhida = sel && sel.slug === slug ? sel.qtd : null
-  const ofertas = ofertaDe(p)
+  const ofertas = opcoesOferta(p)
   const opcao = ofertas
     ? (opcaoOferta(p, escolhida ?? -1) ?? ofertas.find((o) => o.qtd <= st.disponivel) ?? ofertas[0])
     : null
   const qtdSel = opcao ? opcao.qtd : qtd
-  const totalSel = opcao ? valorLinha(p, opcao.qtd) : 0
+  const totalSel = opcao ? valorDaLinha(p, opcao.qtd) : 0
   const economia = opcao ? economiaOferta(p, opcao.qtd) : 0
 
   return (
@@ -46,13 +46,13 @@ export function ProductPage() {
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <div>
           <motion.div layoutId={`img-${p.id}`} className="glass aspect-square overflow-hidden rounded-3xl">
-            <ProductVisual product={p} icon={cat?.icone} index={img} sizes="(max-width: 768px) 100vw, 448px" />
+            <ProductVisual product={p} icon={cat?.icone} index={img} />
           </motion.div>
           {p.images.length > 1 && (
             <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">
               {p.images.map((im, i) => (
                 <button key={im.id} onClick={() => setImg(i)} className={cx('size-16 shrink-0 overflow-hidden rounded-xl ring-2', i === img ? 'ring-cyan-400' : 'ring-transparent opacity-60')}>
-                  <Foto src={im.url} largura={128} sizes="64px" max={256} alt="" className="h-full w-full object-cover" />
+                  <img src={im.url} alt="" className="h-full w-full object-cover" />
                 </button>
               ))}
             </div>

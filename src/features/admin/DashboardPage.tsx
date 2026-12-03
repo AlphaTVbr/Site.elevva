@@ -3,14 +3,15 @@ import { motion } from 'framer-motion'
 import { AlertTriangle, Banknote, Gavel, PackageOpen, Receipt, ShoppingCart, TrendingUp, Users, Wallet } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api } from '../../lib/api'
-import { ENTREGA_LABEL } from '../../lib/format'
+import { ROTULO_ENTREGA, STATUS_ABERTOS, STATUS_DESFEITOS, STATUS_PAGOS } from '../../../convex/lib/pedido'
 import { BotaoSaldo, MASCARA, SaldoProvider, useSaldoOculto } from '../../lib/saldo'
 import { Spinner, cx } from '../../components/ui'
 import { PushCard } from './PushCard'
-import type { DashboardAcoes, DashboardService, DashboardStats, GoalProgress, Product, ProductReportRow, ReportSummary, SellerReportRow } from '../../lib/types'
+import type { OrderStatus, DashboardAcoes, DashboardService, DashboardStats, GoalProgress, Product, ProductReportRow, ReportSummary, SellerReportRow } from '../../lib/types'
 import { PeriodPicker, fmtDay, initialPeriod, type Period } from '../reports/parts'
 import { AreaChart, ChartCard, Donut, GoalRing, HBars, SERIES, Sparkline, short as shortReais } from './dashCharts'
 import { brl as brlReal } from '../../lib/format'
+import { estoqueBaixo } from '../../../convex/lib/regras'
 
 const PERIODO_META: Record<string, string> = { dia: 'Hoje', semana: 'Semana', mes: 'Mês' }
 const fmtMin = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h ${Math.round(m % 60)} min` : `${Math.round(m)} min`)
@@ -73,12 +74,12 @@ export function DashboardPage() {
 
   if (!s) return <Spinner />
   const st = s.por_status
-  const n = (...k: (keyof typeof st)[]) => k.reduce((a, x) => a + (st[x] ?? 0), 0)
+  const n = (k: readonly OrderStatus[]) => k.reduce((a, x) => a + (st[x] ?? 0), 0)
   const slices = [
-    { label: 'Em aberto', value: n('recebido', 'em_atendimento', 'aguardando_pagamento'), color: SERIES.gold },
-    { label: 'Pago / em entrega', value: n('pago', 'aguardando_entrega', 'em_entrega', 'enviado'), color: SERIES.violet },
-    { label: 'Entregue', value: n('entregue'), color: SERIES.teal },
-    { label: 'Cancelado / expirado', value: n('cancelado', 'reserva_expirada'), color: SERIES.coral },
+    { label: 'Em aberto', value: n(STATUS_ABERTOS), color: SERIES.gold },
+    { label: 'Pago / em entrega', value: n(STATUS_PAGOS.filter((x) => x !== 'entregue')), color: SERIES.violet },
+    { label: 'Entregue', value: n(['entregue']), color: SERIES.teal },
+    { label: 'Cancelado / expirado', value: n(STATUS_DESFEITOS), color: SERIES.coral },
   ]
   // período: pedidos pagos + ações no grupo
   const fatPedidos = sum?.faturamento ?? 0
@@ -268,7 +269,7 @@ export function DashboardPage() {
         </ChartCard>
         <ChartCard title="Pedidos por modalidade">
           <Donut centerLabel="pedidos" slices={(['motoboy', 'sedex', 'a_combinar'] as const).map((m, i) => ({
-            label: m === 'sedex' ? 'Sedex / Jadlog' : ENTREGA_LABEL[m], value: svc?.por_modalidade.find((x) => x.modalidade === m)?.pedidos ?? 0,
+            label: m === 'sedex' ? 'Sedex / Jadlog' : ROTULO_ENTREGA[m], value: svc?.por_modalidade.find((x) => x.modalidade === m)?.pedidos ?? 0,
             color: [SERIES.teal, SERIES.violet, SERIES.gold][i],
           }))} />
         </ChartCard>
@@ -288,7 +289,7 @@ export function DashboardPage() {
                 <span className="w-36 shrink-0 truncate sm:w-56">{p.nome}</span>
                 <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-white/5">
                   <motion.div initial={{ width: 0 }} animate={{ width: `${(p.estoque / maxStock) * 100}%` }} transition={{ duration: 0.8 }}
-                    className={cx('h-full rounded-full', p.estoque === 0 ? 'bg-rose-500' : p.estoque <= (p.estoque_minimo ?? 2) ? 'bg-amber-400' : 'bg-cyan-400')} />
+                    className={cx('h-full rounded-full', p.estoque === 0 ? 'bg-rose-500' : estoqueBaixo(p) ? 'bg-amber-400' : 'bg-cyan-400')} />
                 </div>
                 <span className={cx('w-8 text-right font-display', p.estoque === 0 && 'text-rose-300')}>{p.estoque}</span>
                 {p.estoque === 0 && <AlertTriangle className="size-4 text-rose-300" aria-label="Sem estoque" />}

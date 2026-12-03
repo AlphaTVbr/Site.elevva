@@ -1,20 +1,14 @@
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { useCart, useCatalog } from '../../lib/store'
 import { Empty, Spinner } from '../../components/ui'
-import { CheckoutForm, type CheckoutResult } from './CheckoutForm'
+import { CheckoutForm } from './CheckoutForm'
+import { useAoCriarPedido } from './ultimoPedido'
 import { lerCepCotado } from '../../lib/cepCotado'
-
-export const LAST_ORDER_KEY = 'nexus-last-order'
-
-/** Guarda o resumo para a tela de agradecimento (o site não abre mais o WhatsApp). */
-export function saveLastOrder(r: CheckoutResult) {
-  sessionStorage.setItem(LAST_ORDER_KEY, JSON.stringify(r.resumo))
-}
 
 export function CheckoutPage() {
   const { lines, clear } = useCart()
-  const { loaded, load } = useCatalog()
-  const nav = useNavigate()
+  const { loaded } = useCatalog()
+  const aoCriar = useAoCriarPedido()
   if (!loaded) return <Spinner />
   if (!lines.length) return <Empty title="Carrinho vazio"><Link to="/" className="text-cyan-300 underline">Ver produtos</Link></Empty>
 
@@ -25,12 +19,7 @@ export function CheckoutPage() {
         lines={lines}
         mode="site"
         cep={lerCepCotado()}
-        onCreated={(r) => {
-          saveLastOrder(r)
-          clear()
-          load()
-          nav(`/pedido/${r.order.codigo}`, { replace: true })
-        }}
+        onCreated={(r) => { clear(); aoCriar(r) }}
       />
     </div>
   )

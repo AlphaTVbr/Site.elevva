@@ -5,8 +5,10 @@ import { MotoIcon, WhatsAppIcon } from '../../components/BrandIcons'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from '../../lib/api'
 import { useCatalog } from '../../lib/store'
-import { brPhone, brl, digits, maskCep, maskPhone, phoneOk, unitPrice, valorLinha } from '../../lib/format'
+import { brl, brPhone, diasUteis, digits, maskCep, maskPhone, phoneOk } from '../../lib/format'
+import { precoUnitario, valorDaLinha } from '../../../convex/lib/regras'
 import { hasDims } from '../../lib/types'
+import { CONFIG_PADRAO } from '../../../convex/lib/configuracoes'
 import { fetchViaCep } from '../../lib/geo'
 import { orderMessage, waLink } from '../../lib/whatsapp'
 import { Button, Card, Field, Input, Select, cx, toast } from '../../components/ui'
@@ -199,7 +201,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
     return () => io.disconnect()
   }, [])
   const rows = lines.map((l) => ({ ...l, p: products.find((p) => p.id === l.product_id)! })).filter((r) => r.p)
-  const totalProdutos = rows.reduce((s, r) => s + valorLinha(r.p, r.qtd), 0)
+  const totalProdutos = rows.reduce((s, r) => s + valorDaLinha(r.p, r.qtd), 0)
   const sedex = ship?.modalidade === 'sedex' ? ship.sedex : null
   const total = totalProdutos + (sedex?.valor ?? 0)
   const payLocked = !!link?.forma_pagamento
@@ -370,7 +372,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
       const centro = ship?.centro ? `${ship.centro.nome}${ship.centro.cidade ? ` — ${ship.centro.cidade}/${ship.centro.uf}` : ''}` : null
       const message = orderMessage({
         codigo: order.codigo,
-        itens: rows.map((r) => ({ nome: r.p.nome, qtd: r.qtd, preco: unitPrice(r.p, r.qtd), valor: valorLinha(r.p, r.qtd) })),
+        itens: rows.map((r) => ({ nome: r.p.nome, qtd: r.qtd, preco: precoUnitario(r.p, r.qtd), valor: valorDaLinha(r.p, r.qtd) })),
         total: order.total,
         totalProdutos: order.subtotal ?? totalProdutos,
         cliente: { ...c, nome: usarSalvo ? lookup?.nome ?? c.nome : c.nome },
@@ -385,7 +387,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
       const waUrl = target ? waLink(target, message) : ''
       const resumo: ThankYouSummary = {
         codigo: order.codigo,
-        itens: rows.map((r) => ({ nome: r.p.nome, qtd: r.qtd, preco: unitPrice(r.p, r.qtd), valor: valorLinha(r.p, r.qtd) })),
+        itens: rows.map((r) => ({ nome: r.p.nome, qtd: r.qtd, preco: precoUnitario(r.p, r.qtd), valor: valorDaLinha(r.p, r.qtd) })),
         produtos: order.subtotal ?? totalProdutos,
         frete: entrega === 'sedex' ? order.frete_valor ?? sedex?.valor ?? null : null,
         prazo: entrega === 'sedex' ? order.frete_prazo_dias ?? sedex?.prazo_dias ?? null : null,
@@ -411,7 +413,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
     }
   }
 
-  const maxParc = settings?.max_parcelas ?? 12
+  const maxParc = settings?.max_parcelas ?? CONFIG_PADRAO.max_parcelas
 
   const pagamentoOk = !!forma
   const etapaDados = { label: 'Dados', ok: dadosOk, target: 'ck-dados' }
@@ -560,7 +562,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
               <OpcaoFrete key={o.key} ativa={opcao === o.key} onClick={() => escolherOpcao(o.key)} rotulo={`${o.servico} ${o.centro.nome}`}
                 icon={<Package className={cx('size-6', o.servico === 'Jadlog' ? 'text-amber-300' : 'text-fuchsia-300')} />}
                 titulo={<>{o.servico} <span className="font-normal text-white/60">· {o.centro.nome}</span>{recomendada === o.key && <Recomendado />}</>}
-                sub={`Até ${o.prazo_dias} ${o.prazo_dias === 1 ? 'dia útil' : 'dias úteis'}${o.centro.cidade ? ` · sai de ${o.centro.cidade}/${o.centro.uf}` : ''}`}
+                sub={`Até ${diasUteis(o.prazo_dias)}${o.centro.cidade ? ` · sai de ${o.centro.cidade}/${o.centro.uf}` : ''}`}
                 valor={brl(o.valor)} />
             ))}
             <OpcaoFrete ativa={opcao === 'a_combinar'} onClick={() => escolherOpcao('a_combinar')} icon={<WhatsAppIcon className="size-6 text-[#25D366]" />}
@@ -584,7 +586,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
             <Package className="size-8 shrink-0 text-fuchsia-300" />
             <div className="flex-1">
               <p className="font-semibold text-fuchsia-100">Sedex</p>
-              <p className="text-xs text-fuchsia-100/60">Chega em até {sedex.prazo_dias} {sedex.prazo_dias === 1 ? 'dia útil' : 'dias úteis'} após o envio.</p>
+              <p className="text-xs text-fuchsia-100/60">Chega em até {diasUteis(sedex.prazo_dias)} após o envio.</p>
             </div>
             <span className="font-display text-lg">{brl(sedex.valor)}</span>
           </motion.div>
@@ -640,7 +642,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
       <Card className="border-cyan-400/20">
         <div className="mb-3 space-y-1 text-sm">
           {rows.map((r) => (
-            <div key={r.product_id} className="flex justify-between text-white/70"><span>{r.qtd}x {r.p.nome}</span><span>{brl(valorLinha(r.p, r.qtd))}</span></div>
+            <div key={r.product_id} className="flex justify-between text-white/70"><span>{r.qtd}x {r.p.nome}</span><span>{brl(valorDaLinha(r.p, r.qtd))}</span></div>
           ))}
           {sedex && <div className="flex justify-between text-white/70"><span>Frete {sedex.servico}{mode === 'caixa' && ship?.centro ? ` · ${ship.centro.nome}` : ''}</span><span>{brl(sedex.valor)}</span></div>}
           <div className="flex justify-between pt-2 text-base font-semibold"><span>Total</span><span className="font-display">{brl(total)}</span></div>
@@ -659,7 +661,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
         <Button size="lg" className="w-full shine" loading={sending} onClick={submit}>
           {mode === 'caixa' ? 'Lançar pedido' : 'Finalizar pedido'}
         </Button>
-        {mode !== 'caixa' && <p className="mt-2 text-center text-[11px] text-white/40">Os produtos ficam reservados por {settings?.reserva_horas ?? 4} horas de atendimento enquanto confirmamos o pagamento.</p>}
+        {mode !== 'caixa' && <p className="mt-2 text-center text-[11px] text-white/40">Os produtos ficam reservados por {settings?.reserva_horas ?? CONFIG_PADRAO.reserva_horas} horas de atendimento enquanto confirmamos o pagamento.</p>}
       </Card>
       </div>
 

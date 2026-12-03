@@ -2,7 +2,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react'
 import { useCart, useCatalog, stockState } from '../../lib/store'
-import { brl, economiaOferta, ofertaDe, precoPorUnidade, qtdValida, unitPrice, valorLinha } from '../../lib/format'
+import { brl, economiaOferta, precoPorUnidade } from '../../lib/format'
+import { opcoesOferta, precoUnitario, qtdValida, valorDaLinha } from '../../../convex/lib/regras'
 import { ProductVisual } from '../../components/ProductVisual'
 import { Button, Card, Empty, Spinner, cx } from '../../components/ui'
 import { CalcularFrete } from '../catalog/CalcularFrete'
@@ -14,7 +15,7 @@ export function CartPage() {
   if (!loaded) return <Spinner />
 
   const rows = lines.map((l) => ({ l, p: products.find((p) => p.id === l.product_id) })).filter((r) => r.p)
-  const total = rows.reduce((s, r) => s + valorLinha(r.p!, r.l.qtd), 0)
+  const total = rows.reduce((s, r) => s + valorDaLinha(r.p!, r.l.qtd), 0)
   // quantidade acima do estoque, ou fora das opções da oferta (ex.: carrinho antigo), impede seguir para o checkout
   const problems = rows.filter((r) => r.l.qtd > stockState(r.p!, reservations).disponivel || !qtdValida(r.p!, r.l.qtd))
 
@@ -28,14 +29,14 @@ export function CartPage() {
         <AnimatePresence>
           {rows.map(({ l, p }) => {
             const disp = stockState(p!, reservations).disponivel
-            const ofertas = ofertaDe(p!)
-            const valor = valorLinha(p!, l.qtd)
+            const ofertas = opcoesOferta(p!)
+            const valor = valorDaLinha(p!, l.qtd)
             const eco = economiaOferta(p!, l.qtd)
             const invalida = !qtdValida(p!, l.qtd)
             return (
               <motion.div key={l.product_id} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, x: -80 }}>
                 <Card className="flex gap-3 p-3">
-                  <div className="size-20 shrink-0 overflow-hidden rounded-xl"><ProductVisual product={p!} icon={categories.find((c) => c.id === p!.category_id)?.icone} sizes="80px" /></div>
+                  <div className="size-20 shrink-0 overflow-hidden rounded-xl"><ProductVisual product={p!} icon={categories.find((c) => c.id === p!.category_id)?.icone} /></div>
                   <div className="flex flex-1 flex-col">
                     <span className="text-sm font-medium">{p!.nome}</span>
                     {ofertas ? (
@@ -44,7 +45,7 @@ export function CartPage() {
                         {eco > 0 && <span className="text-[11px] text-emerald-300">oferta: economiza {brl(eco)}</span>}
                       </>
                     ) : (
-                      <span className="font-display text-sm text-white/70">{brl(unitPrice(p!, l.qtd))}{unitPrice(p!, l.qtd) < p!.preco_venda && <span className="ml-1 text-[11px] text-emerald-300">preço por quantidade</span>}</span>
+                      <span className="font-display text-sm text-white/70">{brl(precoUnitario(p!, l.qtd))}{precoUnitario(p!, l.qtd) < p!.preco_venda && <span className="ml-1 text-[11px] text-emerald-300">preço por quantidade</span>}</span>
                     )}
                     {invalida && <span className="text-xs text-rose-300">Escolha uma das opções de oferta</span>}
                     {!invalida && l.qtd > disp && <span className="text-xs text-rose-300">{disp === 0 ? 'Indisponível agora' : `Só ${disp} disponível`}</span>}

@@ -8,9 +8,10 @@
 import { ConvexError } from 'convex/values'
 import type { FunctionReference } from 'convex/server'
 import { api } from '../_generated/api'
-import { TRANSICOES } from '../pedidos'
 import { brl, fone, type Pendente } from './ia'
-import { ROTULO_STATUS } from './regras'
+import { recusaConfig } from './configuracoes'
+import { cent, dataBR } from './regras'
+import { estaAberto, recusaMudanca, RESERVA_EXTRA, ROTULO_STATUS, STATUS_COM_DESCONTO, TRANSICOES, totalDoPedido, type Status } from './pedido'
 
 /** Únicas mutations que a fase 4 pode chamar. */
 type Ref = 'pedidos.definirStatus' | 'pedidos.informarRastreio' | 'pedidos.aplicarDesconto' | 'pedidos.estenderReserva' | 'relatorios.salvarMeta'
@@ -28,11 +29,9 @@ export const MUTACOES: Record<Ref, FunctionReference<'mutation'>> = {
   'admin.salvarCentro': api.admin.salvarCentro,
 }
 
-const sem = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
 const sn = (b: unknown) => (b ? 'sim' : 'não')
-const rotulo = (st: string) => ROTULO_STATUS[st] ?? st
+const rotulo = (st: string) => ROTULO_STATUS[st as Status] ?? st
 const DIA = /^\d{4}-\d{2}-\d{2}$/
-const diaBR = (d: string) => d.split('-').reverse().join('/')
 
 /** Configurações que a IA pode mudar (as sensíveis, como provedor de frete, horário e conteúdo, ficam só na tela). */
 const CONFIG: Record<string, { rotulo: string; tipo: 'texto' | 'numero' | 'bool'; fmt?: (v: any) => string }> = {
@@ -116,7 +115,7 @@ export async function lerPainel(ctx: any, nome: string, a: any): Promise<unknown
       if (!DIA.test(String(a.dia))) return { erro: 'Data inválida (AAAA-MM-DD)' }
       const linhas: any[] = await ctx.runQuery(api.relatorios.caixa, { dia: a.dia })
       return { linhas: linhas.map((l) => ({ vendedor: l.vendedor, forma: l.forma, pagamentos: l.pagamentos, recebido: l.valor_recebido, frete: l.frete_repasse, confirmado_por: l.confirmado_por })),
-        total: Math.round(linhas.reduce((s, l) => s + (l.valor_recebido ?? 0), 0) * 100) / 100 }
+        total: cent(linhas.reduce((s, l) => s + (l.valor_recebido ?? 0), 0)) }
     }
     case 'ver_configuracoes': {
       const s: any = await ctx.runQuery(api.loja.configuracoes, {})
@@ -142,19 +141,15 @@ function propor(pend: Pendente[], titulo: string, linhas: Linha[], ref: Ref, arg
   return { prévia_criada: true, mudancas: linhas.map((l) => `${l.rotulo}: ${l.antes ? l.antes + ' → ' : ''}${l.depois}`) }
 }
 
-async function acharPedido(ctx: any, ref: unknown) {
-  const todos: any[] = await ctx.runQuery(api.pedidos.listar, {})
-  const r = sem(ref).replace(/^#/, '')
-  return todos.find((x) => x.id === ref || sem(x.codigo) === r) ?? null
-}
+const acharPedido = (ctx: any, ref: unknown): Promise<any> => ctx.runQuery(api.pedidos.porReferencia, { ref: String(ref ?? '') })
 
 export async function prepararPainel(ctx: any, nome: string, a: any, pend: Pendente[]): Promise<unknown> {
   switch (nome) {
     case 'mudar_status_pedido': {
       const o = await acharPedido(ctx, a.pedido)
       if (!o) return { erro: 'Pedido não encontrado; use buscar_pedidos' }
-      if (!(TRANSICOES[o.status] ?? []).includes(a.status)) {
-        return { erro: `Não dá para ir de "${rotulo(o.status)}" para "${rotulo(a.status)}". Permitido: ${(TRANSICOES[o.status] ?? []).map(rotulo).join(', ') || 'nenhuma mudança'}` }
+      if (recusaMudanca(o.status, a.status)) {
+        return { erro: `Não dá para ir de "${rotulo(o.status)}" para "${rotulo(a.status)}". Permitido: ${(TRANSICOES[o.status as Status] ?? []).map(rotulo).join(', ') || 'nenhuma mudança'}` }
       }
       const linhas: Linha[] = [
         { rotulo: 'Pedido', antes: '', depois: `#${o.codigo} · ${o.cliente_nome} · ${brl(o.total)}` },
@@ -180,8 +175,8 @@ export async function prepararPainel(ctx: any, nome: string, a: any, pend: Pende
       if (!o) return { erro: 'Pedido não encontrado' }
       const pct = Number(a.pct)
       if (!(pct >= 0 && pct <= 100)) return { erro: 'Percentual entre 0 e 100' }
-      if (!['recebido', 'aguardando_pagamento'].includes(o.status)) return { erro: `Desconto só antes do pagamento (pedido está "${rotulo(o.status)}")` }
-      const novo = Math.round((Math.round(o.subtotal * (1 - pct / 100) * 100) / 100 + (o.frete_sedex_valor ?? 0)) * 100) / 100
+      if (!(STATUS_COM_DESCONTO as readonly string[]).includes(o.status)) return { erro: `Desconto só antes do pagamento (pedido está "${rotulo(o.status)}")` }
+      const novo = totalDoPedido({ ...o, desconto_pct: pct })
       return propor(pend, `Desconto no pedido #${o.codigo}`, [
         { rotulo: 'Pedido', antes: '', depois: `#${o.codigo} · ${o.cliente_nome}` },
         { rotulo: 'Desconto', antes: `${o.desconto_pct ?? 0}%`, depois: `${pct}%` },
@@ -192,8 +187,8 @@ export async function prepararPainel(ctx: any, nome: string, a: any, pend: Pende
       const o = await acharPedido(ctx, a.pedido)
       if (!o) return { erro: 'Pedido não encontrado' }
       const h = Number(a.horas)
-      if (!(h >= 0.5 && h <= 48)) return { erro: 'Informe entre 0,5 e 48 horas' }
-      if (!['recebido', 'aguardando_atendimento', 'em_atendimento', 'aguardando_pagamento'].includes(o.status)) return { erro: 'Só dá para estender reserva de pedido em aberto' }
+      if (!(h >= RESERVA_EXTRA.min && h <= RESERVA_EXTRA.max)) return { erro: 'Informe entre 0,5 e 48 horas' }
+      if (!estaAberto(o.status)) return { erro: 'Só dá para estender reserva de pedido em aberto' }
       return propor(pend, `Estender reserva do pedido #${o.codigo}`, [
         { rotulo: 'Pedido', antes: '', depois: `#${o.codigo} · ${o.cliente_nome}` },
         { rotulo: 'Reserva até', antes: o.reservado_ate ? new Date(o.reservado_ate).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }) : '—', depois: `+${h} h úteis` },
@@ -217,7 +212,7 @@ export async function prepararPainel(ctx: any, nome: string, a: any, pend: Pende
       const per: Record<string, string> = { dia: 'dia', semana: 'semana', mes: 'mês' }
       const linhas: Linha[] = [
         { rotulo: 'Quem', antes: atual ? quem(atual.seller_id) : '', depois: quem(m.seller_id) },
-        { rotulo: 'Período', antes: atual ? `${per[atual.periodo]} desde ${diaBR(atual.inicio)}` : '', depois: `${per[m.periodo]} desde ${diaBR(m.inicio)}` },
+        { rotulo: 'Período', antes: atual ? `${per[atual.periodo]} desde ${dataBR(atual.inicio)}` : '', depois: `${per[m.periodo]} desde ${dataBR(m.inicio)}` },
         { rotulo: 'Meta', antes: atual ? valor(atual) : '', depois: valor(m) },
         ...(atual && atual.ativo !== m.ativo ? [{ rotulo: 'Ativa', antes: sn(atual.ativo), depois: sn(m.ativo) }] : []),
       ].filter((l) => !atual || l.antes !== l.depois)
@@ -238,11 +233,11 @@ export async function prepararPainel(ctx: any, nome: string, a: any, pend: Pende
       for (const [k, c] of Object.entries(CONFIG)) {
         if (a[k] === undefined || a[k] === null) continue
         let val: unknown = a[k]
-        if (c.tipo === 'numero') { val = Number(val); if (!Number.isFinite(val as number) || (val as number) < 0) return { erro: `Valor inválido em ${c.rotulo}` } }
+        if (c.tipo === 'numero') val = Number(val)
         if (c.tipo === 'texto') { val = String(val).trim(); if (!val) return { erro: `${c.rotulo} não pode ficar vazio` } }
-        if (k === 'whatsapp_loja') { val = String(val).replace(/\D/g, ''); if ((val as string).length < 10) return { erro: 'WhatsApp inválido' } }
-        if (k === 'max_parcelas' && !((val as number) >= 1 && (val as number) <= 24 && Number.isInteger(val))) return { erro: 'Parcelas: número inteiro de 1 a 24' }
-        if (k === 'resumo_diario_hora' && !((val as number) >= 0 && (val as number) <= 23)) return { erro: 'Hora entre 0 e 23' }
+        if (k === 'whatsapp_loja') val = String(val).replace(/\D/g, '')
+        const recusa = recusaConfig({ [k]: val })
+        if (recusa) return { erro: recusa }
         if (val === s[k]) continue
         const f = c.fmt ?? ((x: unknown) => String(x ?? '—'))
         mud[k] = val
@@ -257,14 +252,14 @@ export async function prepararPainel(ctx: any, nome: string, a: any, pend: Pende
       if (!desc) return { erro: 'Informe a descrição' }
       const fs: any[] = await ctx.runQuery(api.admin.fechamentos, {})
       const atual = fs.find((f) => f.dia === a.dia)
-      return propor(pend, atual ? 'Editar feriado' : 'Novo feriado', [{ rotulo: diaBR(a.dia), antes: atual?.descricao ?? '', depois: `${desc} (loja fechada)` }],
+      return propor(pend, atual ? 'Editar feriado' : 'Novo feriado', [{ rotulo: dataBR(a.dia), antes: atual?.descricao ?? '', depois: `${desc} (loja fechada)` }],
         'admin.salvarFechamento', { dia: a.dia, descricao: desc })
     }
     case 'remover_feriado': {
       const fs: any[] = await ctx.runQuery(api.admin.fechamentos, {})
       const atual = fs.find((f) => f.dia === a.dia)
       if (!atual) return { erro: 'Esse dia não está cadastrado como feriado' }
-      return propor(pend, 'Remover feriado', [{ rotulo: diaBR(a.dia), antes: atual.descricao, depois: 'loja abre normalmente' }], 'admin.excluirFechamento', { dia: a.dia })
+      return propor(pend, 'Remover feriado', [{ rotulo: dataBR(a.dia), antes: atual.descricao, depois: 'loja abre normalmente' }], 'admin.excluirFechamento', { dia: a.dia })
     }
     case 'editar_centro': {
       const cs: any[] = await ctx.runQuery(api.admin.centros, {})
@@ -281,7 +276,8 @@ export async function prepararPainel(ctx: any, nome: string, a: any, pend: Pende
       for (const k of ['responsavel_id', 'substituta_id']) {
         if (a[k] && eq.find((p) => p.id === a[k])?.role !== 'admin') return { erro: 'Responsável e substituta precisam ser ADM (listar_equipe)' }
       }
-      if (a.raio_motoboy_km !== undefined && !(Number(a.raio_motoboy_km) >= 0 && Number(a.raio_motoboy_km) <= 200)) return { erro: 'Raio entre 0 e 200 km' }
+      const recusaRaio = a.raio_motoboy_km !== undefined ? recusaConfig({ raio_motoboy_km: Number(a.raio_motoboy_km) }) : null
+      if (recusaRaio) return { erro: recusaRaio }
       campo('ativo', 'Ativo', sn); campo('raio_motoboy_km', 'Raio do motoboy', (v) => `${v} km`); campo('jadlog_painel', 'Jadlog no painel', sn)
       campo('ordem', 'Ordem', String); campo('responsavel_id', 'Responsável', nome); campo('substituta_id', 'Substituta', nome)
       if (!linhas.length) return { erro: 'Nada mudaria' }

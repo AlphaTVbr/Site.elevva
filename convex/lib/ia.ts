@@ -3,14 +3,13 @@
  * filtro de produtos e formatação da prévia. Testadas em tests/backend/ia.test.ts.
  */
 import type { Id } from '../_generated/dataModel'
-import { r2 } from './doc'
+import { brl as reais, brPhone, cent, semAcento as sem } from './regras'
 
 export type Operacao = 'percentual' | 'somar' | 'definir'
 export type CampoPreco = 'preco_venda' | 'preco_atacado'
 
 /** "12,9" → R$ 12,90; null → "—". */
-export const brl = (n: number | null | undefined) =>
-  n == null ? '—' : 'R$ ' + n.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+export const brl = (n: number | null | undefined) => (n == null ? '—' : reais(n))
 
 /**
  * Preço novo. `terminarEm` (0 a 0,99) arredonda PARA CIMA até o próximo valor com esses centavos
@@ -19,17 +18,15 @@ export const brl = (n: number | null | undefined) =>
 export function novoPreco(atual: number, op: Operacao, valor: number, terminarEm?: number | null): number | null {
   if (!Number.isFinite(valor)) return null
   let n = op === 'percentual' ? atual * (1 + valor / 100) : op === 'somar' ? atual + valor : valor
-  n = r2(n)
+  n = cent(n)
   if (terminarEm != null) {
     if (!(terminarEm >= 0 && terminarEm < 1)) return null
-    let c = r2(Math.floor(n) + terminarEm)
-    if (c < n) c = r2(c + 1)
+    let c = cent(Math.floor(n) + terminarEm)
+    if (c < n) c = cent(c + 1)
     n = c
   }
   return n > 0 ? n : null
 }
-
-const sem = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
 /** Busca por nome: todas as palavras precisam aparecer (sem acento, sem maiúsculas). */
 export function casaBusca(nome: string, busca: string | null | undefined) {
@@ -51,12 +48,7 @@ export function filtrar(produtos: ProdutoResumo[], f: { produto_ids?: string[] |
     && casaBusca(p.nome, f.busca))
 }
 
-/** Mesmo slug que admin.salvarProduto/salvarCategoria geram (para avisar de nome repetido já na prévia). */
-export const slugDe = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'produto'
 
-/** Ícones de categoria que o site sabe desenhar (src/components/ProductVisual.tsx). */
-export const ICONES = ['pill', 'droplet', 'sparkles', 'dumbbell', 'leaf', 'heart', 'flower', 'flask', 'gem', 'package', 'headphones', 'watch',
-  'battery-charging', 'lamp', 'gamepad-2', 'smartphone', 'camera']
 
 /** Proposta em montagem durante um turno da conversa (vira uma linha de ia_propostas). */
 export type Pendente = { titulo: string; categoria?: boolean; itens: { rotulo: string; antes: string; depois: string; acao: any; esperado?: any; imagens?: string[] }[] }
@@ -65,7 +57,7 @@ export type Turno = { pend: Pendente[]; anexos: Id<'_storage'>[] }
 
 /** Telefone para exibir: (21) 99999-0001. */
 export const fone = (t: string) => {
-  const d = t.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '')
+  const d = brPhone(t)
   return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : t
 }
 

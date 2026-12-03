@@ -12,11 +12,10 @@ import { dentroDoLimite } from './lib/base'
 import { brPhone } from './lib/regras'
 import { momento, vAgora } from './loja'
 
-const PRAZO_MS = 5 * 60_000
-const MAX_POR_TELEFONE = 10
-const TOTAL_PADRAO = 40
-/** Preço por número quando o ADM ainda não salvou um. */
-export const PRECO_PADRAO = 20
+import { cent } from './lib/regras'
+import { MAX_POR_TELEFONE, MAX_PREMIOS, PRECO_PADRAO, PREMIO_MAX, PREMIO_MIN, precoValido, premiosValidos, RESERVA_SEGUNDOS, TOTAL_PADRAO, totalValido } from './lib/rifinhaRegras'
+
+const PRAZO_MS = RESERVA_SEGUNDOS * 1000
 
 async function cfg(ctx: QueryCtx | MutationCtx): Promise<Doc<'rifinha_config'> | null> {
   return await ctx.db.query('rifinha_config').first()
@@ -222,9 +221,9 @@ export const precoSalvar = mutation({
   args: { preco: v.number() },
   handler: async (ctx, a) => {
     await exigirAdmin(ctx)
-    // reais com centavos: de R$ 1 a R$ 1.000, até 2 casas (o valor dos números já pagos não muda)
-    const p = Math.round(a.preco * 100) / 100
-    if (!(p >= 1 && p <= 1000)) return { ok: false, erro: 'fora_do_limite' }
+    // reais com centavos, até 2 casas (o valor dos números já pagos não muda)
+    const p = cent(a.preco)
+    if (!precoValido(p)) return { ok: false, erro: 'fora_do_limite' }
     await salvarCfg(ctx, { preco: p })
     return { ok: true, preco: p }
   },
@@ -234,7 +233,7 @@ export const totalSalvar = mutation({
   args: { total: v.number() },
   handler: async (ctx, a) => {
     await exigirAdmin(ctx)
-    if (!Number.isInteger(a.total) || a.total < 5 || a.total > 200) return { ok: false, erro: 'fora_do_limite' }
+    if (!totalValido(a.total)) return { ok: false, erro: 'fora_do_limite' }
     const maior = (await ctx.db.query('rifinha_numeros').withIndex('por_numero').order('desc').first())?.numero ?? 0
     if (a.total < maior) return { ok: false, erro: 'abaixo_do_reservado', maior }
     await salvarCfg(ctx, { total: a.total })
@@ -275,8 +274,8 @@ export const premiosSalvar = mutation({
   handler: async (ctx, a) => {
     await exigirAdmin(ctx)
     const limpos = a.premios.map((p) => p.trim())
-    if (limpos.length < 1 || limpos.length > 5 || limpos.some((p) => p.length < 2 || p.length > 120)) {
-      throw new ConvexError('Prêmios inválidos: use de 1 a 5 prêmios, cada um com 2 a 120 caracteres.')
+    if (!premiosValidos(limpos)) {
+      throw new ConvexError(`Prêmios inválidos: use de 1 a ${MAX_PREMIOS} prêmios, cada um com ${PREMIO_MIN} a ${PREMIO_MAX} caracteres.`)
     }
     await salvarCfg(ctx, { premios: limpos })
   },

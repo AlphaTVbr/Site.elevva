@@ -4,12 +4,14 @@ import { Check, ChevronDown, Clock, Copy, CreditCard, Lock, Package, QrCode, Shi
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api } from '../../lib/api'
 import { useCatalog } from '../../lib/store'
-import { brl, whenSP } from '../../lib/format'
+import { brl, diasUteis, whenSP } from '../../lib/format'
 import { cx, toast } from '../../components/ui'
 import { MotoIcon, WhatsAppIcon } from '../../components/BrandIcons'
 import type { BusinessStatus } from '../../lib/types'
-import { LAST_ORDER_KEY } from './CheckoutPage'
+import { lerUltimoPedido } from './ultimoPedido'
 import type { ThankYouSummary } from './CheckoutForm'
+import { copiar } from '../../lib/copiar'
+import { waLink } from '../../lib/whatsapp'
 
 const DIAS = ['', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom']
 
@@ -39,10 +41,8 @@ export function SuccessPage() {
   const [lido, setLido] = useState(false)
 
   useEffect(() => {
-    try {
-      const data = JSON.parse(sessionStorage.getItem(LAST_ORDER_KEY) ?? 'null') as ThankYouSummary | null
-      if (data?.codigo === codigo) setO(data)
-    } catch { /* noop */ }
+    const data = lerUltimoPedido(codigo)
+    if (data) setO(data)
     setLido(true)
     api.businessStatus().then(setBiz).catch(() => {})
     window.scrollTo(0, 0)
@@ -54,8 +54,8 @@ export function SuccessPage() {
   const quemChama = o?.vendedor ? <b className="text-white">{o.vendedor}</b> : 'Nossa equipe'
   const fechado = biz && !biz.aberto
 
-  async function copiar() {
-    try { await navigator.clipboard.writeText(codigo ?? ''); toast.ok('Número do pedido copiado') }
+  async function copiarCodigo() {
+    try { await copiar(codigo ?? ''); toast.ok('Número do pedido copiado') }
     catch { toast.ok(`Número do pedido: ${codigo}`) }
   }
 
@@ -65,7 +65,7 @@ export function SuccessPage() {
   // acabou de entrar nem que a reserva vale. Mostra só o número e o caminho para falar com a loja.
   if (lido && !o) {
     const wa = settings?.whatsapp_loja
-      ? `https://wa.me/${settings.whatsapp_loja.replace(/\D/g, '')}?text=${encodeURIComponent(`Olá! Quero saber como está o meu pedido ${codigo ?? ''}.`)}`
+      ? waLink(settings.whatsapp_loja, `Olá! Quero saber como está o meu pedido ${codigo ?? ''}.`)
       : null
     return (
       <div className="mx-auto flex max-w-md flex-col items-center gap-4 pb-12 pt-10 text-center">
@@ -112,7 +112,7 @@ export function SuccessPage() {
         <p className="mx-auto mt-2 max-w-sm text-white/65">
           Recebemos seu pedido{qtdItens ? ` de ${qtdItens} ${qtdItens === 1 ? 'item' : 'itens'}` : ''}. Agora é com a gente: veja abaixo o que acontece em seguida.
         </p>
-        <button onClick={copiar} className="mx-auto mt-4 flex items-center gap-2 rounded-xl bg-white/[.04] px-4 py-2 text-sm ring-1 ring-white/10 transition active:scale-95" aria-label="Copiar número do pedido">
+        <button onClick={copiarCodigo} className="mx-auto mt-4 flex items-center gap-2 rounded-xl bg-white/[.04] px-4 py-2 text-sm ring-1 ring-white/10 transition active:scale-95" aria-label="Copiar número do pedido">
           <span className="text-white/55">Nº do pedido</span>
           <span className="font-display text-lg tracking-wider text-gold">{codigo}</span>
           <Copy className="size-4 text-white/45" />
@@ -144,7 +144,7 @@ export function SuccessPage() {
           <Step estado="depois" ultimo icon={o?.entrega === 'motoboy' ? <MotoIcon className="size-4" /> : <Package className="size-4" />} titulo="Entrega"
             quando={o?.entrega === 'motoboy' ? 'Motoboy' : o?.entrega === 'sedex' ? 'Sedex' : undefined}>
             {o?.entrega === 'motoboy' ? <>Um motoboy leva até você. O valor da corrida é combinado no WhatsApp.</>
-              : o?.entrega === 'sedex' ? <>Enviamos pelos Correios{o.prazo ? <> e chega em até <b className="text-white">{o.prazo} {o.prazo === 1 ? 'dia útil' : 'dias úteis'}</b> após o envio</> : ''}. Você recebe o código de rastreio.</>
+              : o?.entrega === 'sedex' ? <>Enviamos pelos Correios{o.prazo ? <> e chega em até <b className="text-white">{diasUteis(o.prazo)}</b> após o envio</> : ''}. Você recebe o código de rastreio.</>
               : <>A forma e o valor da entrega são combinados com você no WhatsApp.</>}
           </Step>
         </ol>

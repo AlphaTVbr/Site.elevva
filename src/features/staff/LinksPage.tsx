@@ -6,9 +6,11 @@ import { dateTime, timeLeft } from '../../lib/format'
 import { Button, Card, Field, Select, cx, toast } from '../../components/ui'
 import { ProductPicker } from './ProductPicker'
 import type { CartLine, OrderLink, PayMethod } from '../../lib/types'
+import { CONFIG_PADRAO } from '../../../convex/lib/configuracoes'
+import { copiar } from '../../lib/copiar'
 
 export function LinksPage() {
-  const { products } = useCatalog()
+  const { products, settings } = useCatalog()
   const [modo, setModo] = useState<'livre' | 'pre'>('livre')
   const [lines, setLines] = useState<CartLine[]>([])
   const [forma, setForma] = useState<'' | PayMethod>('')
@@ -23,7 +25,7 @@ export function LinksPage() {
   async function share(t: string) {
     const u = url(t)
     if (navigator.share) { try { await navigator.share({ title: 'Seu pedido', url: u }); return } catch { /* cancelado */ } }
-    await navigator.clipboard.writeText(u); toast.ok('Link copiado')
+    try { await copiar(u); toast.ok('Link copiado') } catch (e) { toast.err(e) }
   }
 
   async function create() {
@@ -52,7 +54,7 @@ export function LinksPage() {
             <ProductPicker lines={lines} onChange={setLines} />
             <div className="grid grid-cols-2 gap-2">
               <Field label="Pagamento"><Select value={forma} onChange={(e) => setForma(e.target.value as any)}><option value="">Cliente escolhe</option><option value="pix">Pix</option><option value="credito">Crédito</option></Select></Field>
-              {forma === 'credito' && <Field label="Parcelas"><Select value={parcelas} onChange={(e) => setParcelas(Number(e.target.value))}>{Array.from({ length: 12 }, (_, i) => <option key={i} value={i + 1}>{i + 1}x</option>)}</Select></Field>}
+              {forma === 'credito' && <Field label="Parcelas"><Select value={parcelas} onChange={(e) => setParcelas(Number(e.target.value))}>{Array.from({ length: settings?.max_parcelas ?? CONFIG_PADRAO.max_parcelas }, (_, i) => <option key={i} value={i + 1}>{i + 1}x</option>)}</Select></Field>}
             </div>
           </div>
         )}
@@ -72,7 +74,7 @@ export function LinksPage() {
               </div>
               {!l.usado_em && st !== 'Expirado' && (
                 <div className="flex gap-1">
-                  <button className="rounded-lg p-2 hover:bg-white/10" onClick={() => { navigator.clipboard.writeText(url(l.token)); toast.ok('Copiado') }}><Copy className="size-4" /></button>
+                  <button className="rounded-lg p-2 hover:bg-white/10" onClick={() => copiar(url(l.token)).then(() => toast.ok('Copiado'), toast.err)}><Copy className="size-4" /></button>
                   <button className="rounded-lg p-2 hover:bg-white/10" onClick={() => share(l.token)}><Share2 className="size-4" /></button>
                 </div>
               )}
