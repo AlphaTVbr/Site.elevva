@@ -12,7 +12,7 @@ export async function perfilLogado(ctx: Ctx): Promise<Doc<'profiles'> | null> {
   try { userId = await getAuthUserId(ctx) } catch { return null }
   if (!userId) return null
   const p = await ctx.db.query('profiles').withIndex('por_user', (q) => q.eq('user_id', userId)).unique()
-  return p && p.ativo && !p.removido_em ? p : null
+  return p && perfilAtivo(p) ? p : null
 }
 export async function exigirEquipe(ctx: Ctx): Promise<Doc<'profiles'>> {
   const p = await perfilLogado(ctx)
@@ -36,5 +36,8 @@ export async function registrar(
     antes: antes ?? null, depois: depois ?? null, created_at: agora(),
   })
 }
+
+/** Conta que pode entrar e receber pedidos e avisos (desativada ou removida não). */
+export const perfilAtivo = (p: { ativo: boolean; removido_em?: string | null }) => p.ativo && !p.removido_em
 
 export const agora = () => new Date().toISOString()

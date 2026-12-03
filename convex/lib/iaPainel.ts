@@ -10,7 +10,7 @@ import type { FunctionReference } from 'convex/server'
 import { api } from '../_generated/api'
 import { brl, fone, type Pendente } from './ia'
 import { recusaConfig } from './configuracoes'
-import { dataBR } from './regras'
+import { cent, dataBR } from './regras'
 import { estaAberto, recusaMudanca, RESERVA_EXTRA, ROTULO_STATUS, STATUS_COM_DESCONTO, TRANSICOES, totalDoPedido, type Status } from './pedido'
 
 /** Únicas mutations que a fase 4 pode chamar. */
@@ -115,7 +115,7 @@ export async function lerPainel(ctx: any, nome: string, a: any): Promise<unknown
       if (!DIA.test(String(a.dia))) return { erro: 'Data inválida (AAAA-MM-DD)' }
       const linhas: any[] = await ctx.runQuery(api.relatorios.caixa, { dia: a.dia })
       return { linhas: linhas.map((l) => ({ vendedor: l.vendedor, forma: l.forma, pagamentos: l.pagamentos, recebido: l.valor_recebido, frete: l.frete_repasse, confirmado_por: l.confirmado_por })),
-        total: Math.round(linhas.reduce((s, l) => s + (l.valor_recebido ?? 0), 0) * 100) / 100 }
+        total: cent(linhas.reduce((s, l) => s + (l.valor_recebido ?? 0), 0)) }
     }
     case 'ver_configuracoes': {
       const s: any = await ctx.runQuery(api.loja.configuracoes, {})

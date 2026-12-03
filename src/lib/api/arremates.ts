@@ -1,6 +1,7 @@
 import type { ArremateDetalhe, ArremateDinamica, ArremateFolha, ArremateItem, ArremateLinha, ArrematePadrao, ArremateVenda, DashboardAcoes } from '../types'
 
 import { sha256 } from '../image'
+import { cent } from '../../../convex/lib/regras'
 /** Vendas de Arremate: só ADM. Nada vira venda antes de `confirmarFolha`. */
 export interface ArrematesApi {
   /** Resumo do período para o dashboard */
@@ -22,7 +23,7 @@ export interface ArrematesApi {
   excluirVenda(id: string): Promise<void>
 }
 
-const n2 = (v: unknown) => Math.round(Number(v ?? 0) * 100) / 100
+const n2 = (v: unknown) => cent(Number(v ?? 0))
 
 
 /** Modo demonstração: tudo em memória; a "leitura" da foto é simulada a partir dos itens cadastrados. */

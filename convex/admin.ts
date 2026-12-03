@@ -11,7 +11,7 @@ import { agora, exigirAdmin, exigirEquipe, registrar } from './lib/acesso'
 import { config, moverEstoque } from './lib/base'
 import { saida } from './lib/doc'
 import { exigirImagem } from './lib/imagens'
-import { CAMPOS_PRODUTO, digitos, slugDe } from './lib/regras'
+import { CAMPOS_PRODUTO, cent, digitos, slugDe } from './lib/regras'
 import { CAMPOS_CONFIG, CONFIG_PADRAO, LIMITES_CONFIG, recusaConfig } from './lib/configuracoes'
 
 type Perfil = Doc<'profiles'>
@@ -38,7 +38,7 @@ const escolher = <T extends Record<string, unknown>>(obj: T, campos: readonly st
 function ofertaValida(valor: unknown): { qtd: number; preco_total: number }[] | null {
   if (valor === null || valor === undefined) return null
   if (!Array.isArray(valor) || valor.length !== 3) throw new ConvexError('A oferta precisa ter exatamente 3 opções')
-  const ops = valor.map((o: any) => ({ qtd: Number(o?.qtd), preco_total: Math.round(Number(o?.preco_total) * 100) / 100 }))
+  const ops = valor.map((o: any) => ({ qtd: Number(o?.qtd), preco_total: cent(Number(o?.preco_total)) }))
   for (const o of ops) {
     if (!Number.isInteger(o.qtd) || o.qtd < 1 || o.qtd > 99) throw new ConvexError('Quantidade da oferta inválida (número inteiro de 1 a 99)')
     if (!Number.isFinite(o.preco_total) || o.preco_total <= 0 || o.preco_total > 1_000_000) throw new ConvexError('Preço total da oferta inválido (entre R$ 0,01 e R$ 1.000.000)')

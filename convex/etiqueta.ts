@@ -8,7 +8,7 @@ import { action, internalMutation, internalQuery } from './_generated/server'
 import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
 import { agora } from './lib/acesso'
-import { config } from './lib/base'
+import { config, historico } from './lib/base'
 import { estaAEnviar } from './lib/pedido'
 import { brl, digitos } from './lib/regras'
 import { calcular, emSandbox, pacoteDe, pacotePadrao, SERVICO_ID, superfrete, temMedidas, type Pacote } from './lib/superfrete'
@@ -143,7 +143,7 @@ export const salvar = internalMutation({
         antes: null, depois: a.evento.depois ?? null, created_at: agora() })
     }
     if (a.evento?.nota) {
-      await ctx.db.insert('order_status_history', { order_id: o._id, de: o.status, para: o.status, user_id: a.evento.atorId, nota: a.evento.nota, created_at: agora() })
+      await historico(ctx, o._id, o.status, o.status, a.evento.atorId, a.evento.nota)
     }
   },
 })

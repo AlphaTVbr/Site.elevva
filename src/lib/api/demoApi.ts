@@ -106,7 +106,7 @@ function demoHistory(): Order[] {
       })
       const desconto = rnd() < 0.08 ? 10 : 0
       const subtotal = items.reduce((s, i) => s + i.preco_total, 0)
-      const total = Math.round(subtotal * (1 - desconto / 100) * 100) / 100
+      const total = cent(subtotal * (1 - desconto / 100))
       const forma = rnd() < 0.6 ? 'pix' : 'credito'
       const seller = sellers[Math.floor(rnd() * sellers.length)]
       const iso = when.toISOString()
@@ -300,7 +300,7 @@ export function createDemoApi(): Api {
         const pr = db.products.find((x) => x.id === it.product_id)!
         pr.estoque -= it.qtd
         const total = valorDaLinha(pr, it.qtd)
-        return { id: i + 1, product_id: pr.id, nome: pr.nome, qtd: it.qtd, preco_unit: Math.round((total / it.qtd) * 100) / 100,
+        return { id: i + 1, product_id: pr.id, nome: pr.nome, qtd: it.qtd, preco_unit: cent(total / it.qtd),
           preco_total: total, oferta: opcaoOferta(pr, it.qtd) ? 'progressiva' : null, custo_unit: db.costs[pr.id] ?? 0 }
       })
       const subtotal = order_items.reduce((s, i) => s + i.preco_total, 0)

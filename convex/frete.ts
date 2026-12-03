@@ -15,7 +15,7 @@ import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
 import { agora, ehAdmin, perfilLogado } from './lib/acesso'
 import { config } from './lib/base'
-import { chaveCarrinho, digitos, haversineKm } from './lib/regras'
+import { cent, chaveCarrinho, digitos, haversineKm } from './lib/regras'
 import { calcular, pacoteDe, temMedidas, type Pacote, type Servico } from './lib/superfrete'
 import { CONFIG_PADRAO } from './lib/configuracoes'
 
@@ -223,7 +223,7 @@ function problemaDeMedidas(produtos: Dados['produtos'], items: Item[]): { ids: s
 }
 
 /** Preço e prazo simulados do Sedex (modo de teste, sem transportadora). */
-const sedexDeTeste = (km: number) => ({ valor: Math.round((18 + km * 0.025) * 100) / 100, prazo_dias: 1 + Math.ceil(km / 400) })
+const sedexDeTeste = (km: number) => ({ valor: cent(18 + km * 0.025), prazo_dias: 1 + Math.ceil(km / 400) })
 
 // ───────────── provedores ─────────────
 
@@ -405,7 +405,7 @@ export const opcoes = action({
           const km = dist.find((x) => x.c.id === c.id)?.km ?? 500   // sem coordenadas, o preço de teste assume 500 km
           const sedex = sedexDeTeste(km)
           const l: Cot[] = [{ ...sedex, servico: 'Sedex', provedor: 'teste' }]
-          if (temJadlog(c)) l.push({ valor: Math.round(sedex.valor * 0.85 * 100) / 100, prazo_dias: 3 + Math.ceil(km / 400), servico: 'Jadlog', provedor: 'teste' })
+          if (temJadlog(c)) l.push({ valor: cent(sedex.valor * 0.85), prazo_dias: 3 + Math.ceil(km / 400), servico: 'Jadlog', provedor: 'teste' })
           return { c, l }
         }
         if (cfg.frete_provedor === 'melhorenvio') return { c, l: [await sedexMelhorEnvio(c.cep, cep, pacote)] }

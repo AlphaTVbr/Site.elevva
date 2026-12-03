@@ -6,7 +6,7 @@ import { internal } from './_generated/api'
 import type { Doc } from './_generated/dataModel'
 import { internalAction, internalMutation } from './_generated/server'
 import { agora } from './lib/acesso'
-import { avisar, config, dentroDoLimite, devolverEstoque, expediente } from './lib/base'
+import { avisar, config, dentroDoLimite, devolverEstoque, expediente, historico } from './lib/base'
 import { brl, diaSP, horaSP, minutosUteisEntre, primeiroNome } from './lib/regras'
 import { estaAberto, STATUS_ABERTOS } from './lib/pedido'
 import { linhasVenda } from './lib/vendas'
@@ -91,8 +91,7 @@ export const aplicarPedido = internalMutation({
     if (a.expirar) {
       await devolverEstoque(ctx, o._id, null)
       await ctx.db.patch(o._id, { status: 'reserva_expirada', updated_at: agora() })
-      await ctx.db.insert('order_status_history', { order_id: o._id, de: o.status, para: 'reserva_expirada', user_id: null,
-        nota: 'expirou automaticamente', created_at: agora() })
+      await historico(ctx, o._id, o.status, 'reserva_expirada', null, 'expirou automaticamente')
     }
   },
 })

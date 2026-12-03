@@ -2,6 +2,7 @@
 import { v } from 'convex/values'
 import { internalMutation } from './_generated/server'
 import type { Doc } from './_generated/dataModel'
+import { perfilAtivo } from './lib/acesso'
 
 /** Prazo da reserva de um aviso "em envio": passou disso sem concluir (a execução caiu), outra execução assume. */
 const PRAZO_RESERVA_MS = 5 * 60_000
@@ -25,7 +26,7 @@ export const reservarLote = internalMutation({
     }
     for (const n of pendentes) await ctx.db.patch(n._id, { reservado_em: agora })
     if (!pendentes.length) return { lote: [], admins: [], inscricoes: [] }
-    const admins = (await ctx.db.query('profiles').collect()).filter((p) => p.role === 'admin' && p.ativo && !p.removido_em)
+    const admins = (await ctx.db.query('profiles').collect()).filter((p) => p.role === 'admin' && perfilAtivo(p))
     const inscricoes = (await ctx.db.query('push_subscriptions').collect())
     return {
       lote: pendentes.map((n) => ({ id: n._id as string, tipo: n.tipo, titulo: n.titulo, corpo: n.corpo, url: n.url ?? null, urgente: n.urgente,

@@ -7,7 +7,7 @@ import { ConvexError, v } from 'convex/values'
 import { internalMutation, internalQuery, mutation, query, type MutationCtx } from './_generated/server'
 import type { Doc, Id } from './_generated/dataModel'
 import { agora, ehAdmin, perfilLogado } from './lib/acesso'
-import { avisar, config, dentroDoLimite, expediente, moverEstoque } from './lib/base'
+import { avisar, config, dentroDoLimite, expediente, historico, moverEstoque } from './lib/base'
 import { CONFIG_PADRAO } from './lib/configuracoes'
 import { saida } from './lib/doc'
 import {
@@ -346,7 +346,7 @@ export async function criarPedidoInterno(ctx: MutationCtx, p: PedidoEntrada, ip:
   sub = cent(sub)
   const total = totalDoPedido({ subtotal: sub, frete_sedex_valor: fr.valor })
   await ctx.db.patch(orderId, { subtotal: sub, total })
-  await ctx.db.insert('order_status_history', { order_id: orderId, de: null, para: status, user_id: eu?._id ?? null, nota: canal, created_at: agora() })
+  await historico(ctx, orderId, null, status, eu?._id ?? null, canal)
   if (fr.pendente) {
     await ctx.db.insert('shipping_errors', { etapa: 'pedido', cep: digitos(cliente.cep), centro_id: null, provedor: null,
       mensagem: 'Pedido com frete a definir: ' + fr.motivo, detalhe: { codigo, cotacao_id: cot?._id ?? null }, order_id: orderId, created_at: agora() })

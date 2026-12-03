@@ -72,3 +72,9 @@ export async function devolverEstoque(ctx: MutationCtx, orderId: Id<'orders'>, u
     if (p) await moverEstoque(ctx, p, it.qtd, { motivo: 'liberacao', order_id: orderId, user_id: userId })
   }
 }
+
+/** Linha do histórico do pedido (mudança de situação ou anotação, quando `de` = `para`). */
+export async function historico(ctx: MutationCtx, orderId: Id<'orders'>, de: Doc<'orders'>['status'] | null, para: Doc<'orders'>['status'],
+  userId: Id<'profiles'> | null, nota: string | null) {
+  await ctx.db.insert('order_status_history', { order_id: orderId, de, para, user_id: userId, nota, created_at: new Date().toISOString() })
+}

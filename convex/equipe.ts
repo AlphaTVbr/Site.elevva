@@ -6,7 +6,7 @@ import { ConvexError, v } from 'convex/values'
 import { internalMutation, internalQuery, mutation, query, type MutationCtx } from './_generated/server'
 import { components } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
-import { agora, exigirAdmin, exigirEquipe, perfilLogado, registrar } from './lib/acesso'
+import { agora, exigirAdmin, exigirEquipe, perfilAtivo, perfilLogado, registrar } from './lib/acesso'
 import { saida } from './lib/doc'
 import { exigirImagem } from './lib/imagens'
 import { vRole } from './schema'
@@ -44,7 +44,7 @@ export const vendedoresPublicos = query({
   args: {},
   handler: async (ctx) => {
     const todos = await ctx.db.query('profiles').collect()
-    return todos.filter((p) => p.vende && p.ativo && !p.removido_em)
+    return todos.filter((p) => p.vende && perfilAtivo(p))
       .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
       .map((p) => ({ id: p._id as string, nome: p.nome, whatsapp: p.whatsapp ?? null }))
   },

@@ -66,7 +66,7 @@ export const totalLinha = (i: { preco_unit: number; qtd: number; preco_total?: n
 
 /** R$ 1.234,50 */
 export function brl(v: number | null | undefined) {
-  const n = Math.round((v ?? 0) * 100) / 100
+  const n = cent(v ?? 0)
   const [i, d] = Math.abs(n).toFixed(2).split('.')
   return (n < 0 ? '-' : '') + 'R$ ' + i.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + d
 }

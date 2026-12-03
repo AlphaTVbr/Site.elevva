@@ -10,8 +10,8 @@ import { ConvexError, v } from 'convex/values'
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server'
 import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
-import { agora, exigirAdmin, exigirEquipe, perfilLogado, registrar } from './lib/acesso'
-import { avisar, config, devolverEstoque, expediente } from './lib/base'
+import { agora, exigirAdmin, exigirEquipe, perfilAtivo, perfilLogado, registrar } from './lib/acesso'
+import { avisar, config, devolverEstoque, expediente, historico } from './lib/base'
 import { saida } from './lib/doc'
 import { brl, cent, diaSP, minutosUteisEntre, primeiroNome, somarMinutosUteis } from './lib/regras'
 import {
@@ -46,9 +46,8 @@ async function gerenciavel(ctx: MutationCtx, id: string) {
   if (!podeGerenciar(eu, o)) throw new ConvexError('Sem permissão para esta ação')
   return { eu, o }
 }
-async function historico(ctx: MutationCtx, o: Pedido, para: Pedido['status'], eu: Perfil | null, nota: string | null, de: Pedido['status'] | null = o.status) {
-  await ctx.db.insert('order_status_history', { order_id: o._id, de, para, user_id: eu?._id ?? null, nota, created_at: agora() })
-}
+const anotar = (ctx: MutationCtx, o: Pedido, para: Pedido['status'], eu: Perfil | null, nota: string | null, de: Pedido['status'] | null = o.status) =>
+  historico(ctx, o._id, de, para, eu?._id ?? null, nota)
 const atualizar = (ctx: MutationCtx, id: Id<'orders'>, campos: Partial<Pedido>) => ctx.db.patch(id, { ...campos, updated_at: agora() })
 
 async function comDetalhes(ctx: QueryCtx, o: Pedido) {
@@ -125,7 +124,7 @@ export const definirStatus = mutation({
       await registrar(ctx, eu, 'cancelar_pedido', 'pedido', o.codigo, { status: o.status }, { status: a.status, nota: a.nota ?? null })
     }
     await atualizar(ctx, o._id, { status: a.status, ...(a.status === 'cancelado' ? { reservado_ate: null } : {}) })
-    await historico(ctx, o, a.status, eu, a.nota ?? null)
+    await anotar(ctx, o, a.status, eu, a.nota ?? null)
   },
 })
 
@@ -136,7 +135,7 @@ async function confirmarPagamentoInterno(ctx: MutationCtx, eu: Perfil, o: Pedido
   const { frete, produtos: prod } = dividirPagamento(o, valor)
   await atualizar(ctx, o._id, { status: 'pago', pago_valor: valor, pago_produtos: prod, pago_frete: frete, pago_forma: forma, pago_por: eu._id,
     pago_em: agora(), reservado_ate: null })
-  await historico(ctx, o, 'pago', eu, `Recebido ${brl(valor)} via ${forma}` + (frete > 0 ? ` (produtos ${brl(prod)} + frete ${brl(frete)})` : '')
+  await anotar(ctx, o, 'pago', eu, `Recebido ${brl(valor)} via ${forma}` + (frete > 0 ? ` (produtos ${brl(prod)} + frete ${brl(frete)})` : '')
     + (Math.abs(valor - o.total) > 0.009 ? ` · atenção: ${brl(Math.abs(valor - o.total))} ${valor > o.total ? 'a mais' : 'a menos'} que o total do pedido (${brl(o.total)})` : ''))
   await registrar(ctx, eu, 'confirmar_pagamento', 'pedido', o.codigo, { status: o.status, total: o.total },
     { status: 'pago', valor_recebido: valor, produtos: prod, frete, forma })
@@ -220,7 +219,7 @@ export const assumir = mutation({
     }
     await atualizar(ctx, o._id, { responsavel_id: eu._id, seller_id: eu._id, status: 'em_atendimento', atribuicao_motivo: 'assumiu',
       atribuido_em: agora(), atribuido_por: eu._id, assumido_em: agora() })
-    await historico(ctx, o, 'em_atendimento', eu, `Assumido por ${eu.nome}`)
+    await anotar(ctx, o, 'em_atendimento', eu, `Assumido por ${eu.nome}`)
     await registrar(ctx, eu, 'assumir_pedido', 'pedido', o.codigo, null, { responsavel: eu.nome })
     await avisar(ctx, { tipo: 'pedido_assumido', titulo: `👤 Pedido de ${primeiroNome(o.cliente_nome)} assumido por ${eu.nome}`,
       corpo: `${brl(o.total)} · ${o.cliente_nome}`, url: `/painel/pedidos?id=${o._id}`, payload: { order_id: o._id }, excluir_id: eu._id })
@@ -249,7 +248,7 @@ export const reatribuir = mutation({
     if (a.userId) {
       const pid = ctx.db.normalizeId('profiles', a.userId)
       pessoa = pid && (await ctx.db.get(pid))
-      if (!pessoa || !pessoa.ativo || pessoa.removido_em) throw new ConvexError('Usuário inválido ou inativo')
+      if (!pessoa || !perfilAtivo(pessoa)) throw new ConvexError('Usuário inválido ou inativo')
     }
     let centroId = o.envio_centro_id ?? null
     if (a.centroId) {
@@ -266,7 +265,7 @@ export const reatribuir = mutation({
     const antes = o.responsavel_id ? (await ctx.db.get(o.responsavel_id))?.nome ?? null : null
     await registrar(ctx, eu, a.centroId && centroId !== o.envio_centro_id ? 'trocar_centro' : 'reatribuir_pedido', 'pedido', o.codigo,
       { responsavel: antes, centro: o.envio_centro_nome ?? null }, { responsavel: pessoa?.nome ?? null, centro: centro?.nome ?? null, motivo: a.motivo })
-    await historico(ctx, o, status, eu, `Reatribuído para ${pessoa?.nome ?? 'ninguém'}${centro ? ' · ' + centro.nome : ''} · ${a.motivo}`)
+    await anotar(ctx, o, status, eu, `Reatribuído para ${pessoa?.nome ?? 'ninguém'}${centro ? ' · ' + centro.nome : ''} · ${a.motivo}`)
     if (pessoa) {
       await avisar(ctx, { tipo: 'pedido_reatribuido', titulo: `🔁 Pedido de ${primeiroNome(o.cliente_nome)} agora é seu`,
         corpo: `${brl(o.total)} · ${a.motivo}`, url: `/painel/pedidos?id=${o._id}`, payload: { order_id: o._id }, destinatario_id: pessoa._id })
@@ -296,7 +295,7 @@ export const escolherCentro = mutation({
     const custo = cot?.valor != null ? Number(cot.valor) : null
     const dif = o.entrega === 'sedex' && custo != null ? Math.max(0, cent(custo - (o.frete_sedex_valor ?? 0))) : null
     await atualizar(ctx, o._id, { envio_centro_id: c._id, envio_centro_nome: c.nome, frete_centro_valor: custo, frete_diferenca: dif })
-    await historico(ctx, o, o.status, eu, `Centro de envio: ${c.nome}` + (custo != null ? ` · ${servico} ${brl(custo)}` : '')
+    await anotar(ctx, o, o.status, eu, `Centro de envio: ${c.nome}` + (custo != null ? ` · ${servico} ${brl(custo)}` : '')
       + ((dif ?? 0) > 0 ? ` · diferença ${brl(dif)} a mais que o cliente pagou` : ''))
     await registrar(ctx, eu, 'escolher_centro', 'pedido', o.codigo, { centro: o.envio_centro_nome ?? null },
       { centro: c.nome, custo_centro: custo, frete_pago: o.frete_sedex_valor ?? null, diferenca: dif })
@@ -315,7 +314,7 @@ export const liberarEnvio = mutation({
     const novo: Pedido['status'] = o.entrega === 'sedex' ? 'enviado' : 'em_entrega'
     const rastreio = (a.rastreio ?? '').trim() || null
     await atualizar(ctx, o._id, { status: novo, rastreio, envio_liberado_em: agora(), envio_liberado_por: eu._id })
-    await historico(ctx, o, novo, eu, `Envio liberado · ${o.envio_centro_nome}` + (rastreio ? ` · rastreio ${rastreio}` : ''))
+    await anotar(ctx, o, novo, eu, `Envio liberado · ${o.envio_centro_nome}` + (rastreio ? ` · rastreio ${rastreio}` : ''))
     await registrar(ctx, eu, 'liberar_envio', 'pedido', o.codigo, { status: o.status }, { status: novo, centro: o.envio_centro_nome ?? null, rastreio })
   },
 })
@@ -336,7 +335,7 @@ export const registrarMensagemRastreio = mutation({
   handler: async (ctx, a) => {
     const { eu, o } = await gerenciavel(ctx, a.id)
     if (!o.rastreio) throw new ConvexError('O pedido ainda não tem código de rastreio')
-    await historico(ctx, o, o.status, eu, 'Mensagem de rastreio aberta no WhatsApp')
+    await anotar(ctx, o, o.status, eu, 'Mensagem de rastreio aberta no WhatsApp')
     await registrar(ctx, eu, 'mensagem_rastreio_aberta', 'pedido', o.codigo, null, { rastreio: o.rastreio })
   },
 })
@@ -365,7 +364,7 @@ export const registrarPainel = mutation({
     if (o.entrega === 'motoboy') {
       o = (await ctx.db.get(o._id))!
       await atualizar(ctx, o._id, { status: 'aguardando_entrega' })
-      await historico(ctx, o, 'aguardando_entrega', eu, 'Motoboy: combinar a entrega', 'pago')
+      await anotar(ctx, o, 'aguardando_entrega', eu, 'Motoboy: combinar a entrega', 'pago')
       if (a.freteCombinado != null || (a.freteMeio ?? '').trim()) await registrarFreteInterno(ctx, o, a.freteCombinado ?? null, a.freteMeio ?? null)
     }
     await registrar(ctx, eu, 'pedido_registrado_painel', 'pedido', o.codigo, null, { valor: a.valor, forma: a.forma, entrega: o.entrega })
