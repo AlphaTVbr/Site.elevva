@@ -137,3 +137,8 @@ export const toInputBRL = (n: number) => (Number.isFinite(n) ? n.toFixed(2).repl
 
 /** "1 dia útil" / "3 dias úteis". */
 export const diasUteis = (n: number) => `${n} ${n === 1 ? 'dia útil' : 'dias úteis'}`
+/** Duração em minutos: "40 min", "1 h", "1 h 15 min". */
+export function minutos(n: number) {
+  const m = Math.max(0, Math.round(n)), h = Math.floor(m / 60), r = m % 60
+  return h ? `${h} h${r ? ` ${r} min` : ''}` : `${m} min`
+}

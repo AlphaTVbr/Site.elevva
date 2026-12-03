@@ -8,6 +8,7 @@
  * Variáveis de ambiente (painel do Convex › Settings › Environment Variables):
  *   SUPERFRETE_TOKEN, SUPERFRETE_USER_AGENT (opcional), SUPERFRETE_SANDBOX=true (opcional)
  *   MELHOR_ENVIO_TOKEN, MELHOR_ENVIO_USER_AGENT, MELHOR_ENVIO_SANDBOX   (alternativa)
+ *   UBER_CLIENT_ID, UBER_CLIENT_SECRET, UBER_CUSTOMER_ID   (preço do motoboy pela Uber Direct; sem elas o motoboy fica "a combinar")
  */
 import { ConvexError, v } from 'convex/values'
 import { action, internalAction, internalMutation, internalQuery, type ActionCtx } from './_generated/server'
@@ -18,16 +19,18 @@ import { config } from './lib/base'
 import { cent, chaveCarrinho, digitos, haversineKm } from './lib/regras'
 import { calcular, pacoteDe, temMedidas, type Pacote, type Servico } from './lib/superfrete'
 import { CONFIG_PADRAO } from './lib/configuracoes'
+import { cotarUber, pedirToken, uberConfigurada, uberDeTeste, type PrecoUber } from './lib/uber'
 
 const UA_GEO = 'ElevvaPharmaShop/1.0 (frete)'
 const TIMEOUT_MS = 8000
 const VALIDO_PARA_PEDIDO_MIN = 120
 
-type Centro = Pick<Doc<'shipping_centers'>, 'nome' | 'cep' | 'cidade' | 'uf' | 'lat' | 'lng' | 'ordem' | 'raio_motoboy_km' | 'jadlog_painel' | 'updated_at'> & { id: string }
+type Centro = Pick<Doc<'shipping_centers'>, 'nome' | 'cep' | 'logradouro' | 'numero' | 'bairro' | 'cidade' | 'uf' | 'lat' | 'lng' | 'ordem' | 'raio_motoboy_km' | 'jadlog_painel' | 'updated_at'> & { id: string }
 type Cot = { valor: number; prazo_dias: number; servico: string; provedor: string }
 type Item = { product_id: string; qtd: number }
 type Dados = {
   cfg: { fator_rota: number; cotacao_cache_min: number; frete_provedor: string; frete_simular_falha: string; frete_preco_teste: boolean; updated_at: string
+    uber_margem_pct: number; uber_cache_min: number
     pacote: { peso_g: number; altura_cm: number; largura_cm: number; comprimento_cm: number } }
   centros: Centro[]
   produtos: { id: string; nome: string; peso_g?: number | null; altura_cm?: number | null; largura_cm?: number | null; comprimento_cm?: number | null }[]
@@ -51,7 +54,7 @@ export const dados = internalQuery({
     const centros = (await ctx.db.query('shipping_centers').withIndex('por_ordem').collect())
       .filter((c) => c.ativo)
       .sort((x, y) => x.ordem - y.ordem || x.nome.localeCompare(y.nome))
-      .map((c) => ({ id: c._id as string, nome: c.nome, cep: c.cep, cidade: c.cidade, uf: c.uf, lat: c.lat, lng: c.lng, ordem: c.ordem,
+      .map((c) => ({ id: c._id as string, nome: c.nome, cep: c.cep, logradouro: c.logradouro, numero: c.numero, bairro: c.bairro, cidade: c.cidade, uf: c.uf, lat: c.lat, lng: c.lng, ordem: c.ordem,
         raio_motoboy_km: c.raio_motoboy_km, jadlog_painel: c.jadlog_painel, updated_at: c.updated_at }))
     const produtos = []
     for (const id of a.produtos) {
@@ -62,6 +65,7 @@ export const dados = internalQuery({
     return {
       cfg: { fator_rota: s.fator_rota, cotacao_cache_min: s.cotacao_cache_min, frete_provedor: s.frete_provedor,
         frete_simular_falha: s.frete_simular_falha, frete_preco_teste: s.frete_preco_teste, updated_at: s.updated_at,
+        uber_margem_pct: s.uber_margem_pct ?? CONFIG_PADRAO.uber_margem_pct, uber_cache_min: s.uber_cache_min ?? CONFIG_PADRAO.uber_cache_min,
         pacote: { peso_g: s.pacote_peso_g, altura_cm: s.pacote_altura_cm, largura_cm: s.pacote_largura_cm, comprimento_cm: s.pacote_comprimento_cm } },
       centros, produtos,
     }
@@ -114,6 +118,33 @@ export const registrarErro = internalMutation({
       provedor: a.provedor ?? null, detalhe: a.detalhe ?? null, order_id: null, created_at: agora(),
     })
   },
+})
+export const tokenUber = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const t = await ctx.db.query('api_tokens').withIndex('por_provedor', (q) => q.eq('provedor', 'uber')).first()
+    return t ? { token: t.token, expira_em: t.expira_em } : null
+  },
+})
+export const salvarTokenUber = internalMutation({
+  args: { token: v.union(v.string(), v.null()), expira_em: v.string() },
+  handler: async (ctx, a) => {
+    const t = await ctx.db.query('api_tokens').withIndex('por_provedor', (q) => q.eq('provedor', 'uber')).first()
+    if (a.token == null) { if (t) await ctx.db.delete(t._id); return }
+    if (t) await ctx.db.patch(t._id, { token: a.token, expira_em: a.expira_em })
+    else await ctx.db.insert('api_tokens', { provedor: 'uber', token: a.token, expira_em: a.expira_em })
+  },
+})
+export const uberEmCache = internalQuery({
+  args: { chave: v.string() },
+  handler: async (ctx, a) => {
+    const u = await ctx.db.query('uber_cache').withIndex('por_chave', (q) => q.eq('chave', a.chave).gt('expira_em', agora())).order('desc').first()
+    return u ? (u.resultado as PrecoUber) : null
+  },
+})
+export const salvarUberCache = internalMutation({
+  args: { chave: v.string(), resultado: v.any(), expira_em: v.string() },
+  handler: async (ctx, a) => { await ctx.db.insert('uber_cache', a) },
 })
 export const quemSou = internalQuery({
   args: {},
@@ -257,6 +288,57 @@ async function sedexMelhorEnvio(from: string, to: string, pacote: Pacote[]): Pro
   return { valor: Number(s.custom_price ?? s.price), prazo_dias: Number(s.custom_delivery_time ?? s.delivery_time ?? 0), servico: 'Sedex', provedor: 'melhorenvio' }
 }
 
+/** Token da Uber: do cache (tabela api_tokens) enquanto faltar mais de 1 dia para vencer; senão pede outro. */
+async function tokenDaUber(ctx: ActionCtx, renovar = false): Promise<string> {
+  if (!renovar) {
+    const t: { token: string; expira_em: string } | null = await ctx.runQuery(internal.frete.tokenUber, {})
+    if (t && Date.parse(t.expira_em) - Date.now() > 86400_000) return t.token
+  }
+  const novo = await pedirToken((u, i) => comTempo(fetch(u, i)))
+  await ctx.runMutation(internal.frete.salvarTokenUber, novo)
+  return novo.token
+}
+
+/**
+ * Preço do motoboy pela Uber (com a margem), do centro do raio até o CEP. null = sem preço (Uber não configurada ou falhou):
+ * o motoboy continua disponível, "a combinar", como antes. Cache curto por CEP + centro, porque o preço não depende do carrinho.
+ */
+async function precoMotoboy(ctx: ActionCtx, a: { centro: Centro; km: number; cep: string; dest: Ponto; cfg: Dados['cfg']; gravar?: boolean
+  log?: (mensagem: string) => Promise<unknown> }): Promise<PrecoUber | null> {
+  const { centro, cfg } = a
+  if (cfg.frete_preco_teste) return uberDeTeste(a.km, cfg.uber_margem_pct)
+  if (!uberConfigurada()) return null
+  const chave = `${a.cep}|${centro.id}|${centro.updated_at}|${cfg.uber_margem_pct}`
+  if (cfg.uber_cache_min > 0) {
+    const hit: PrecoUber | null = await ctx.runQuery(internal.frete.uberEmCache, { chave })
+    if (hit) return hit
+  }
+  if (centro.lat == null || centro.lng == null) return null
+  try {
+    let v: Awaited<ReturnType<typeof viaCep>> = null
+    try { v = await viaCep(a.cep) } catch { /* só o CEP e as coordenadas */ }
+    const coleta = { logradouro: centro.logradouro, numero: centro.numero, bairro: centro.bairro, cidade: centro.cidade, uf: centro.uf,
+      cep: digitos(centro.cep), lat: centro.lat, lng: centro.lng }
+    const entrega = { logradouro: v?.logradouro, bairro: v?.bairro, cidade: v?.localidade, uf: v?.uf, cep: a.cep, ...a.dest }
+    const f = (u: string, i: RequestInit) => comTempo(fetch(u, i))
+    let preco: PrecoUber
+    try {
+      preco = await cotarUber(f, await tokenDaUber(ctx), coleta, entrega, cfg.uber_margem_pct)
+    } catch (e) {
+      if (!/^Uber 401/.test(String((e as Error)?.message))) throw e
+      preco = await cotarUber(f, await tokenDaUber(ctx, true), coleta, entrega, cfg.uber_margem_pct)   // token revogado: pede outro uma vez
+    }
+    if (cfg.uber_cache_min > 0 && a.gravar !== false) {
+      const expira = Math.min(Date.now() + cfg.uber_cache_min * 60_000, Date.parse(preco.expira_em) - 60_000)
+      if (expira > Date.now()) await ctx.runMutation(internal.frete.salvarUberCache, { chave, resultado: preco, expira_em: new Date(expira).toISOString() })
+    }
+    return preco
+  } catch (e) {
+    await a.log?.(String((e as Error)?.message ?? e))
+    return null
+  }
+}
+
 // ───────────── cotação pública ─────────────
 
 type Erro = { erro: string; mensagem: string; status: number }
@@ -285,8 +367,10 @@ export const cotar = internalAction({
       }
     }
     const salvar = async (resultado: Record<string, unknown>) => {
+      // preço da Uber muda o tempo todo: cotação com Uber fica pouco tempo no cache
+      const cacheMin = resultado.uber ? Math.min(cfg.cotacao_cache_min, cfg.uber_cache_min) : cfg.cotacao_cache_min
       try {
-        const id: string = await ctx.runMutation(internal.frete.salvarCotacao, { chave, cep, itens_chave: itensChave, resultado, cache_min: cfg.cotacao_cache_min })
+        const id: string = await ctx.runMutation(internal.frete.salvarCotacao, { chave, cep, itens_chave: itensChave, resultado, cache_min: cacheMin })
         return { quote_id: id, ...resultado }
       } catch (e) {
         await log('cotacao', `Falha ao guardar cotação: ${String(e)}`)
@@ -317,6 +401,8 @@ export const cotar = internalAction({
     }
     const perto = centroNoRaio(dist)
     if (perto) return salvar({ modalidade: 'motoboy', centro: centroOut(perto.c), distancia_km: perto.km, sedex: null, motivo: null,
+      uber: await precoMotoboy(ctx, { centro: perto.c, km: perto.km, cep, dest, cfg,
+        log: (m) => log('uber', m, { centro_id: perto.c.id, provedor: 'uber' }) }),
       cotacoes: dist.map((x) => ({ centro: x.c.nome, centro_id: x.c.id, distancia_km: x.km, raio_km: Number(x.c.raio_motoboy_km) })) })
     const maisPerto = dist[0] ?? null
 
@@ -389,7 +475,9 @@ export const opcoes = action({
     const dest = await destinoDoCep(ctx, cep, { gravarCache: salvar })
     const dist = distanciasAteCentros(dest, centros, cfg.fator_rota)
     const perto = centroNoRaio(dist)
-    const motoboy = perto ? { centro: centroOut(perto.c), distancia_km: perto.km } : null
+    const motoboy = perto && dest ? { centro: centroOut(perto.c), distancia_km: perto.km,
+      uber: await precoMotoboy(ctx, { centro: perto.c, km: perto.km, cep, dest, cfg, gravar: salvar,
+        log: salvar ? (m) => ctx.runMutation(internal.frete.registrarErro, { etapa: 'uber', mensagem: `[painel] ${m}`, cep, centro_id: perto.c.id, provedor: 'uber' }) : undefined }) } : null
 
     const lista: { key: string; centro: ReturnType<typeof centroOut>; servico: string; valor: number; prazo_dias: number; provedor: string; distancia_km: number | null }[] = []
     const erros: { centro: string; erro: string }[] = []

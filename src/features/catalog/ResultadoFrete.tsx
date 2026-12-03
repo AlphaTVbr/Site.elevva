@@ -1,12 +1,12 @@
 import { motion } from 'framer-motion'
 import { Package } from 'lucide-react'
 import { MotoIcon } from '../../components/BrandIcons'
-import { brl, diasUteis } from '../../lib/format'
+import { brl, diasUteis, minutos } from '../../lib/format'
 import type { ShippingResult } from '../../lib/types'
 
 /**
  * Resultado da cotação de frete (tela inicial, produto e carrinho). Mostra só o meio de envio e o valor, quando existe
- * (Sedex: valor e prazo; motoboy e "a combinar": sem valor). Sem distância e sem botões: só a informação.
+ * (Sedex: valor e prazo; motoboy: valor da Uber quando houver; "a combinar": sem valor). Sem distância e sem botões: só a informação.
  */
 export function ResultadoFrete({ r }: { r: ShippingResult }) {
   const sedex = r.modalidade === 'sedex' && r.sedex ? r.sedex : null
@@ -21,7 +21,15 @@ export function ResultadoFrete({ r }: { r: ShippingResult }) {
       ) : r.modalidade === 'motoboy' ? (
         <>
           <p className="flex items-center gap-2 font-semibold text-emerald-100"><MotoIcon className="size-5 text-emerald-300" /> Entrega por motoboy</p>
-          <p className="mt-1 text-sm text-white/70">Esse envio é cotado no WhatsApp com o vendedor.</p>
+          {r.uber ? (
+            <>
+              <p className="mt-0.5 font-display text-2xl font-bold tabular-nums text-gold">{brl(r.uber.valor)}</p>
+              {r.uber.prazo_min > 0 && <p className="mt-0.5 text-sm text-white/75">Chega em cerca de {minutos(r.uber.prazo_min)} após a saída</p>}
+              <p className="mt-0.5 text-xs text-white/50">Valor de agora: o preço da entrega muda ao longo do dia.</p>
+            </>
+          ) : (
+            <p className="mt-1 text-sm text-white/70">Esse envio é cotado no WhatsApp com o vendedor.</p>
+          )}
         </>
       ) : (
         <p className="font-semibold text-amber-100">Frete a combinar com você</p>

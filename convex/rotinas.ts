@@ -130,6 +130,7 @@ export const limpeza = internalMutation({
     for (const q of await ctx.db.query('shipping_quotes').withIndex('por_expira', (x) => x.lt('expira_em', dias(30))).collect()) {
       if ((q.valido_ate ?? q.expira_em) < dias(30)) await ctx.db.delete(q._id)
     }
+    for (const u of await ctx.db.query('uber_cache').withIndex('por_expira', (x) => x.lt('expira_em', dias(1))).take(1000)) await ctx.db.delete(u._id)
     // em lotes por rodada (a rotina roda todo dia; uma mutation não pode apagar milhares de uma vez)
     for (const n of await ctx.db.query('notifications_outbox').withIndex('por_criacao', (x) => x.lt('created_at', dias(30))).take(500)) {
       if (n.enviado_em || n.erro) await ctx.db.delete(n._id)

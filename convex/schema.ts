@@ -53,6 +53,7 @@ export default defineSchema({
     frete_preco_teste: v.boolean(), horario_comercial: v.optional(v.any()), centro_padrao_id: nulo(v.id('shipping_centers')),
     push_fora_horario: v.boolean(), mensagem_contato: v.string(), lembrete_assumir_min: v.number(),
     pacote_peso_g: v.number(), pacote_altura_cm: v.number(), pacote_largura_cm: v.number(), pacote_comprimento_cm: v.number(),
+    uber_margem_pct: v.optional(v.number()), uber_cache_min: v.optional(v.number()),   // motoboy pela Uber (convex/lib/uber.ts)
     updated_at: v.string(),
   }),
   business_closures: defineTable({ dia: v.string(), descricao: v.string(), created_at: v.string() }).index('por_dia', ['dia']),
@@ -148,6 +149,9 @@ export default defineSchema({
     etapa: v.string(), cep: texto, centro_id: nulo(v.id('shipping_centers')), provedor: texto, mensagem: v.string(),
     detalhe: v.optional(v.any()), order_id: nulo(v.id('orders')), created_at: v.string(),
   }).index('por_criacao', ['created_at']),
+  // cache curto da cotação Uber por CEP + centro (o preço não depende do carrinho) e o token da API
+  uber_cache: defineTable({ chave: v.string(), resultado: v.any(), expira_em: v.string() }).index('por_chave', ['chave', 'expira_em']).index('por_expira', ['expira_em']),
+  api_tokens: defineTable({ provedor: v.string(), token: v.string(), expira_em: v.string() }).index('por_provedor', ['provedor']),
   cep_geocache: defineTable({ cep: v.string(), lat: v.number(), lng: v.number(), fonte: v.string(), created_at: v.string() }).index('por_cep', ['cep']),
 
   // ───────────── avisos, segurança, auditoria ─────────────

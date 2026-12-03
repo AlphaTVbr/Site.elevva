@@ -65,14 +65,14 @@ export function recusaPagamento(s: Status): string | null {
   return null
 }
 
-/** Do valor recebido, quanto é frete (só Sedex, nunca mais que o recebido) e quanto é produto. */
+/** Do valor recebido, quanto é frete (Sedex ou motoboy com preço Uber; nunca mais que o recebido) e quanto é produto. */
 export function dividirPagamento(o: { entrega: Entrega; frete_sedex_valor?: number | null }, valor: number) {
-  const frete = o.entrega === 'sedex' ? Math.min(o.frete_sedex_valor ?? 0, valor) : 0
+  const frete = o.entrega !== 'a_combinar' ? Math.min(o.frete_sedex_valor ?? 0, valor) : 0
   return { frete, produtos: cent(valor - frete) }
 }
 
 export const DESCONTO_MAX_PCT = 100
-/** Total do pedido: produtos com o desconto do ADM + o Sedex (frete de motoboy fica fora do total). */
+/** Total do pedido: produtos com o desconto do ADM + o frete cotado (Sedex ou motoboy Uber; motoboy "a combinar" fica fora). */
 export const totalDoPedido = (o: { subtotal: number; desconto_pct?: number | null; frete_sedex_valor?: number | null }) =>
   cent(cent(o.subtotal * (1 - (o.desconto_pct ?? 0) / 100)) + (o.frete_sedex_valor ?? 0))
 /** Percentual de desconto para o total cair no valor cobrado (pedido lançado já pago no painel); 0 quando não falta nada. */

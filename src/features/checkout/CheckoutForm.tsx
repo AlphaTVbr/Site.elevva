@@ -5,7 +5,7 @@ import { MotoIcon, WhatsAppIcon } from '../../components/BrandIcons'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from '../../lib/api'
 import { useCatalog } from '../../lib/store'
-import { brl, brPhone, diasUteis, digits, maskCep, maskPhone, phoneOk } from '../../lib/format'
+import { brl, brPhone, diasUteis, digits, maskCep, maskPhone, minutos, phoneOk } from '../../lib/format'
 import { precoUnitario, valorDaLinha } from '../../../convex/lib/regras'
 import { hasDims } from '../../lib/types'
 import { CONFIG_PADRAO } from '../../../convex/lib/configuracoes'
@@ -97,7 +97,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
     if (!opts) return null
     const base = { quote_id: opts.quote_id, centro: null, distancia_km: null, sedex: null }
     if (opts.invalido) return { ...base, quote_id: null, modalidade: 'invalido', mensagem: opts.invalido }
-    if (opcao === 'motoboy' && opts.motoboy) return { ...base, modalidade: 'motoboy', centro: opts.motoboy.centro, distancia_km: opts.motoboy.distancia_km }
+    if (opcao === 'motoboy' && opts.motoboy) return { ...base, modalidade: 'motoboy', centro: opts.motoboy.centro, distancia_km: opts.motoboy.distancia_km, uber: opts.motoboy.uber ?? null }
     const op = opts.opcoes.find((o) => o.key === opcao)
     if (op) return { ...base, modalidade: 'sedex', centro: op.centro, distancia_km: op.distancia_km, sedex: { valor: op.valor, prazo_dias: op.prazo_dias, servico: op.servico, provedor: op.provedor } }
     return { ...base, modalidade: 'a_combinar', motivo: 'Frete a combinar' }
@@ -203,7 +203,9 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
   const rows = lines.map((l) => ({ ...l, p: products.find((p) => p.id === l.product_id)! })).filter((r) => r.p)
   const totalProdutos = rows.reduce((s, r) => s + valorDaLinha(r.p, r.qtd), 0)
   const sedex = ship?.modalidade === 'sedex' ? ship.sedex : null
-  const total = totalProdutos + (sedex?.valor ?? 0)
+  // motoboy com preço da Uber (com margem): entra no total como o Sedex
+  const moto = ship?.modalidade === 'motoboy' && ship.uber ? ship.uber : null
+  const total = totalProdutos + (sedex?.valor ?? moto?.valor ?? 0)
   const payLocked = !!link?.forma_pagamento
 
   // telefone identifica o cliente
@@ -298,6 +300,31 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
     return () => { alive = false; setShipLoading(false) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [destCep, destCity, cepErro, usarSalvo, salvoSemCep, cartKey, refazerCotacao, produtoReferencia?.id])
+  // Preço do motoboy pela Uber muda o tempo todo: a cotação vale poucos minutos (expira_em). Recota sozinho 1 min antes
+  // de vencer (só com a aba visível; ao voltar para a aba, recota se já venceu). Se o preço SUBIR, avisa e pede um novo toque.
+  const precoMoto = mode === 'caixa' ? opts?.motoboy?.uber ?? null : shipSite?.modalidade === 'motoboy' ? shipSite.uber ?? null : null
+  const venceMoto = precoMoto ? Date.parse(precoMoto.expira_em) : 0
+  useEffect(() => {
+    if (!venceMoto || adm) return
+    const recotar = () => { if (document.visibilityState === 'visible') setRefazerCotacao((n) => n + 1) }
+    const t = setTimeout(recotar, Math.max(0, venceMoto - Date.now() - 60_000))
+    const aoVoltar = () => { if (document.visibilityState === 'visible' && Date.now() > venceMoto - 60_000) recotar() }
+    document.addEventListener('visibilitychange', aoVoltar)
+    return () => { clearTimeout(t); document.removeEventListener('visibilitychange', aoVoltar) }
+  }, [venceMoto, adm])
+  const motoVisto = useRef<number | null>(null)   // último preço do motoboy que a pessoa viu
+  const [motoSubiu, setMotoSubiu] = useState<{ antes: number; depois: number } | null>(null)
+  const motoChave = useRef('')
+  useEffect(() => {
+    // outro CEP/carrinho: começa do zero (não é "aumento")
+    const chave = `${destCep}|${cartKey}`
+    if (motoChave.current !== chave) { motoChave.current = chave; motoVisto.current = null; setMotoSubiu(null) }
+    const v = precoMoto?.valor ?? null
+    if (v == null) return   // recalculando (a cotação some por um instante): mantém o último preço visto
+    if (motoVisto.current != null && v - motoVisto.current > 0.009) setMotoSubiu({ antes: motoVisto.current, depois: v })
+    else if (motoVisto.current != null && v < motoVisto.current) setMotoSubiu(null)
+    motoVisto.current = v
+  }, [precoMoto?.valor, destCep, cartKey])
   /** opção que a tela marca sozinha (e leva a etiqueta "recomendado") */
   const recomendada = opts ? (opts.motoboy ? 'motoboy' : opts.opcoes[0]?.key ?? null) : null
   const sellerName = useMemo(() => {
@@ -340,6 +367,21 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
       else document.getElementById('ck-entrega')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
       return
     }
+    // preço do motoboy vencido (aba ficou em segundo plano): recota antes de lançar
+    if (moto && venceMoto && Date.now() > venceMoto - 60_000) {
+      setRefazerCotacao((n) => n + 1)
+      setSubmitErr('Atualizamos o preço do motoboy agora. Confira o valor e toque de novo para finalizar.')
+      document.getElementById('ck-entrega')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      return
+    }
+    // o preço do motoboy subiu desde que a pessoa viu: o aviso já está na tela; este toque confirma
+    if (motoSubiu) {
+      if (!submitErr) {
+        setSubmitErr(`O valor do motoboy foi atualizado: ${brl(motoSubiu.antes)} → ${brl(motoSubiu.depois)}. Toque de novo para finalizar com o novo valor.`)
+        return
+      }
+      setMotoSubiu(null)
+    }
     // cotação com mais de 1h50: refaz antes de lançar (no servidor ela vence em 2 h)
     if (ship && ship.modalidade !== 'a_combinar' && cotadoEm.current && Date.now() - cotadoEm.current > 110 * 60_000) {
       setRefazerCotacao((n) => n + 1)
@@ -380,6 +422,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
         forma: order.forma_pagamento, parcelas: order.parcelas,
         vendedor: sellerName, entrega, km: entrega === 'motoboy' ? ship?.distancia_km ?? null : null,
         sedex: entrega === 'sedex' ? sedex : null, centro,
+        motoboyValor: entrega === 'motoboy' ? order.frete_valor ?? null : null,
         reservadoAte: order.reservado_ate,
       })
       // caixa: mensagem para o cliente; link: botão opcional para o vendedor; site: a equipe entra em contato (sem WhatsApp)
@@ -389,7 +432,7 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
         codigo: order.codigo,
         itens: rows.map((r) => ({ nome: r.p.nome, qtd: r.qtd, preco: precoUnitario(r.p, r.qtd), valor: valorDaLinha(r.p, r.qtd) })),
         produtos: order.subtotal ?? totalProdutos,
-        frete: entrega === 'sedex' ? order.frete_valor ?? sedex?.valor ?? null : null,
+        frete: entrega === 'sedex' ? order.frete_valor ?? sedex?.valor ?? null : entrega === 'motoboy' ? order.frete_valor ?? null : null,
         prazo: entrega === 'sedex' ? order.frete_prazo_dias ?? sedex?.prazo_dias ?? null : null,
         total: order.total,
         forma: order.forma_pagamento, parcelas: order.parcelas, entrega,
@@ -556,7 +599,9 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
             )}
             {opts.motoboy && (
               <OpcaoFrete ativa={opcao === 'motoboy'} onClick={() => escolherOpcao('motoboy')} icon={<MotoIcon className="size-6 text-emerald-300" />}
-                titulo={<>Motoboy{recomendada === 'motoboy' && <Recomendado />}</>} rotulo="Motoboy" sub={`Centro ${opts.motoboy.centro.nome} · ~${opts.motoboy.distancia_km} km`} valor="a combinar" />
+                titulo={<>Motoboy{recomendada === 'motoboy' && <Recomendado />}</>} rotulo="Motoboy"
+                sub={`Centro ${opts.motoboy.centro.nome} · ~${opts.motoboy.distancia_km} km${opts.motoboy.uber ? ` · Uber ~${minutos(opts.motoboy.uber.prazo_min)}` : ''}`}
+                valor={opts.motoboy.uber ? brl(opts.motoboy.uber.valor) : 'a combinar'} />
             )}
             {opts.opcoes.map((o) => (
               <OpcaoFrete key={o.key} ativa={opcao === o.key} onClick={() => escolherOpcao(o.key)} rotulo={`${o.servico} ${o.centro.nome}`}
@@ -577,8 +622,11 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
             <MotoIcon className="size-8 shrink-0 text-emerald-300" />
             <div>
               <p className="font-semibold text-emerald-100">Motoboy disponível na sua região</p>
-              <p className="text-xs text-emerald-100/60">O valor da entrega é combinado no WhatsApp.</p>
+              <p className="text-xs text-emerald-100/60">{moto
+                ? `Chega em cerca de ${minutos(moto.prazo_min)} após a saída. O preço da entrega muda ao longo do dia; atualizamos sozinhos.`
+                : 'O valor da entrega é combinado no WhatsApp.'}</p>
             </div>
+            {moto && <span className="ml-auto font-display text-lg">{brl(moto.valor)}</span>}
           </motion.div>
         )}
         {mode !== 'caixa' && !shipLoading && ship?.modalidade === 'sedex' && sedex && (
@@ -645,8 +693,10 @@ export function CheckoutForm({ lines, mode, link, staff, me, onCreated, cep: cep
             <div key={r.product_id} className="flex justify-between text-white/70"><span>{r.qtd}x {r.p.nome}</span><span>{brl(valorDaLinha(r.p, r.qtd))}</span></div>
           ))}
           {sedex && <div className="flex justify-between text-white/70"><span>Frete {sedex.servico}{mode === 'caixa' && ship?.centro ? ` · ${ship.centro.nome}` : ''}</span><span>{brl(sedex.valor)}</span></div>}
+          {moto && <div className="flex justify-between text-white/70"><span>Frete motoboy</span><span>{brl(moto.valor)}</span></div>}
           <div className="flex justify-between pt-2 text-base font-semibold"><span>Total</span><span className="font-display">{brl(total)}</span></div>
-          {ship && ship.modalidade !== 'sedex' && ship.modalidade !== 'invalido' && (
+          {motoSubiu && <div className="text-xs text-amber-200">O valor do motoboy foi atualizado: {brl(motoSubiu.antes)} → {brl(motoSubiu.depois)}</div>}
+          {ship && ship.modalidade !== 'sedex' && ship.modalidade !== 'invalido' && !moto && (
             <div className="text-xs text-white/40">+ frete a combinar pelo WhatsApp</div>
           )}
         </div>

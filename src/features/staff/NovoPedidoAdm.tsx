@@ -3,7 +3,7 @@ import { ArrowLeft, CheckCircle2, CreditCard, Loader2, MapPin, Package, QrCode, 
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api'
 import { useCatalog } from '../../lib/store'
-import { brl, diasUteis, digits, maskCep, parseBRL } from '../../lib/format'
+import { brl, diasUteis, digits, maskCep, minutos, parseBRL } from '../../lib/format'
 import { fetchViaCep } from '../../lib/geo'
 import { mensagemConfirmacao, waLink } from '../../lib/whatsapp'
 import { Button, Card, Field, Input, Select, cx, toast } from '../../components/ui'
@@ -79,7 +79,9 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
 
   const opEscolhida = opts?.opcoes.find((o) => o.key === opcao) ?? null
   const ehMotoboy = opcao === 'motoboy'
-  const valorFrete = ehMotoboy ? 0 : opEscolhida?.valor ?? 0
+  // motoboy com preço da Uber (com margem) entra no total; sem preço, fica combinado à parte
+  const motoUber = ehMotoboy ? opts?.motoboy?.uber ?? null : null
+  const valorFrete = ehMotoboy ? motoUber?.valor ?? 0 : opEscolhida?.valor ?? 0
   const recomendada = opts ? (opts.motoboy ? 'motoboy' : opts.opcoes[0]?.key ?? null) : null
 
   function novaConsulta() {
@@ -97,7 +99,8 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
       const mesma = opcao === 'motoboy' ? !!r.motoboy : r.opcoes.find((o) => o.key === opcao)
       setOpts(r)
       if (!mesma) { toast.err(new Error('Essa opção não está mais disponível para este CEP. Escolha outra.')); setOpcao(''); return }
-      const antes = opEscolhida?.valor, depois = opcao === 'motoboy' ? undefined : r.opcoes.find((o) => o.key === opcao)?.valor
+      const antes = opcao === 'motoboy' ? motoUber?.valor : opEscolhida?.valor
+      const depois = opcao === 'motoboy' ? r.motoboy?.uber?.valor : r.opcoes.find((o) => o.key === opcao)?.valor
       if (antes != null && depois != null && Math.abs(antes - depois) > 0.009) toast.ok(`O frete foi atualizado: ${brl(antes)} → ${brl(depois)}`)
       setQuoteId(r.quote_id)
       cotadoEm.current = Date.now()
@@ -126,9 +129,11 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
     try {
       // cotação perto de vencer: recota antes de salvar (o banco recusa cotação vencida)
       let qid = quoteId
-      if (Date.now() - cotadoEm.current > RECOTAR_APOS_MS) {
+      // o preço do motoboy pela Uber vale poucos minutos (expira_em); o Sedex, 2 h
+      const motoVencido = !!motoUber && Date.now() > Date.parse(motoUber.expira_em) - 60_000
+      if (motoVencido || Date.now() - cotadoEm.current > RECOTAR_APOS_MS) {
         const rq = await api.quoteShippingOptions(cep, [], { pacote: 'padrao', salvar: true })
-        const nova = ehMotoboy ? (rq.motoboy ? { valor: 0 } : null) : rq.opcoes.find((o) => o.key === opcao)
+        const nova = ehMotoboy ? (rq.motoboy ? { valor: rq.motoboy.uber?.valor ?? 0 } : null) : rq.opcoes.find((o) => o.key === opcao)
         if (!rq.quote_id || !nova) throw new Error('A cotação venceu e essa entrega não está mais disponível. Volte à cotação e escolha de novo.')
         setOpts(rq); setQuoteId(rq.quote_id); cotadoEm.current = Date.now(); qid = rq.quote_id
         if (Math.abs(nova.valor - valorFrete) > 0.009) {
@@ -211,7 +216,8 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
                 {opts.motoboy && (
                   <OpcaoFrete ativa={opcao === 'motoboy'} onClick={() => setOpcao('motoboy')} icon={<MotoIcon className="size-6 text-emerald-300" />}
                     titulo={<>Motoboy{recomendada === 'motoboy' && <Recomendado />}</>} rotulo="Motoboy"
-                    sub={`Disponível na sua região · centro ${opts.motoboy.centro.nome}`} valor="—" />
+                    sub={`Disponível na sua região · centro ${opts.motoboy.centro.nome}${opts.motoboy.uber ? ` · Uber ~${minutos(opts.motoboy.uber.prazo_min)}` : ''}`}
+                    valor={opts.motoboy.uber ? brl(opts.motoboy.uber.valor) : '—'} />
                 )}
                 {opts.opcoes.map((o) => (
                   <OpcaoFrete key={o.key} ativa={opcao === o.key} onClick={() => setOpcao(o.key)} rotulo={`${o.servico} ${o.centro.nome}`}
@@ -260,7 +266,7 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
             <h2 className="mb-3 font-display text-sm tracking-wider text-white/80">Pagamento recebido</h2>
             <div className="mb-3 space-y-1 text-sm">
               <div className="flex justify-between text-white/70"><span>{dados.nome} · {dados.items.reduce((s, i) => s + i.qtd, 0)} itens</span><span>{brl(dados.totalProdutos)}</span></div>
-              <div className="flex justify-between text-white/70"><span>Frete {ehMotoboy ? 'motoboy (combinado à parte)' : `${opEscolhida?.servico} · ${opEscolhida?.centro.nome}`}</span><span>{ehMotoboy ? '—' : brl(valorFrete)}</span></div>
+              <div className="flex justify-between text-white/70"><span>Frete {ehMotoboy ? (motoUber ? 'motoboy (Uber)' : 'motoboy (combinado à parte)') : `${opEscolhida?.servico} · ${opEscolhida?.centro.nome}`}</span><span>{ehMotoboy && !motoUber ? '—' : brl(valorFrete)}</span></div>
               <div className="flex justify-between border-t border-white/10 pt-1 font-semibold"><span>Produtos + frete</span><span>{brl(totalCheio)}</span></div>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -275,7 +281,7 @@ export function NovoPedidoAdm({ me, staff }: { me: Profile; staff: Profile[] }) 
                 : 'Produtos + frete escolhido. Edite se houver desconto.'}>
               <Input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value.replace(/[^\d,.]/g, ''))} aria-label="Valor recebido" />
             </Field>
-            {ehMotoboy && (
+            {ehMotoboy && !motoUber && (
               <div className="mt-3 rounded-xl bg-white/[.04] p-3 ring-1 ring-white/10">
                 <p className="mb-2 flex items-center gap-1 text-sm font-medium"><MotoIcon className="size-4" /> Motoboy (opcional)</p>
                 <div className="grid grid-cols-2 gap-2">
@@ -347,7 +353,7 @@ function ResumoFrete({ opts, opcao, cep, onVoltar, voltarLabel = 'Trocar entrega
     <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/[.04] p-3 text-sm ring-1 ring-white/10">
       <span className="min-w-0">
         <span className="block text-[11px] text-white/45">Entrega · CEP {maskCep(cep)}</span>
-        <span className="block truncate">{opcao === 'motoboy' ? 'Motoboy (combinado à parte)' : op ? `${op.servico} · ${op.centro.nome} · ${brl(op.valor)} · até ${diasUteis(op.prazo_dias)}` : '—'}</span>
+        <span className="block truncate">{opcao === 'motoboy' ? (opts?.motoboy?.uber ? `Motoboy · Uber · ${brl(opts.motoboy.uber.valor)}` : 'Motoboy (combinado à parte)') : op ? `${op.servico} · ${op.centro.nome} · ${brl(op.valor)} · até ${diasUteis(op.prazo_dias)}` : '—'}</span>
       </span>
       <button type="button" onClick={onVoltar} className="flex shrink-0 items-center gap-1 text-xs text-cyan-200"><ArrowLeft className="size-3.5" /> {voltarLabel}</button>
     </div>

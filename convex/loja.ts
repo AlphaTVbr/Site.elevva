@@ -201,6 +201,19 @@ type Frete = {
   km: number | null; centro: Id<'shipping_centers'> | null; pendente: boolean; motivo: string | null
 }
 
+/** Folga depois do vencimento da cotação da Uber (o cliente ainda está preenchendo; a margem cobre a variação). */
+const UBER_TOLERANCIA_MIN = 10
+
+/**
+ * Motoboy com preço da Uber (valor com margem): entra no total como o Sedex. Sem preço, fica "a combinar" (fora do total).
+ * Cotação da Uber vencida (além da folga) → pendente, para a equipe confirmar o valor.
+ */
+function freteMotoboy(f: Frete, u: any, pend: (motivo: string) => Frete): Frete {
+  if (!u || !(Number(u.valor) > 0)) return f
+  if (Date.parse(u.expira_em) + UBER_TOLERANCIA_MIN * 60_000 < Date.now()) return { ...pend('Cotação do motoboy (Uber) vencida'), km: f.km, centro: f.centro }
+  return { ...f, valor: Number(u.valor), servico: u.provedor === 'teste' ? 'Uber (simulado)' : 'Uber', provedor: String(u.provedor ?? 'uber') }
+}
+
 /** Decide o frete do pedido SÓ a partir da cotação guardada no servidor (o valor nunca vem do navegador). */
 function freteDaCotacao(q: Doc<'shipping_quotes'> | null, cep: string, itens: { product_id: string; qtd: number }[],
   canal: string, opcao: string | null | undefined, normCentro: (id: unknown) => Id<'shipping_centers'> | null): Frete {
@@ -214,7 +227,7 @@ function freteDaCotacao(q: Doc<'shipping_quotes'> | null, cep: string, itens: { 
   if (r?.modalidade === 'opcoes') {
     if (canal !== 'vendedor') return pend('Cotação do painel usada fora do painel')
     if (opcao === 'motoboy' && r.motoboy && typeof r.motoboy === 'object') {
-      return { ...f, entrega: 'motoboy', centro: normCentro(r.motoboy.centro?.id), km: Number(r.motoboy.distancia_km) }
+      return freteMotoboy({ ...f, entrega: 'motoboy', centro: normCentro(r.motoboy.centro?.id), km: Number(r.motoboy.distancia_km) }, r.motoboy.uber, pend)
     }
     const o = (r.opcoes ?? []).find((x: any) => x.key === opcao)
     if (!o) return pend('Frete a combinar (escolhido no painel)')
@@ -223,7 +236,7 @@ function freteDaCotacao(q: Doc<'shipping_quotes'> | null, cep: string, itens: { 
   }
   const modalidade = r?.modalidade === 'motoboy' || r?.modalidade === 'sedex' ? r.modalidade : 'a_combinar'
   const km = r?.distancia_km == null ? null : Number(r.distancia_km)
-  if (modalidade === 'motoboy') return { ...f, entrega: 'motoboy', km, centro: normCentro(r.centro?.id) }
+  if (modalidade === 'motoboy') return freteMotoboy({ ...f, entrega: 'motoboy', km, centro: normCentro(r.centro?.id) }, r.uber, pend)
   if (modalidade === 'sedex') return { ...f, entrega: 'sedex', km, valor: Number(r.sedex?.valor), prazo: Number(r.sedex?.prazo_dias),
     servico: r.sedex?.servico ?? null, provedor: r.sedex?.provedor ?? null }
   return { ...pend(r?.motivo || 'Frete a definir'), km }

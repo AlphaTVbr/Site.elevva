@@ -58,13 +58,14 @@ export const REGRAS_PEDIDOS = `- Prints de pedido: leia cliente, telefone, ender
   • Se o print não disser a entrega (Sedex, motoboy ou a combinar), pergunte.`
 
 type Opcao = { key: string; servico: string; centro?: { id: string; nome: string }; valor: number; prazo_dias: number }
-type Cotacao = { quote_id: string | null; opcoes: Opcao[]; motoboy: { centro?: { nome: string } } | null; erros?: { erro: string }[] }
+type Cotacao = { quote_id: string | null; opcoes: Opcao[]; motoboy: { centro?: { nome: string }; uber?: { valor: number } | null } | null; erros?: { erro: string }[] }
 
 /** Escolhe a opção de frete pedida (serviço/centro) ou a mais barata. */
 function escolherFrete(r: Cotacao, entrega: string, servico?: string, centro?: string): { key: string; valor: number; texto: string } | string {
   if (entrega === 'motoboy') {
     if (!r.motoboy) return 'Este CEP está fora do raio do motoboy'
-    return { key: 'motoboy', valor: 0, texto: `Motoboy (${r.motoboy.centro?.nome ?? 'centro'})` }
+    const v = Number(r.motoboy.uber?.valor) > 0 ? Number(r.motoboy.uber!.valor) : 0   // preço Uber (com margem) ou "a combinar"
+    return { key: 'motoboy', valor: v, texto: `Motoboy (${r.motoboy.centro?.nome ?? 'centro'})${v ? ` · ${brl(v)}` : ''}` }
   }
   let ops = [...(r.opcoes ?? [])]
   if (servico) ops = ops.filter((o) => semAcento(o.servico).includes(semAcento(servico)))
@@ -193,7 +194,8 @@ export async function executarPedido(ctx: any, a: any): Promise<string> {
     if (typeof r === 'string') throw new ConvexError(r)
     const f = escolherFrete(r, a.entrega, a.servico ?? undefined, a.centro ?? undefined)
     if (typeof f === 'string') throw new ConvexError(f)
-    if (a.frete_previa != null && Math.abs(f.valor - a.frete_previa) > 0.009) {
+    // só barra quando o frete SUBIU (o preço do motoboy pela Uber muda o tempo todo; se caiu, o cliente paga menos)
+    if (a.frete_previa != null && f.valor - a.frete_previa > 0.009) {
       throw new ConvexError(`O frete mudou desde a prévia (${brl(a.frete_previa)} → ${brl(f.valor)}). Peça uma prévia nova.`)
     }
     pedido.frete_cotacao_id = r.quote_id

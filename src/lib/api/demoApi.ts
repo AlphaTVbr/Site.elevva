@@ -16,6 +16,7 @@ import {
   STATUS_COM_DESCONTO, totalDoPedido,
 } from '../../../convex/lib/pedido'
 import { CONFIG_PADRAO } from '../../../convex/lib/configuracoes'
+import { uberDeTeste } from '../../../convex/lib/uber'
 import { cepCoords } from '../geo'
 
 const KEY = 'elevva-demo-v3'
@@ -311,10 +312,13 @@ export function createDemoApi(): Api {
       if (q?.modalidade === 'opcoes') {
         const op = (q.opcoes as ShippingOption[]).find((x) => x.key === p.frete_opcao)
         q = canal !== 'vendedor' ? null
-          : p.frete_opcao === 'motoboy' && q.motoboy ? { modalidade: 'motoboy', centro: q.motoboy.centro, distancia_km: q.motoboy.distancia_km, sedex: null }
+          : p.frete_opcao === 'motoboy' && q.motoboy ? { modalidade: 'motoboy', centro: q.motoboy.centro, distancia_km: q.motoboy.distancia_km, sedex: null, uber: q.motoboy.uber ?? null }
           : op ? { modalidade: 'sedex', centro: op.centro, distancia_km: op.distancia_km, sedex: { valor: op.valor, prazo_dias: op.prazo_dias, servico: op.servico, provedor: op.provedor } }
           : { modalidade: 'a_combinar', motivo: 'Frete a combinar (escolhido no painel)' }
       }
+      // motoboy com preço da Uber (simulado na demonstração) entra no total, como o Sedex; vencido além de 10 min → a definir
+      if (q?.modalidade === 'motoboy' && q.uber && Date.parse(q.uber.expira_em) + 10 * 60_000 < Date.now()) q = { modalidade: 'a_combinar', motivo: 'Cotação do motoboy (Uber) vencida' }
+      if (q?.modalidade === 'motoboy' && q.uber) q = { ...q, sedex: { valor: q.uber.valor, prazo_dias: null, servico: 'Uber (simulado)', provedor: 'teste' } }
       const pendente = !q || q.modalidade === 'a_combinar'
       const entrega = pendente ? 'a_combinar' as const : q!.modalidade as 'motoboy' | 'sedex'
       const o: Order = {
@@ -334,7 +338,8 @@ export function createDemoApi(): Api {
       db.orders.unshift(o)
       if (link) { link.usado_em = now(); link.order_id = o.id }
       save()
-      return wait({ id: o.id, codigo: o.codigo, total: o.total, subtotal, seller_id: seller, forma_pagamento: forma, parcelas, reservado_ate: o.reservado_ate!, entrega, frete_pendente: pendente })
+      return wait({ id: o.id, codigo: o.codigo, total: o.total, subtotal, seller_id: seller, forma_pagamento: forma, parcelas, reservado_ate: o.reservado_ate!, entrega, frete_pendente: pendente,
+        frete_valor: o.frete_sedex_valor, frete_prazo_dias: o.frete_sedex_prazo_dias })
     },
     async quoteShipping(cep, items) {
       // Demonstração: motoboy pelo raio (com fator de rota); Sedex só funciona fora do modo demonstração.
@@ -349,7 +354,8 @@ export function createDemoApi(): Api {
         const fator = db.settings.fator_rota ?? CONFIG_PADRAO.fator_rota
         const best = centers.map((c) => ({ c, km: Math.round(haversineKm(pos, { lat: c.lat!, lng: c.lng! }) * fator * 10) / 10 })).sort((a, b) => a.km - b.km)[0]
         r = best && best.km <= db.settings.raio_motoboy_km
-          ? { ...base, modalidade: 'motoboy', centro: { id: best.c.id, nome: best.c.nome, cidade: best.c.cidade, uf: best.c.uf }, distancia_km: best.km }
+          ? { ...base, modalidade: 'motoboy', centro: { id: best.c.id, nome: best.c.nome, cidade: best.c.cidade, uf: best.c.uf }, distancia_km: best.km,
+            uber: uberDeTeste(best.km, db.settings.uber_margem_pct ?? CONFIG_PADRAO.uber_margem_pct) }
           : { ...base, modalidade: 'a_combinar', motivo: 'Sedex disponível só fora do modo demonstração' }
       }
       const key = chaveCarrinho(items)
@@ -429,7 +435,8 @@ export function createDemoApi(): Api {
         if (c.jadlog_painel ?? c.uf === 'RJ') out.push({ key: `${c.id}:Jadlog`, centro: ref(c), servico: 'Jadlog', valor: cent(sedex * 0.85), prazo_dias: 3 + Math.ceil(km / 400), provedor: 'demo', distancia_km: km })
         return out
       }).sort((a, b) => a.valor - b.valor || a.prazo_dias - b.prazo_dias)
-      const out: ShippingOptions = { quote_id: uid(), opcoes, motoboy: perto ? { centro: ref(perto.c), distancia_km: perto.km } : null,
+      const out: ShippingOptions = { quote_id: uid(), opcoes,
+        motoboy: perto ? { centro: ref(perto.c), distancia_km: perto.km, uber: uberDeTeste(perto.km, db.settings.uber_margem_pct ?? CONFIG_PADRAO.uber_margem_pct) } : null,
         erros: pos ? [] : [{ centro: 'todos', erro: 'Não foi possível localizar o CEP' }] }
       const fixo = opts?.pacote === 'padrao'
       if (opts?.salvar === false) return wait({ ...out, quote_id: null })   // só consulta: nada gravado

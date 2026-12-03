@@ -17,6 +17,9 @@ export interface Settings {
   fator_rota?: number
   /** Minutos que a cotação fica guardada para o mesmo CEP e carrinho */
   cotacao_cache_min?: number
+  /** Margem sobre o preço da Uber no motoboy (%) e por quanto tempo a cotação Uber fica guardada (min) */
+  uber_margem_pct?: number
+  uber_cache_min?: number
   frete_provedor?: 'superfrete' | 'melhorenvio'
   /** Só para testes: força falha em uma etapa do frete */
   frete_simular_falha?: 'nenhuma' | 'coordenadas' | 'primeiro_centro' | 'todos_centros'
@@ -387,6 +390,8 @@ export interface DashboardService {
   diferenca_frete?: number
 }
 interface ShippingSedex { valor: number; prazo_dias: number; servico: string; provedor: string }
+/** Motoboy com preço da Uber: `valor` é o cobrado (preço Uber + margem); vale até `expira_em` (o preço da Uber muda o tempo todo). */
+export interface PrecoMotoboy { valor: number; prazo_min: number; expira_em: string; provedor: 'uber' | 'teste'; valor_uber?: number }
 type CentroRef = { id: string; nome: string; cidade: string | null; uf: string | null }
 /** Etiqueta SuperFrete: prévia antes de pagar e resposta das ações */
 export interface EtiquetaPrevia { servico: string; valor: number; prazo_dias: number; centro: string; remetente: string; destinatario: string; documento_salvo: string | null; aviso_numero_centro: string | null; conteudo: string }
@@ -398,7 +403,7 @@ export interface ShippingOption { key: string; centro: CentroRef; servico: 'Sede
 export interface ShippingOptions {
   quote_id: string | null
   opcoes: ShippingOption[]
-  motoboy: { centro: CentroRef; distancia_km: number } | null
+  motoboy: { centro: CentroRef; distancia_km: number; uber?: PrecoMotoboy | null } | null
   erros: { centro: string; erro: string }[]
   invalido?: string
 }
@@ -411,6 +416,8 @@ export interface ShippingResult {
   centro: { id: string; nome: string; cidade: string | null; uf: string | null } | null
   distancia_km: number | null
   sedex: ShippingSedex | null
+  /** Motoboy: preço pela Uber (null/ausente = motoboy "a combinar") */
+  uber?: PrecoMotoboy | null
 }
 export interface ShippingError {
   id: number

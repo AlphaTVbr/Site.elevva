@@ -44,6 +44,7 @@ export function SettingsPage() {
         fator_rota: Number(s!.fator_rota ?? CONFIG_PADRAO.fator_rota), cotacao_cache_min: Number(s!.cotacao_cache_min ?? CONFIG_PADRAO.cotacao_cache_min),
         frete_provedor: s!.frete_provedor ?? 'superfrete', frete_simular_falha: s!.frete_simular_falha ?? 'nenhuma',
         frete_preco_teste: !!s!.frete_preco_teste, mensagem_contato: s!.mensagem_contato || DEFAULT_CONTACT_TEMPLATE,
+        uber_margem_pct: Number(s!.uber_margem_pct ?? CONFIG_PADRAO.uber_margem_pct), uber_cache_min: Number(s!.uber_cache_min ?? CONFIG_PADRAO.uber_cache_min),
       })
       reload(); toast.ok('Configurações salvas')
     } catch (e) { toast.err(e) } finally { setBusy(false) }
@@ -144,10 +145,18 @@ export function SettingsPage() {
             </Select>
           </Field>
         </div>
-        <p className="mt-2 text-[11px] text-white/40">O raio do motoboy é de cada centro (em Centros de envio). O token do provedor fica guardado no servidor (painel do Convex › Settings › Environment Variables), nunca no site.</p>
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          <Field label="Margem sobre o preço Uber (%)" hint="Cobre a variação do preço do motoboy. Ex.: Uber R$ 20 + 15 % = R$ 23 (arredonda para cima a R$ 0,50).">
+            <Input inputMode="decimal" value={s.uber_margem_pct ?? CONFIG_PADRAO.uber_margem_pct} onChange={(e) => up('uber_margem_pct', e.target.value.replace(',', '.'))} />
+          </Field>
+          <Field label="Guardar cotação Uber por (min)" hint="O preço da Uber muda o tempo todo e vale ~15 min. 0 = consulta sempre.">
+            <Input inputMode="numeric" value={s.uber_cache_min ?? CONFIG_PADRAO.uber_cache_min} onChange={(e) => up('uber_cache_min', e.target.value)} />
+          </Field>
+        </div>
+        <p className="mt-2 text-[11px] text-white/40">O preço do motoboy vem da Uber Direct (UBER_CLIENT_ID, UBER_CLIENT_SECRET e UBER_CUSTOMER_ID no Convex); sem elas, o motoboy fica "a combinar". O raio do motoboy é de cada centro (em Centros de envio). O token do provedor fica guardado no servidor (painel do Convex › Settings › Environment Variables), nunca no site.</p>
         <div className={cx('mt-4 rounded-xl p-3 ring-1', testeLigado ? 'bg-amber-400/10 ring-amber-400/40' : 'bg-white/[.03] ring-white/10')}>
           <p className="mb-2 text-sm font-medium">Modo de teste {testeLigado && <span className="text-amber-300">— LIGADO</span>}</p>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!s.frete_preco_teste} onChange={(e) => up('frete_preco_teste', e.target.checked)} /> Preço do Sedex simulado pela distância (sem chamar o provedor)</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!s.frete_preco_teste} onChange={(e) => up('frete_preco_teste', e.target.checked)} /> Preço do Sedex e do motoboy (Uber) simulado pela distância (sem chamar o provedor nem a Uber)</label>
           <Field label="Simular falha" className="mt-2">
             <Select value={s.frete_simular_falha ?? 'nenhuma'} onChange={(e) => up('frete_simular_falha', e.target.value)}>
               <option value="nenhuma">Nenhuma (produção)</option>

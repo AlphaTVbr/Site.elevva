@@ -84,6 +84,8 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
   // só as cotações do mesmo serviço do pedido (Sedex x Jadlog); cotações antigas não têm "servico" = Sedex
   const servico = o?.frete_sedex_servico ?? 'Sedex'
   const cotacoes: any[] = (o?.frete_cotacao?.cotacoes ?? []).filter((x: any) => (x.servico ?? 'Sedex') === servico)
+  // motoboy: o preço que a Uber cotou (sem a margem); só o ADM vê
+  const uberBruto: number | null = o?.frete_cotacao?.uber?.valor_uber ?? o?.frete_cotacao?.motoboy?.uber?.valor_uber ?? null
 
   if (!o) return <Sheet open={false} onClose={onClose} title="">{null}</Sheet>
 
@@ -145,7 +147,7 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
           <Field label="Valor total recebido"><Input inputMode="decimal" value={valor} onChange={(e) => { setValor(e.target.value.replace(',', '.')); setCiente(false) }} /></Field>
           <Field label="Forma"><Select value={forma} onChange={(e) => setForma(e.target.value as PayMethod)}><option value="pix">Pix</option><option value="credito">Crédito</option></Select></Field>
         </div>
-        {o.entrega === 'sedex' && o.frete_sedex_valor != null && Number(valor) > 0 && (
+        {o.entrega !== 'a_combinar' && o.frete_sedex_valor != null && Number(valor) > 0 && (
           <p className="text-xs text-white/60">O sistema separa: produtos {brl(Number(valor) - Math.min(o.frete_sedex_valor, Number(valor)))} + frete {brl(Math.min(o.frete_sedex_valor, Number(valor)))} (repasse, fora do faturamento).</p>
         )}
         {Math.abs(Number(valor) - o.total) > 0.009 && Number(valor) > 0 && (
@@ -232,7 +234,7 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
       )}
       {o.entrega !== 'sedex' && (
         <div className="rounded-xl bg-white/5 p-3 ring-1 ring-white/10">
-          <p className="mb-2 flex items-center gap-1 text-sm font-medium"><Truck className="size-4" /> Frete combinado (só registro)</p>
+          <p className="mb-2 flex items-center gap-1 text-sm font-medium"><Truck className="size-4" /> {o.frete_sedex_valor != null ? 'Custo real da corrida (só registro)' : 'Frete combinado (só registro)'}</p>
           <div className="grid grid-cols-2 gap-2">
             <Input inputMode="decimal" placeholder="Valor R$" value={freteV} onChange={(e) => setFreteV(e.target.value.replace(',', '.'))} />
             <Select value={freteM} onChange={(e) => setFreteM(e.target.value)}>
@@ -297,7 +299,7 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
           <div className="mt-2 border-t border-white/10 pt-2 text-sm">
             {o.desconto_pct > 0 && <div className="flex justify-between text-white/60"><span>Subtotal</span><span>{brl(o.subtotal)}</span></div>}
             {o.desconto_pct > 0 && <div className="flex justify-between text-fuchsia-300"><span>Desconto {o.desconto_pct}% (liberado por {name(o.desconto_por)})</span><span>-{brl(o.subtotal * o.desconto_pct / 100)}</span></div>}
-            {o.entrega === 'sedex' && o.frete_sedex_valor != null && <div className="flex justify-between text-white/60"><span>Frete {o.frete_sedex_servico ?? 'Sedex'} (repasse)</span><span>{brl(o.frete_sedex_valor)}</span></div>}
+            {o.entrega !== 'a_combinar' && o.frete_sedex_valor != null && <div className="flex justify-between text-white/60"><span>Frete {o.entrega === 'motoboy' ? `motoboy (${o.frete_sedex_servico ?? 'Uber'})` : o.frete_sedex_servico ?? 'Sedex'} (repasse)</span><span>{brl(o.frete_sedex_valor)}</span></div>}
             <div className="flex justify-between font-semibold"><span>Total</span><span className="font-display">{brl(o.total)}</span></div>
           </div>
         </Block>
@@ -329,6 +331,9 @@ export function OrderDetail({ order: o, staff, centers, me, onClose, onChanged }
           <Block title="Envio">
             <Row k="Modalidade" v={`${o.entrega === 'sedex' ? o.frete_sedex_servico ?? 'Sedex' : ROTULO_ENTREGA[o.entrega]}${o.entrega === 'motoboy' && o.distancia_km ? ` (~${o.distancia_km} km)` : ''}`} />
             {o.entrega === 'sedex' && <Row k="Frete pago pelo cliente" v={`${brl(o.frete_sedex_valor)}${o.frete_sedex_prazo_dias ? ` · até ${diasUteis(o.frete_sedex_prazo_dias)}` : ''}`} />}
+            {o.entrega === 'motoboy' && o.frete_sedex_valor != null && (
+              <Row k="Frete pago pelo cliente" v={`${brl(o.frete_sedex_valor)} · ${o.frete_sedex_servico ?? 'Uber'}${isAdmin && uberBruto != null ? ` (Uber cotou ${brl(uberBruto)})` : ''}`} />
+            )}
             {o.frete_pendente_motivo && o.frete_pendente && <Row k="Frete a definir" v={o.frete_pendente_motivo} />}
             <Row k="Sai de" v={o.envio_centro_nome ?? <span className="text-amber-300">{o.entrega === 'motoboy' ? 'centro do raio' : 'a escolher'}</span>} />
             {o.entrega === 'motoboy' && o.envio_centro_id && <p className="text-[11px] text-white/40">Motoboy: o centro é fixo, é o do raio em que o cliente está.</p>}

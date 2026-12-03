@@ -112,6 +112,11 @@ rota('/loja/frete', async (_req, corpo, ctx, ip) => {
     }
     const r = await ctx.runAction(internal.frete.cotar, { cep, items: Array.isArray(corpo.items) ? corpo.items : [] })
     if ('status' in r && 'erro' in r) return json({ erro: r.erro, mensagem: r.mensagem }, Number(r.status))
+    // motoboy pela Uber: o visitante vê só o valor cobrado (sem o preço da Uber nem o id da cotação dela)
+    if ((r as any).uber) {
+      const u = (r as any).uber
+      ;(r as any).uber = { valor: u.valor, prazo_min: u.prazo_min, expira_em: u.expira_em, provedor: u.provedor === 'teste' ? 'teste' : 'uber' }
+    }
     if (porTelefone) {
       // só valor e prazo: sem distância, sem centro de envio e sem a lista de cotações (permitiriam triangular o CEP de alguém)
       const { centro: _c, distancia_km: _d, cotacoes: _l, ...resto } = r as Record<string, unknown>

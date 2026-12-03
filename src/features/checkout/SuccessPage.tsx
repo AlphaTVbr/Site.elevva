@@ -143,7 +143,7 @@ export function SuccessPage() {
           </Step>
           <Step estado="depois" ultimo icon={o?.entrega === 'motoboy' ? <MotoIcon className="size-4" /> : <Package className="size-4" />} titulo="Entrega"
             quando={o?.entrega === 'motoboy' ? 'Motoboy' : o?.entrega === 'sedex' ? 'Sedex' : undefined}>
-            {o?.entrega === 'motoboy' ? <>Um motoboy leva até você. O valor da corrida é combinado no WhatsApp.</>
+            {o?.entrega === 'motoboy' ? (o.frete ? <>Um motoboy leva até você. A corrida (<b className="text-white">{brl(o.frete)}</b>) já está no total.</> : <>Um motoboy leva até você. O valor da corrida é combinado no WhatsApp.</>)
               : o?.entrega === 'sedex' ? <>Enviamos pelos Correios{o.prazo ? <> e chega em até <b className="text-white">{diasUteis(o.prazo)}</b> após o envio</> : ''}. Você recebe o código de rastreio.</>
               : <>A forma e o valor da entrega são combinados com você no WhatsApp.</>}
           </Step>
@@ -184,7 +184,7 @@ export function SuccessPage() {
                 <Row k="Produtos" v={brl(o.produtos)} />
                 <Row k="Entrega" v={
                   <span className="flex items-center gap-1.5">
-                    {o.entrega === 'motoboy' ? <><MotoIcon className="size-4 text-emerald-300" /> Motoboy · a combinar</>
+                    {o.entrega === 'motoboy' ? <><MotoIcon className="size-4 text-emerald-300" /> Motoboy · {o.frete != null ? brl(o.frete) : 'a combinar'}</>
                       : o.entrega === 'sedex' ? <><Package className="size-4 text-fuchsia-300" /> Sedex{o.frete != null ? ` · ${brl(o.frete)}` : ''}</>
                       : <>A combinar</>}
                   </span>} />
@@ -194,7 +194,7 @@ export function SuccessPage() {
                   </span>} />
               </div>
               <div className="mt-3 flex items-center justify-between rounded-2xl bg-white/[.04] px-4 py-3 ring-1 ring-white/10">
-                <span className="text-white/70">Total{o.entrega !== 'sedex' ? ' (sem frete)' : ''}</span>
+                <span className="text-white/70">Total{o.frete == null ? ' (sem frete)' : ''}</span>
                 <span className="font-display text-xl font-bold text-gold">{brl(o.total)}</span>
               </div>
             </div>

@@ -3,7 +3,7 @@ import { vi } from 'vitest'
 import { haversineKm } from '../../convex/lib/regras'
 import { novoBanco, semear, type Banco } from './base'
 
-export type Fonte = 'viacep' | 'photon' | 'nominatim' | 'brasilapi' | 'superfrete' | 'melhorenvio'
+export type Fonte = 'viacep' | 'photon' | 'nominatim' | 'brasilapi' | 'superfrete' | 'melhorenvio' | 'uber-token' | 'uber'
 export type Rota = (url: URL, corpo: any) => unknown
 export type Chamada = { fonte: Fonte | 'outro'; url: URL; corpo: any }
 
@@ -12,10 +12,13 @@ export function internet(rotas: Partial<Record<Fonte, Rota>>) {
   const chamadas: Chamada[] = []
   vi.stubGlobal('fetch', vi.fn(async (entrada: string, init?: RequestInit) => {
     const url = new URL(entrada)
-    const corpo = init?.body ? JSON.parse(String(init.body)) : undefined
+    const bruto = init?.body ? String(init.body) : undefined
+    let corpo: any = bruto
+    try { corpo = bruto ? JSON.parse(bruto) : undefined } catch { /* formulário (token da Uber) */ }
     const h = url.host
     const fonte: Chamada['fonte'] = h.startsWith('viacep') ? 'viacep' : h.startsWith('photon') ? 'photon' : h.startsWith('nominatim') ? 'nominatim'
-      : h.startsWith('brasilapi') ? 'brasilapi' : h.includes('superfrete') ? 'superfrete' : h.includes('melhorenvio') ? 'melhorenvio' : 'outro'
+      : h.startsWith('brasilapi') ? 'brasilapi' : h.includes('superfrete') ? 'superfrete' : h.includes('melhorenvio') ? 'melhorenvio'
+      : h === 'auth.uber.com' ? 'uber-token' : h === 'api.uber.com' ? 'uber' : 'outro'
     chamadas.push({ fonte, url, corpo })
     const rota = fonte === 'outro' ? undefined : rotas[fonte]
     if (!rota) return new Response('{}', { status: 404 })
