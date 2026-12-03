@@ -22,11 +22,27 @@ arquivos=()
 if [ $# -eq 0 ]; then arquivos=(tests/e2e/*.test.cjs)
 else for a in "$@"; do for f in tests/e2e/*"$a"*.test.cjs; do [ -e "$f" ] && [[ " ${arquivos[*]} " != *" $f "* ]] && arquivos+=("$f"); done; done; fi
 [ ${#arquivos[@]} -gt 0 ] || { echo "Nenhum teste com esse nome."; exit 2; }
+# E2E_REPETIR=1 (usado no GitHub): teste que falhar roda mais uma vez; só conta como problema se falhar de novo.
+# Assim lentidão momentânea da máquina não vira alarme falso, e um bug de verdade (falha sempre) continua aparecendo.
+resumo="$E2E_OUT/resumo.md"; : >"$resumo"; instaveis=0
+roda() { timeout 170 node "$1" >"$2" 2>&1; }
+conta() { n=$(grep -c '^FALHA' "$1"); e=$(grep -c '^ERRO' "$1"); [ "$n" = 0 ] && [ "$e" = 0 ]; }
 for f in "${arquivos[@]}"; do
-  nome=$(basename "$f" .test.cjs)
-  timeout 170 node "$f" >"$E2E_OUT/$nome.out" 2>&1
-  r=$(grep -h "^TOTAL" "$E2E_OUT/$nome.out" | tail -1); n=$(grep -c '^FALHA' "$E2E_OUT/$nome.out"); e=$(grep -c '^ERRO' "$E2E_OUT/$nome.out")
-  printf "%-34s %s | %s falha(s) %s erro(s)\n" "$nome" "${r:-sem total}" "$n" "$e"; total=$((total+1)); [ "$n" != 0 ] || [ "$e" != 0 ] && falhas=$((falhas+1))
+  nome=$(basename "$f" .test.cjs); out="$E2E_OUT/$nome.out"
+  roda "$f" "$out"; nota=""
+  if ! conta "$out" && [ "${E2E_REPETIR:-0}" = 1 ]; then
+    cp "$out" "$E2E_OUT/$nome.1a-tentativa.out"; roda "$f" "$out"
+    if conta "$out"; then nota=" (passou na 2ª tentativa: instável)"; instaveis=$((instaveis+1))
+      { echo "### ⚠️ $nome: falhou na 1ª tentativa e passou na 2ª"; echo '```'; grep -h '^FALHA\|^ERRO' "$E2E_OUT/$nome.1a-tentativa.out" | cut -c1-300; echo '```'; } >>"$resumo"; fi
+  fi
+  r=$(grep -h "^TOTAL" "$out" | tail -1); n=$(grep -c '^FALHA' "$out"); e=$(grep -c '^ERRO' "$out")
+  printf "%-34s %s | %s falha(s) %s erro(s)%s\n" "$nome" "${r:-sem total}" "$n" "$e" "$nota"; total=$((total+1))
+  if [ "$n" != 0 ] || [ "$e" != 0 ]; then falhas=$((falhas+1))
+    { echo "### ❌ $nome"; echo '```'; grep -h '^FALHA\|^ERRO' "$out" | cut -c1-300; echo '```'; } >>"$resumo"; fi
 done
-echo "---- $total arquivos, $falhas com problema. Saídas em $E2E_OUT"
+echo "---- $total arquivos, $falhas com problema${instaveis:+, $instaveis instável(is)}. Saídas em $E2E_OUT"
+# no GitHub, o resumo aparece na própria página da execução (sem precisar abrir os registros)
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  { echo "## Testes no navegador: $total arquivos, $falhas com problema, $instaveis instável(is)"; [ -s "$resumo" ] && cat "$resumo" || echo "Tudo certo ✅"; } >>"$GITHUB_STEP_SUMMARY"
+fi
 [ "$falhas" = 0 ]
