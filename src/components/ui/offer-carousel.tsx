@@ -51,7 +51,7 @@ const OfferCard = React.forwardRef<HTMLAnchorElement, OfferCardProps>(({ offer, 
 
       <div className="flex items-center justify-between pt-4 border-t border-border">
         <div className="flex items-center gap-3 min-w-0">
-          <img src="/pwa-512x512.png" alt="" className="w-8 h-8 shrink-0 rounded-full bg-muted" />
+          <img src="/logo-160.webp" alt="" width={32} height={32} loading="lazy" decoding="async" className="w-8 h-8 shrink-0 rounded-full bg-muted" />
           <div className="min-w-0">
             <p className="text-xs font-semibold text-card-foreground truncate">Elevva Pharma</p>
             {offer.promoCode && <p className="text-xs text-muted-foreground truncate">{offer.promoCode}</p>}

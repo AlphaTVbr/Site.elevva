@@ -9,7 +9,7 @@ export function Logo({ small, solid, to = '/' }: { small?: boolean; solid?: bool
       <span className="relative">
         {!solid && <span className="absolute -inset-1 rounded-full bg-gradient-to-tr from-cyan-400/50 to-violet-500/50 opacity-0 blur-md transition group-hover:opacity-100" />}
         {/* solid: sem brilho desfocado em volta (no iPhone parecia borrado) */}
-        <img src="/pwa-512x512.png" alt="" className={cx('relative rounded-full', solid ? 'ring-2 ring-[#f5cd6b]' : 'gold-ring', small ? 'size-9' : 'size-10')} />
+        <img src="/logo-160.webp" alt="" width={40} height={40} decoding="async" className={cx('relative rounded-full', solid ? 'ring-2 ring-[#f5cd6b]' : 'gold-ring', small ? 'size-9' : 'size-10')} />
       </span>
       <span className="flex flex-col leading-none">
         <span className={cx('font-display font-bold tracking-[0.14em]', small ? 'text-[17px]' : 'text-xl')}>

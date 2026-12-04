@@ -224,7 +224,7 @@ export function RifinhaPage() {
   return (
     <main className="mx-auto min-h-dvh w-full max-w-md px-4 py-10">
       <header className="text-center">
-        <img src="/pwa-512x512.png" alt="Elevva Pharma Shop" width={96} height={96} className="gold-ring mx-auto size-24 rounded-full" />
+        <img src="/logo-512.webp" alt="Elevva Pharma Shop" width={96} height={96} className="gold-ring mx-auto size-24 rounded-full" />
         <h1 className="mt-6 font-display text-4xl font-bold tracking-wide text-gold">Rifinha</h1>
         <p className="mt-2 text-lg text-white/90">{brl(preco)} por número</p>
       </header>

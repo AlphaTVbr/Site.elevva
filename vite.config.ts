@@ -27,7 +27,9 @@ export default defineConfig({
     registerType: 'autoUpdate',
     injectRegister: 'auto',
     devOptions: { enabled: true, type: 'module' },
-    includeAssets: ['favicon.ico', 'apple-touch-icon-180x180.png', 'pwa-512x512.png'],
+    // ícones grandes (512, maskable, apple) ficam fora do pré-cache: o navegador baixa quando precisa, sem pesar a 1ª visita
+    includeAssets: ['favicon.ico', 'pwa-64x64.png', 'pwa-192x192.png'],
+    includeManifestIcons: false,
     manifest: {
       name: 'Elevva Pharma Shop',
       short_name: 'Elevva',
@@ -46,7 +48,7 @@ export default defineConfig({
         { src: 'maskable-icon-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
       ],
     },
-    injectManifest: { globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'] },
+    injectManifest: { globPatterns: ['**/*.{js,css,html,svg,ico,woff2}', 'logo-*.webp'] },
   }), // A página do painel usa só o manifest do painel (o plugin PWA injeta o da loja em todo HTML)
   {
     name: 'painel-manifest-only',

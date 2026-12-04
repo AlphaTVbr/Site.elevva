@@ -2,6 +2,15 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App'
+// Fontes servidas pelo próprio site (antes vinham do Google Fonts e travavam a primeira abertura). Só o alfabeto latino.
+import '@fontsource/cinzel/latin-500.css'
+import '@fontsource/cinzel/latin-600.css'
+import '@fontsource/cinzel/latin-700.css'
+import '@fontsource/cinzel/latin-800.css'
+import '@fontsource/montserrat/latin-400.css'
+import '@fontsource/montserrat/latin-500.css'
+import '@fontsource/montserrat/latin-600.css'
+import '@fontsource/montserrat/latin-700.css'
 import './index.css'
 
 // Atualização automática: quando sai versão nova no site, o app recarrega sozinho (uma vez)

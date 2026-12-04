@@ -235,7 +235,7 @@ function Hero({ ct }: { ct: SiteContent }) {
             <div className="orbit orbit-2"><span className="orbit-dot" /></div>
             <div className="orbit orbit-1"><span className="orbit-dot" /></div>
             <div className="absolute inset-[6%] rounded-full bg-gradient-to-br from-cyan-400/40 via-violet-600/40 to-fuchsia-600/40 blur-2xl" />
-            <motion.img src={ct.hero_imagem ?? '/pwa-512x512.png'} alt="Elevva Pharma Shop" width={288} height={288} decoding="async"
+            <motion.img src={ct.hero_imagem || '/logo-512.webp'} alt="Elevva Pharma Shop" width={288} height={288} decoding="async"
               animate={reduz ? undefined : { y: [0, -8, 0] }} transition={{ repeat: Infinity, duration: 6, ease: 'easeInOut' }}
               className="relative size-full rounded-full object-cover gold-ring" />
           </motion.div>

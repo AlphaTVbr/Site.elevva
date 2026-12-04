@@ -48,7 +48,7 @@ export function ContentPage() {
       <Section title="Abertura (topo da página)">
         <div className="grid gap-3 sm:grid-cols-[auto_1fr]">
           <div className="flex flex-col items-center gap-2">
-            <img src={c.hero_imagem || '/pwa-512x512.png'} alt="" className="size-28 rounded-full object-cover gold-ring" />
+            <img src={c.hero_imagem || '/logo-160.webp'} alt="" className="size-28 rounded-full object-cover gold-ring" />
             <label className="cursor-pointer text-xs text-cyan-300 underline">
               <ImagePlus className="mr-1 inline size-3.5" />Trocar imagem
               <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadHero(e.target.files?.[0])} />

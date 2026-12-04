@@ -92,7 +92,7 @@ export function PublicLayout() {
         <Ornament className="mx-auto mb-6 max-w-md" />
         <div className="relative mx-auto mb-4 size-20">
           <div className="absolute inset-0 rounded-full bg-violet-600/40 blur-2xl" />
-          <img src="/pwa-512x512.png" alt="" className="relative size-20 rounded-full gold-ring" />
+          <img src="/logo-160.webp" alt="" width={80} height={80} loading="lazy" decoding="async" className="relative size-20 rounded-full gold-ring" />
         </div>
         <p className="font-display text-2xl font-bold tracking-[0.25em]">
           <span className="text-gold">{ct.rodape_nome.split(' ')[0]}</span>{' '}
